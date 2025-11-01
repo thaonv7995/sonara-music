@@ -1,0 +1,93 @@
+.crossfade-controls {
+  position: relative;
+  display: inline-block;
+}
+
+.crossfade-settings {
+  position: absolute;
+  bottom: 100%;
+  right: 0;
+  margin-bottom: 10px;
+  background: rgba(12, 18, 28, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  padding: 15px;
+  width: 220px;
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.3);
+  z-index: 100;
+}
+
+.crossfade-settings:after {
+  content: '';
+  position: absolute;
+  bottom: -8px;
+  right: 20px;
+  width: 16px;
+  height: 16px;
+  background: rgba(12, 18, 28, 0.95);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  transform: rotate(45deg);
+}
+
+.crossfade-settings__options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 15px;
+}
+
+.crossfade-settings__option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  font-size: 0.9rem;
+}
+
+.crossfade-settings__option input {
+  width: auto;
+  margin: 0;
+  cursor: pointer;
+}
+
+.crossfade-settings__duration {
+  margin-top: 15px;
+  padding-top: 15px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.crossfade-settings__duration label {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.9rem;
+}
+
+.crossfade-settings__duration input {
+  width: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+
+/* Responsive styles */
+@media (max-width: 768px) {
+  .crossfade-settings {
+    width: 200px;
+    padding: 12px;
+  }
+  
+  .crossfade-settings__option {
+    font-size: 0.8rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .crossfade-settings {
+    right: -50px;
+  }
+  
+  .crossfade-settings:after {
+    right: 70px;
+  }
+}

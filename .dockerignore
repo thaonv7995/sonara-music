@@ -1,0 +1,62 @@
+# Node modules
+**/node_modules
+node_modules
+
+# Build outputs
+**/dist
+**/build
+dist
+build
+
+# Development files
+**/.git
+**/.gitignore
+**/.env.local
+**/.env.development.local
+**/.env.test.local
+**/.env.production.local
+
+# IDE files
+**/.vscode
+**/.idea
+**/*.swp
+**/*.swo
+**/*~
+
+# OS files
+**/.DS_Store
+**/Thumbs.db
+
+# Logs
+**/logs
+**/*.log
+**/npm-debug.log*
+**/yarn-debug.log*
+**/yarn-error.log*
+
+# Coverage directory used by tools like istanbul
+**/coverage
+
+# Mobile app directories (not needed for Docker build)
+mobile/
+mobile-app/
+
+# Documentation
+docs/
+README.md
+*.md
+
+# Docker files
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+
+# Other unnecessary files
+**/.eslintrc*
+**/.prettierrc*
+**/jest.config.*
+
+# Keep these files for Docker build
+# **/tsconfig.json - needed for TypeScript compilation
+# **/package-lock.json - needed for dependency resolution
+# **/yarn.lock - needed for dependency resolution

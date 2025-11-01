@@ -1,0 +1,295 @@
+/**
+ * Track Card Component
+ * Inspired by Spotify's card design
+ */
+
+.track-card {
+  position: relative;
+  background-color: var(--color-bg-secondary);
+  border-radius: var(--radius-lg);
+  padding: var(--spacing-md);
+  cursor: pointer;
+  transition: all var(--transition-base);
+  overflow: hidden;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.track-card:hover {
+  background-color: var(--color-bg-elevated);
+  transform: translateY(-4px);
+  box-shadow: var(--shadow-lg);
+}
+
+.track-card:hover .track-card__play-btn {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.track-card:hover .track-card__artwork::after {
+  opacity: 0.3;
+}
+
+/* Artwork container */
+.track-card__artwork {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  margin-bottom: var(--spacing-md);
+  background: linear-gradient(135deg, var(--color-bg-elevated) 0%, var(--color-bg-active) 100%);
+}
+
+.track-card__artwork::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.4) 100%);
+  opacity: 0;
+  transition: opacity var(--transition-base);
+}
+
+.track-card__artwork-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform var(--transition-slow);
+}
+
+.track-card:hover .track-card__artwork-img {
+  transform: scale(1.05);
+}
+
+/* Placeholder icon when no artwork */
+.track-card__artwork-placeholder {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-text-tertiary);
+  font-size: 48px;
+}
+
+.track-card__artwork-placeholder svg {
+  width: 50%;
+  height: 50%;
+  opacity: 0.3;
+}
+
+/* Play button overlay */
+.track-card__play-btn {
+  position: absolute;
+  bottom: var(--spacing-md);
+  right: var(--spacing-md);
+  width: 48px;
+  height: 48px;
+  background-color: var(--color-accent);
+  border: none;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transform: translateY(8px);
+  transition: all var(--transition-base);
+  z-index: 1;
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3);
+}
+
+.track-card__play-btn:hover {
+  transform: scale(1.1) translateY(0);
+  background-color: var(--color-accent-hover);
+}
+
+.track-card__play-btn:active {
+  transform: scale(0.95) translateY(0);
+}
+
+.track-card__play-icon {
+  color: var(--color-bg-primary);
+  font-size: 20px;
+  margin-left: 2px;
+}
+
+/* Action menu button */
+.track-card__action-btn {
+  position: absolute;
+  top: var(--spacing-md);
+  right: var(--spacing-md);
+  width: 32px;
+  height: 32px;
+  background-color: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(10px);
+  border: none;
+  border-radius: var(--radius-full);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: all var(--transition-base);
+  z-index: 2;
+  color: var(--color-text-primary);
+}
+
+.track-card__action-btn:hover {
+  background-color: rgba(0, 0, 0, 0.8);
+  transform: scale(1.1);
+}
+
+.track-card:hover .track-card__action-btn {
+  opacity: 1;
+}
+
+.track-card__action-btn svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+}
+
+/* Card info */
+.track-card__info {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--spacing-xs);
+}
+
+.track-card__title {
+  font-size: var(--text-base);
+  font-weight: var(--font-semibold);
+  color: var(--color-text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.4;
+}
+
+.track-card__artist {
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-card__metadata {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-sm);
+  font-size: var(--text-xs);
+  color: var(--color-text-tertiary);
+  margin-top: var(--spacing-xs);
+}
+
+.track-card__metadata-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.track-card__metadata-dot {
+  width: 3px;
+  height: 3px;
+  background-color: var(--color-text-tertiary);
+  border-radius: 50%;
+}
+
+/* Playing state */
+.track-card--playing {
+  background-color: var(--color-bg-active);
+  border: 1px solid var(--color-accent);
+}
+
+.track-card--playing .track-card__title {
+  color: var(--color-accent);
+}
+
+.track-card--playing .track-card__play-btn {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* Favorite badge */
+.track-card__favorite {
+  position: absolute;
+  top: var(--spacing-md);
+  left: var(--spacing-md);
+  z-index: 1;
+  background-color: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(10px);
+  border-radius: var(--radius-full);
+  padding: var(--spacing-xs);
+  width: 32px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-accent);
+  font-size: var(--text-lg);
+  opacity: 0;
+  transition: opacity var(--transition-base);
+}
+
+.track-card:hover .track-card__favorite,
+.track-card--favorited .track-card__favorite {
+  opacity: 1;
+}
+
+/* Compact variant */
+.track-card--compact {
+  flex-direction: row;
+  padding: var(--spacing-sm);
+  height: auto;
+}
+
+.track-card--compact .track-card__artwork {
+  width: 60px;
+  height: 60px;
+  margin-bottom: 0;
+  margin-right: var(--spacing-md);
+  flex-shrink: 0;
+}
+
+.track-card--compact .track-card__play-btn {
+  width: 40px;
+  height: 40px;
+  bottom: auto;
+  right: auto;
+  position: relative;
+  margin-left: auto;
+}
+
+.track-card--compact .track-card__info {
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+  .track-card {
+    padding: var(--spacing-sm);
+  }
+
+  .track-card__title {
+    font-size: var(--text-sm);
+  }
+
+  .track-card__artist {
+    font-size: var(--text-xs);
+  }
+
+  .track-card__play-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .track-card__play-icon {
+    font-size: 16px;
+  }
+}

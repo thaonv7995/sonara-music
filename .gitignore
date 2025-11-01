@@ -1,0 +1,110 @@
+# Dependencies
+node_modules/
+dist/
+
+# Environment
+.env
+
+# Build artifacts
+web/dist
+web/.npm-cache
+services/**/node_modules
+services/**/dist
+
+# Mobile (Flutter)
+mobile/node_modules
+mobile/build/
+mobile/.dart_tool/
+mobile/.flutter-plugins
+mobile/.flutter-plugins-dependencies
+mobile-app/build/
+mobile-app/.dart_tool/
+mobile-app/.flutter-plugins
+mobile-app/.flutter-plugins-dependencies
+
+# iOS
+mobile/ios/Pods/
+mobile/ios/.symlinks/
+mobile/ios/Flutter/Flutter.framework
+mobile/ios/Flutter/Flutter.podspec
+mobile/ios/build/
+mobile-app/ios/Pods/
+mobile-app/ios/.symlinks/
+mobile-app/ios/Flutter/Flutter.framework
+mobile-app/ios/Flutter/Flutter.podspec
+mobile-app/ios/build/
+
+# Android
+mobile/android/.gradle/
+mobile/android/build/
+mobile/android/app/build/
+mobile/android/captures/
+mobile/android/local.properties
+mobile-app/android/.gradle/
+mobile-app/android/build/
+mobile-app/android/app/build/
+mobile-app/android/captures/
+mobile-app/android/local.properties
+
+# macOS
+mobile/macos/Flutter/ephemeral/
+mobile-app/macos/Flutter/ephemeral/
+
+# OS files
+.DS_Store
+*.swp
+*.swo
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.iml
+*.code-workspace
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+
+# Backup and temporary files
+*.backup
+fix_codesign*.sh
+build_ios.sh
+run_and_check.sh
+Podfile 2.lock
+
+# iOS specific
+mobile-app/ios/exportOptions.plist
+mobile-app/ios/Podfile.lock
+mobile-app/ios/Runner.xcodeproj/xcuserdata/
+mobile-app/ios/Runner.xcworkspace/xcuserdata/
+mobile-app/ios/Flutter/ephemeral/
+mobile-app/ios/Flutter/Generated.xcconfig
+mobile-app/ios/Flutter/Flutter.framework/
+mobile-app/ios/Flutter/Flutter.podspec
+mobile-app/ios/*.xcarchive
+mobile-app/ios/*.ipa
+
+# Android specific
+mobile-app/android/app/debug/
+mobile-app/android/app/profile/
+mobile-app/android/app/release/
+mobile-app/android/.gradle/
+mobile-app/android/captures/
+
+# Flutter specific
+mobile-app/.packages
+# Note: pubspec.lock should be committed for reproducible builds
+
+# Xcode
+*.xcbkptlist
+*.xcuserstate
+*.xcworkspace/xcuserdata/
+*.xcarchive
+
+# Build outputs
+mobile-app/build/
+mobile-app/ios/build/
+mobile-app/android/build/

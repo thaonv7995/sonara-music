@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="pmGradient" x1="32" y1="24" x2="224" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#67BBFF"/>
+      <stop offset=".5" stop-color="#7C5CFF"/>
+      <stop offset="1" stop-color="#FF7BC8"/>
+    </linearGradient>
+    <radialGradient id="pmGlow" cx="0" cy="0" r="1" gradientTransform="translate(88 72) scale(160)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFFFFF" stop-opacity=".42"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="64" fill="url(#pmGradient)"/>
+  <rect x="16" y="16" width="224" height="224" rx="64" fill="url(#pmGlow)"/>
+  <path fill="#0B0D17" d="M168 60a8 8 0 0 0-3.09.64l-58 23.2A16 16 0 0 0 96 98.83v64.31a35.3 35.3 0 0 0-16-3.84c-17.67 0-32 11.64-32 26s14.33 26 32 26 32-11.64 32-26v-50.45l56-22.32V146a35.3 35.3 0 0 0-16-3.84c-17.67 0-32 11.64-32 26s14.33 26 32 26 32-11.64 32-26V68a8 8 0 0 0-8-8Z"/>
+  <circle cx="112" cy="188" r="16" fill="#FF9E63"/>
+  <circle cx="176" cy="176" r="16" fill="#6AD3B1"/>
+</svg>

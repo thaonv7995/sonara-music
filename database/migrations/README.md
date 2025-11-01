@@ -1,0 +1,39 @@
+# Database Migrations
+
+This folder contains SQL migration scripts for the music streaming platform database.
+
+## How to Apply Migrations
+
+Migrations should be applied manually in order:
+
+```bash
+# Connect to your database
+mysql -u app -p music
+
+# Apply migration
+source /path/to/migrations/001_add_retry_count.sql
+```
+
+## Migration List
+
+| # | File | Description | Date |
+|---|------|-------------|------|
+| 001 | `001_add_retry_count.sql` | Add retry count and last_attempted_at for job retry logic | 2025-01-01 |
+
+## Creating New Migrations
+
+1. Create a new file with naming pattern: `NNN_description.sql`
+2. Include rollback instructions in comments
+3. Update this README with migration details
+4. Test migration on local database first
+
+## Rollback Instructions
+
+### 001_add_retry_count.sql
+
+```sql
+-- Rollback migration 001
+DROP INDEX IF EXISTS idx_ingestion_jobs_retry ON ingestion_jobs;
+ALTER TABLE ingestion_jobs DROP COLUMN last_attempted_at;
+ALTER TABLE ingestion_jobs DROP COLUMN retry_count;
+```

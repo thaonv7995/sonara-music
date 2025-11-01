@@ -1,0 +1,24 @@
+FROM node:20-alpine AS deps
+WORKDIR /app
+COPY services/worker/package*.json ./
+RUN npm install
+
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY --from=deps /app/node_modules ./node_modules
+COPY services/worker/package.json ./package.json
+COPY services/worker/tsconfig.json ./tsconfig.json
+COPY tsconfig.base.json ./tsconfig.base.json
+COPY tsconfig.base.json /tsconfig.base.json
+COPY services/worker/src ./src
+RUN npm run build
+
+FROM node:20-alpine
+WORKDIR /app
+ENV NODE_ENV=production
+RUN apk add --no-cache ffmpeg python3 py3-pip yt-dlp
+COPY --from=build /app/dist ./dist
+COPY services/worker/package.json ./package.json
+COPY --from=deps /app/node_modules ./node_modules
+RUN npm prune --omit=dev
+CMD ["node", "dist/index.js"]
