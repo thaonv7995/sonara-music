@@ -2,6 +2,11 @@ import Hls from 'hls.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFavorites } from './hooks/useFavorites';
 import type { IngestionJobItem, Track, TrackListResponse } from './types';
+import { 
+  scoreAndSortTracks, 
+  type TrackWithTimestamp, 
+  type ScoringContext 
+} from './utils/trackScoring';
 
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
@@ -184,7 +189,7 @@ function App() {
 
   const [current, setCurrent] = useState<Track | null>(null);
   const [queue, setQueue] = useState<Track[]>([]);
-  const [history, setHistory] = useState<Track[]>([]);
+  const [history, setHistory] = useState<Array<Track & { lastPlayedAt: number }>>([]);
   const [isRepeatOne, setRepeatOne] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -532,49 +537,54 @@ function App() {
   const buildPrioritizedList = useCallback(
     (source: Track[], seed: number) => {
       if (source.length === 0) return [];
-      const favoriteSet = new Set(favorites);
-      const seen = new Set<number>();
+      
+      // Convert to tracks with timestamps for scoring
+      const sourceWithTimestamps: TrackWithTimestamp[] = source.map(track => {
+        const historyEntry = history.find(h => h.id === track.id);
+        return {
+          ...track,
+          lastPlayedAt: historyEntry?.lastPlayedAt
+        };
+      });
 
-      const unplayed = shuffleTracksList(
-        source.filter((track) => {
-          const count = playCounts[track.id] ?? 0;
-          if (count === 0 && !seen.has(track.id)) {
-            seen.add(track.id);
-            return true;
-          }
-          return false;
-        }),
-        seed + 1
-      );
+      // Build scoring context
+      const recentHistory: TrackWithTimestamp[] = history.slice(-12);
+      const favoritesSet = new Set(favorites);
+      
+      const context: ScoringContext = {
+        currentTrack: current,
+        recentHistory,
+        playCounts,
+        favorites: favoritesSet
+      };
 
-      const lowSpin = shuffleTracksList(
-        source.filter((track) => {
-          const count = playCounts[track.id] ?? 0;
-          if (count === 1 && !seen.has(track.id)) {
-            seen.add(track.id);
-            return true;
-          }
-          return false;
-        }),
-        seed + 2
-      );
+      // Score all tracks
+      const scored = scoreAndSortTracks(sourceWithTimestamps, context);
+      
+      // Apply seed-based shuffling within score ranges to maintain variety
+      // Group by score ranges and shuffle within each group
+      const scoreGroups = new Map<number, Track[]>();
+      scored.forEach(({ track, score }) => {
+        // Round score to nearest 10 for grouping
+        const scoreGroup = Math.floor(score / 10) * 10;
+        if (!scoreGroups.has(scoreGroup)) {
+          scoreGroups.set(scoreGroup, []);
+        }
+        scoreGroups.get(scoreGroup)!.push(track);
+      });
 
-      const favouriteBoost = shuffleTracksList(
-        source.filter((track) => {
-          if (favoriteSet.has(track.id) && !seen.has(track.id)) {
-            seen.add(track.id);
-            return true;
-          }
-          return false;
-        }),
-        seed + 3
-      );
+      // Shuffle within each score group and combine
+      const result: Track[] = [];
+      const sortedGroups = Array.from(scoreGroups.entries()).sort((a, b) => b[0] - a[0]);
+      
+      for (const [scoreGroup, tracks] of sortedGroups) {
+        const shuffled = shuffleTracksList(tracks, seed + scoreGroup);
+        result.push(...shuffled);
+      }
 
-      const remainder = shuffleTracksList(source.filter((track) => !seen.has(track.id)), seed + 4);
-
-      return [...unplayed, ...lowSpin, ...favouriteBoost, ...remainder];
+      return result;
     },
-    [favorites, playCounts]
+    [favorites, playCounts, history, current]
   );
 
   const allReadyTracks = useMemo(() => tracks.filter((track) => track.status === 'ready'), [tracks]);
@@ -585,12 +595,46 @@ function App() {
     return newlyAddedTracks.length > 0 ? newlyAddedTracks : library;
   }, [allReadyTracks, newlyAddedTracks]);
 
+  // Track previous quick picks to avoid repetition in same session
+  const previousQuickPicksRef = useRef<Set<number>>(new Set());
+  
   const quickPickTracks = useMemo(() => {
     const prioritized = buildPrioritizedList(quickPickSource, quickPickSeed);
-    if (prioritized.length === 0) return [];
-    const startIndex = quickPickSeed % prioritized.length;
-    const rotated = [...prioritized.slice(startIndex), ...prioritized.slice(0, startIndex)];
-    return rotated.slice(0, QUICK_PICK_SIZE);
+    if (prioritized.length === 0) {
+      previousQuickPicksRef.current.clear();
+      return [];
+    }
+    
+    // Filter out tracks shown in previous quick picks for better rotation
+    const availableForPicks = prioritized.filter(t => !previousQuickPicksRef.current.has(t.id));
+    const source = availableForPicks.length >= QUICK_PICK_SIZE ? availableForPicks : prioritized;
+    
+    // If we filtered everything out, clear the exclusion set
+    if (source.length === 0) {
+      previousQuickPicksRef.current.clear();
+      const startIndex = quickPickSeed % prioritized.length;
+      const rotated = [...prioritized.slice(startIndex), ...prioritized.slice(0, startIndex)];
+      const picks = rotated.slice(0, QUICK_PICK_SIZE);
+      // Update ref for next time
+      picks.forEach(t => previousQuickPicksRef.current.add(t.id));
+      return picks;
+    }
+    
+    // Rotate based on seed for variety
+    const startIndex = quickPickSeed % source.length;
+    const rotated = [...source.slice(startIndex), ...source.slice(0, startIndex)];
+    const picks = rotated.slice(0, QUICK_PICK_SIZE);
+    
+    // Update ref to track these picks
+    picks.forEach(t => previousQuickPicksRef.current.add(t.id));
+    
+    // Clean up ref if it gets too large (keep last 20)
+    if (previousQuickPicksRef.current.size > 20) {
+      const recentIds = new Set(picks.map(t => t.id));
+      previousQuickPicksRef.current = recentIds;
+    }
+    
+    return picks;
   }, [buildPrioritizedList, quickPickSeed, quickPickSource]);
 
   const playableLibraryTracks = useMemo(
@@ -700,10 +744,11 @@ function App() {
       window.open(track.playback.url, '_blank', 'noopener');
       return;
     }
+    const now = Date.now();
     setHistory((prev) => {
       if (current && current.id !== track.id) {
         const trimmed = prev.length > 24 ? prev.slice(prev.length - 24) : prev;
-        return [...trimmed, current];
+        return [...trimmed, { ...current, lastPlayedAt: now }];
       }
       return prev;
     });
@@ -733,16 +778,54 @@ function App() {
 
   const selectRandomReadyTrack = useCallback(
     (queueSnapshot: Track[]) => {
+      // Convert to tracks with timestamps
+      const candidatesWithTimestamps: TrackWithTimestamp[] = allReadyTracks.map(track => {
+        // Find last played timestamp from history
+        const historyEntry = history.find(h => h.id === track.id);
+        return {
+          ...track,
+          lastPlayedAt: historyEntry?.lastPlayedAt
+        };
+      });
+
+      // Build scoring context
+      const recentHistory: TrackWithTimestamp[] = history.slice(-12);
+      const favoritesSet = new Set(favorites);
+      
+      const context: ScoringContext = {
+        currentTrack: current,
+        recentHistory,
+        playCounts,
+        favorites: favoritesSet
+      };
+
+      // Filter out current track and queue tracks (still exclude these)
       const excludedIds = new Set<number>();
       if (current) excludedIds.add(current.id);
       queueSnapshot.forEach((item) => excludedIds.add(item.id));
-      const candidates = allReadyTracks.filter((track) => !excludedIds.has(track.id));
-      if (candidates.length === 0) return null;
-      const prioritized = buildPrioritizedList(candidates, Date.now());
-      if (prioritized.length === 0) return null;
-      return prioritized[0];
+      
+      const filteredCandidates = candidatesWithTimestamps.filter(
+        track => !excludedIds.has(track.id)
+      );
+
+      if (filteredCandidates.length === 0) {
+        // Fallback: only exclude current track if we have too few candidates
+        const minimalCandidates = candidatesWithTimestamps.filter(
+          track => !current || track.id !== current.id
+        );
+        if (minimalCandidates.length === 0) return null;
+        
+        const scored = scoreAndSortTracks(minimalCandidates, context);
+        return scored.length > 0 ? scored[0].track : null;
+      }
+
+      // Score and sort candidates
+      const scored = scoreAndSortTracks(filteredCandidates, context);
+      
+      // Return top scored track
+      return scored.length > 0 ? scored[0].track : null;
     },
-    [allReadyTracks, buildPrioritizedList, current]
+    [allReadyTracks, current, history, playCounts, favorites]
   );
 
   const advanceToNext = useCallback(
@@ -759,11 +842,12 @@ function App() {
       }
 
       setQueue((prev) => {
+        const now = Date.now();
         if (prev.length === 0) {
           setHistory((hist) => {
             if (current) {
               const trimmed = hist.length > 24 ? hist.slice(hist.length - 24) : hist;
-              return [...trimmed, current];
+              return [...trimmed, { ...current, lastPlayedAt: now }];
             }
             return hist;
           });
@@ -781,7 +865,7 @@ function App() {
         setHistory((hist) => {
           if (current) {
             const trimmed = hist.length > 24 ? hist.slice(hist.length - 24) : hist;
-            return [...trimmed, current];
+            return [...trimmed, { ...current, lastPlayedAt: now }];
           }
           return hist;
         });
@@ -1050,10 +1134,13 @@ function App() {
   const recentTracks = useMemo(() => {
     const list: Track[] = [];
     if (current) list.push(current);
+    // History now has lastPlayedAt timestamp, but we just need Track for display
     for (let i = history.length - 1; i >= 0 && list.length < 12; i -= 1) {
       const candidate = history[i];
       if (!list.some((item) => item.id === candidate.id)) {
-        list.push(candidate);
+        // Extract just the Track part (without lastPlayedAt)
+        const { lastPlayedAt, ...track } = candidate;
+        list.push(track);
       }
     }
     return list;
@@ -1084,11 +1171,27 @@ function App() {
       setInfoMessage('Nothing to shuffle');
       return;
     }
-    const prioritized = buildPrioritizedList(base, Date.now());
+    
+    // Exclude current track (still exclude this to avoid immediate repeat)
+    const excludedIds = new Set<number>();
+    if (current) excludedIds.add(current.id);
+    
+    const availableTracks = base.filter((track) => !excludedIds.has(track.id));
+    if (availableTracks.length === 0) {
+      setInfoMessage('Nothing to shuffle');
+      return;
+    }
+    
+    // Use buildPrioritizedList which now uses scoring system with diversity
+    // Scoring system already handles recent history penalties
+    const prioritized = buildPrioritizedList(availableTracks, Date.now());
     if (prioritized.length === 0) {
       setInfoMessage('Nothing to shuffle');
       return;
     }
+    
+    // buildPrioritizedList already includes shuffling within score groups
+    // but we can add one more layer for final variety
     const shuffled = shuffleTracksList(prioritized, Date.now() + 1);
     setCurrent(shuffled[0]);
     setQueue(shuffled.slice(1));

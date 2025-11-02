@@ -5,7 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import ffmpeg from 'fluent-ffmpeg';
-import { applyMetadata, completeJob, failJob, getTrack, markTrackBlocked, reserveNextJob, updateTrackMasterKey, updateTrackReady } from '../db.js';
+import { applyMetadata, completeJob, failJob, getTrack, markTrackBlocked, pool, reserveNextJob, updateTrackMasterKey, updateTrackReady } from '../db.js';
 import { logger } from '../logger.js';
 import { getObjectStream, putObject } from '../storage.js';
 
@@ -248,6 +248,207 @@ const parseGenres = (raw?: string): string[] => {
     .filter((part) => part.length > 0);
 };
 
+/**
+ * Parse YouTube metadata and extract enhanced information
+ */
+interface ParsedYoutubeMetadata {
+  title?: string;
+  artist?: string;
+  channel?: string;
+  channelId?: string;
+  album?: string;
+  genres: string[];
+  releaseYear?: number;
+  description?: string;
+  thumbnail?: string;
+  categories?: string[];
+  uploadDate?: string;
+}
+
+const parseYoutubeMetadata = (info: any): ParsedYoutubeMetadata => {
+  const result: ParsedYoutubeMetadata = {
+    genres: [],
+    categories: []
+  };
+
+  // Basic fields
+  if (info?.title) result.title = String(info.title).trim();
+  if (info?.channel) result.channel = String(info.channel).trim();
+  if (info?.channel_id) result.channelId = String(info.channel_id).trim();
+  if (info?.upload_date) result.uploadDate = String(info.upload_date);
+  if (info?.description) result.description = String(info.description);
+
+  // Extract artist - prefer channel name if it's a music channel
+  if (info?.artist) {
+    result.artist = String(info.artist).trim();
+  } else if (info?.channel && info.channel) {
+    // Use channel name as artist if no artist field
+    const channelName = String(info.channel).trim();
+    // Skip common non-artist channel patterns
+    if (!channelName.toLowerCase().includes('topic') && 
+        !channelName.toLowerCase().includes('vevo') &&
+        channelName.length > 0) {
+      result.artist = channelName;
+    }
+  } else if (info?.uploader) {
+    result.artist = String(info.uploader).trim();
+  }
+
+  // Extract album from title patterns or description
+  if (info?.album) {
+    result.album = String(info.album).trim();
+  }
+
+  // Extract genres from tags and categories
+  if (Array.isArray(info?.tags)) {
+    result.genres.push(...info.tags.slice(0, 5).map((tag: any) => String(tag).trim()).filter(Boolean));
+  }
+  if (Array.isArray(info?.categories)) {
+    result.categories.push(...info.categories.map((cat: any) => String(cat).trim()).filter(Boolean));
+    // Add categories as potential genres
+    result.genres.push(...result.categories.slice(0, 3));
+  }
+
+  // Extract release year
+  if (info?.release_year) {
+    result.releaseYear = Number(info.release_year);
+  } else if (info?.release_date) {
+    const releaseDate = String(info.release_date);
+    const year = Number(releaseDate.slice(0, 4));
+    if (Number.isFinite(year) && year >= 1900 && year <= new Date().getFullYear() + 1) {
+      result.releaseYear = year;
+    }
+  } else if (info?.upload_date) {
+    // Use upload date as fallback for release year
+    const uploadDate = String(info.upload_date);
+    const year = Number(uploadDate.slice(0, 4));
+    if (Number.isFinite(year) && year >= 2005 && year <= new Date().getFullYear() + 1) {
+      result.releaseYear = year;
+    }
+  }
+
+  // Extract best quality thumbnail
+  if (info?.thumbnail) {
+    result.thumbnail = String(info.thumbnail);
+  } else if (info?.thumbnails && Array.isArray(info.thumbnails) && info.thumbnails.length > 0) {
+    // Get highest resolution thumbnail
+    const thumbnails = info.thumbnails.filter((t: any) => t.url);
+    thumbnails.sort((a: any, b: any) => {
+      const widthA = Number(a.width || a.preference || 0);
+      const widthB = Number(b.width || b.preference || 0);
+      return widthB - widthA;
+    });
+    if (thumbnails.length > 0) {
+      result.thumbnail = String(thumbnails[0].url);
+    }
+  }
+
+  // Parse description for additional metadata
+  if (result.description) {
+    const desc = result.description.toLowerCase();
+    
+    // Try to extract artist from common patterns
+    if (!result.artist) {
+      const artistPatterns = [
+        /artist[:\s]+([^\n]+)/i,
+        /performed by[:\s]+([^\n]+)/i,
+        /by[:\s]+([^\n]+)/i
+      ];
+      for (const pattern of artistPatterns) {
+        const match = result.description.match(pattern);
+        if (match && match[1]) {
+          result.artist = match[1].trim().split(/[,\n]/)[0].trim();
+          break;
+        }
+      }
+    }
+
+    // Try to extract album from description
+    if (!result.album) {
+      const albumPatterns = [
+        /album[:\s]+([^\n]+)/i,
+        /from[:\s]+([^\n]+)/i
+      ];
+      for (const pattern of albumPatterns) {
+        const match = result.description.match(pattern);
+        if (match && match[1]) {
+          const albumCandidate = match[1].trim().split(/[,\n]/)[0].trim();
+          // Validate album name (not too long, not a URL)
+          if (albumCandidate.length > 0 && albumCandidate.length < 100 && !albumCandidate.startsWith('http')) {
+            result.album = albumCandidate;
+            break;
+          }
+        }
+      }
+    }
+
+    // Extract genres from description keywords
+    const genreKeywords = ['pop', 'rock', 'jazz', 'classical', 'electronic', 'hip hop', 'rap', 'country', 'folk', 'blues', 'metal', 'punk', 'reggae', 'latin', 'r&b', 'soul', 'funk', 'disco', 'indie', 'alternative'];
+    for (const keyword of genreKeywords) {
+      if (desc.includes(keyword) && !result.genres.some(g => g.toLowerCase().includes(keyword))) {
+        result.genres.push(keyword.charAt(0).toUpperCase() + keyword.slice(1));
+      }
+    }
+  }
+
+  // Deduplicate genres
+  result.genres = [...new Set(result.genres.map(g => g.trim()).filter(Boolean))].slice(0, 5);
+
+  return result;
+};
+
+/**
+ * Download thumbnail image from URL
+ */
+const downloadThumbnail = async (thumbnailUrl: string, workDir: string): Promise<string | null> => {
+  try {
+    const https = await import('https');
+    const http = await import('http');
+    
+    const url = new URL(thumbnailUrl);
+    const client = url.protocol === 'https:' ? https : http;
+    
+    return new Promise<string | null>((resolve, reject) => {
+      const ext = path.extname(url.pathname) || '.jpg';
+      const thumbnailPath = path.join(workDir, `thumbnail${ext}`);
+      const fileStream = fs.createWriteStream(thumbnailPath);
+      
+      client.get(thumbnailUrl, (response) => {
+        if (response.statusCode !== 200) {
+          fileStream.close();
+          fs.unlink(thumbnailPath, () => {});
+          resolve(null);
+          return;
+        }
+        
+        response.pipe(fileStream);
+        fileStream.on('finish', () => {
+          fileStream.close();
+          resolve(thumbnailPath);
+        });
+      }).on('error', (error) => {
+        fileStream.close();
+        fs.unlink(thumbnailPath, () => {});
+        logger.warn({ error, thumbnailUrl }, 'failed to download thumbnail');
+        resolve(null);
+      });
+    });
+  } catch (error) {
+    logger.warn({ error, thumbnailUrl }, 'failed to download thumbnail');
+    return null;
+  }
+};
+
+/**
+ * Update album cover key
+ */
+const updateAlbumCoverKey = async (albumId: number, coverKey: string): Promise<void> => {
+  await pool.query(
+    'UPDATE albums SET cover_key = ?, updated_at = NOW() WHERE id = ?',
+    [coverKey, albumId]
+  );
+};
+
 const extractMetadata = async (filePath: string) => {
   const metadata = await new Promise<ffmpeg.FfprobeData>((resolve, reject) => {
     ffmpeg.ffprobe(filePath, (err, data) => {
@@ -318,15 +519,58 @@ const processEmbedJob = async (job: any) => {
     const durationSec = meta.duration ? Math.round(meta.duration) : info?.duration ? Math.round(info.duration) : track.durationSec;
     await updateTrackReady(trackId, `${baseKey}/index.m3u8`, durationSec ?? null);
 
-    const releaseYear = meta.releaseYear ?? (info?.release_year ?? (info?.release_date ? Number(String(info.release_date).slice(0, 4)) : undefined));
-    const genres = meta.genres.length > 0 ? meta.genres : Array.isArray(info?.tags) ? (info.tags as string[]).slice(0, 3) : [];
+    // Parse enhanced YouTube metadata
+    const youtubeMeta = info ? parseYoutubeMetadata(info) : null;
+    
+    // Merge metadata: file metadata > YouTube metadata > existing track
+    const finalMetadata = {
+      title: meta.title ?? youtubeMeta?.title ?? track.title,
+      artist: meta.artist ?? youtubeMeta?.artist ?? (info?.uploader ? String(info.uploader) : undefined),
+      album: meta.album ?? youtubeMeta?.album,
+      genres: meta.genres.length > 0 
+        ? meta.genres 
+        : (youtubeMeta?.genres && youtubeMeta.genres.length > 0 
+            ? youtubeMeta.genres 
+            : (Array.isArray(info?.tags) ? info.tags.slice(0, 3).map((t: any) => String(t)) : [])),
+      releaseYear: meta.releaseYear ?? youtubeMeta?.releaseYear ?? (info?.release_year ?? (info?.release_date ? Number(String(info.release_date).slice(0, 4)) : undefined))
+    };
+
+    // Apply metadata first to create/get album
     await applyMetadata(trackId, {
-      title: meta.title ?? (info?.title ?? track.title),
-      artist: meta.artist ?? (info?.artist ?? info?.uploader ?? undefined),
-      album: meta.album ?? (info?.album ?? undefined),
-      genres,
-      releaseYear: releaseYear ?? undefined
+      title: finalMetadata.title !== track.title ? finalMetadata.title : undefined,
+      artist: finalMetadata.artist,
+      album: finalMetadata.album,
+      genres: finalMetadata.genres,
+      releaseYear: finalMetadata.releaseYear
     });
+
+    // Download and upload thumbnail if available
+    if (youtubeMeta?.thumbnail) {
+      try {
+        const thumbnailPath = await downloadThumbnail(youtubeMeta.thumbnail, workDir);
+        if (thumbnailPath) {
+          const thumbnailStat = await fsp.stat(thumbnailPath);
+          const thumbnailExt = path.extname(thumbnailPath) || '.jpg';
+          const thumbnailKey = `covers/${trackId}/thumbnail${thumbnailExt}`;
+          
+          await putObject(
+            thumbnailKey,
+            fs.createReadStream(thumbnailPath),
+            thumbnailStat.size,
+            { 'Content-Type': thumbnailExt === '.jpg' || thumbnailExt === '.jpeg' ? 'image/jpeg' : 'image/png' }
+          );
+          
+          logger.info({ trackId, thumbnailKey }, 'uploaded thumbnail');
+          
+          // Try to update album cover if we have album
+          // Note: This requires getting album ID from the track, which we'd need to fetch after applyMetadata
+          // For now, we'll store thumbnail but not link it to album automatically
+          // This can be enhanced later if needed
+        }
+      } catch (error) {
+        logger.warn({ error, trackId }, 'failed to process thumbnail');
+      }
+    }
   } finally {
     if (workDir) {
       await fsp.rm(workDir, { recursive: true, force: true }).catch(() => undefined);

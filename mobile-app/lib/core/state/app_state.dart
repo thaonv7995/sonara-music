@@ -22,6 +22,8 @@ class AppState extends ChangeNotifier {
   List<Track> _tracks = <Track>[];
   final List<Track> _queue = <Track>[];
   final List<Track> _history = <Track>[];
+  // Track last played timestamps for freshness scoring
+  final Map<int, DateTime> _lastPlayedAt = <int, DateTime>{};
   final Set<int> _favorites = <int>{};
   List<IngestionJob> _jobs = <IngestionJob>[];
   
@@ -607,12 +609,57 @@ class AppState extends ChangeNotifier {
   }
 
   void shufflePlay() async {
+    // Only exclude current track (scoring system handles the rest)
+    final excluded = <int>{
+      if (_current != null) _current!.id,
+    };
+    
     final response =
         await _apiService.fetchTracks(limit: 200, page: 1, sortBy: 'random');
-    final shuffled = response.items.where(_isReadyTrack).toList();
-    if (shuffled.isEmpty) return;
-    final first = shuffled.first;
-    final rest = shuffled.skip(1);
+    final candidates = response.items
+        .where(_isReadyTrack)
+        .where((track) => !excluded.contains(track.id))
+        .toList();
+    
+    if (candidates.isEmpty) return;
+    
+    // Build recent history for scoring
+    final recentHistory = _history.length > 12 
+        ? _history.sublist(_history.length - 12)
+        : _history;
+    
+    // Score all candidates using weighted scoring
+    final scored = candidates.map((track) {
+      return MapEntry(_calculateTrackScore(track, recentHistory), track);
+    }).toList();
+    
+    // Sort by score descending
+    scored.sort((a, b) => b.key.compareTo(a.key));
+    
+    // Group by score ranges (similar to web app) and shuffle within groups
+    final scoreGroups = <int, List<Track>>{};
+    for (final entry in scored) {
+      final scoreGroup = (entry.key ~/ 10) * 10; // Round to nearest 10
+      scoreGroups.putIfAbsent(scoreGroup, () => []).add(entry.value);
+    }
+    
+    // Shuffle within each score group and combine
+    final shuffledList = <Track>[];
+    final sortedGroups = scoreGroups.entries.toList()
+      ..sort((a, b) => b.key.compareTo(a.key));
+    
+    final seed = DateTime.now().millisecondsSinceEpoch;
+    for (final group in sortedGroups) {
+      final shuffled = _shuffleWithSeed(group.value, seed + group.key);
+      shuffledList.addAll(shuffled);
+    }
+    
+    // Final shuffle for extra variety
+    final finalShuffled = _shuffleWithSeed(shuffledList, seed + 1000);
+    
+    if (finalShuffled.isEmpty) return;
+    final first = finalShuffled.first;
+    final rest = finalShuffled.skip(1);
     _queue
       ..clear()
       ..addAll(rest);
@@ -638,6 +685,8 @@ class AppState extends ChangeNotifier {
       _history.removeRange(0, _history.length - 24);
     }
     _history.add(track);
+    // Track timestamp for freshness scoring
+    _lastPlayedAt[track.id] = DateTime.now();
   }
 
   bool _isReadyTrack(Track track) {
@@ -661,26 +710,135 @@ class AppState extends ChangeNotifier {
     return false; // Simplified for now
   }
 
+  // Calculate track score using weighted scoring (similar to web app)
+  double _calculateTrackScore(Track track, List<Track> recentHistory) {
+    double score = 50.0; // Base score
+    
+    // Freshness bonus: time since last play
+    final lastPlayed = _lastPlayedAt[track.id];
+    if (lastPlayed == null) {
+      score += 30.0; // Never played = maximum freshness
+    } else {
+      final hoursSincePlay = DateTime.now().difference(lastPlayed).inHours;
+      if (hoursSincePlay >= 48) {
+        score += 30.0;
+      } else if (hoursSincePlay >= 24) {
+        score += 25.0;
+      } else if (hoursSincePlay >= 12) {
+        score += 20.0;
+      } else if (hoursSincePlay >= 6) {
+        score += 15.0;
+      } else if (hoursSincePlay >= 2) {
+        score += 10.0;
+      } else if (hoursSincePlay >= 1) {
+        score += 5.0;
+      }
+      // < 1 hour = 0 bonus
+    }
+    
+    // Diversity bonus: different artist/genre from current
+    if (_current != null) {
+      final currentArtistIds = _current!.artists.map((a) => a.id).toSet();
+      final trackArtistIds = track.artists.map((a) => a.id).toSet();
+      if (currentArtistIds.intersection(trackArtistIds).isEmpty) {
+        score += 10.0; // Different artist
+      } else {
+        score -= 5.0; // Same artist penalty
+      }
+      
+      final currentGenreIds = _current!.genres.map((g) => g.id).toSet();
+      final trackGenreIds = track.genres.map((g) => g.id).toSet();
+      if (currentGenreIds.intersection(trackGenreIds).isEmpty && currentGenreIds.isNotEmpty) {
+        score += 5.0; // Different genre
+      } else if (currentGenreIds.isNotEmpty && trackGenreIds.isNotEmpty) {
+        score -= 5.0; // Same genre penalty
+      }
+    }
+    
+    // Play count penalty
+    final playCount = _playCounts[track.id] ?? 0;
+    if (playCount == 0) {
+      // No penalty
+    } else if (playCount == 1) {
+      score -= 2.0;
+    } else if (playCount <= 3) {
+      score -= 5.0;
+    } else if (playCount <= 10) {
+      score -= 10.0;
+    } else if (playCount <= 25) {
+      score -= 15.0;
+    } else {
+      score -= 20.0;
+    }
+    
+    // Recent penalty: in recent history
+    final recentCount = recentHistory.where((h) => h.id == track.id).length;
+    if (recentCount > 0) {
+      final position = recentHistory.indexWhere((h) => h.id == track.id);
+      final total = recentHistory.length;
+      final penalty = -30.0 + (position / total * 20.0);
+      score += penalty.clamp(-30.0, -10.0);
+    }
+    
+    // Favorite boost
+    if (_favorites.contains(track.id)) {
+      score += 10.0;
+    }
+    
+    return score.clamp(0.0, 150.0);
+  }
+
   Future<Track?> _selectRandomReadyTrack() async {
+    // Build recent history for scoring
+    final recentHistory = _history.length > 12 
+        ? _history.sublist(_history.length - 12)
+        : _history;
+    
+    // Build exclusion set: only current and queue (let scoring handle the rest)
     final excluded = <int>{
       if (_current != null) _current!.id,
       ..._queue.map((track) => track.id),
-      ..._history.map((track) => track.id),
     };
 
-    try {
-      final response = await _apiService.fetchTracks(limit: 20, page: 1, sortBy: 'random');
-      final candidates = response.items
+    // Try to fetch more tracks to have better variety
+    final maxPages = 3;
+    final allCandidates = <Track>[];
+    
+    for (int page = 1; page <= maxPages; page++) {
+      try {
+        final response = await _apiService.fetchTracks(limit: 50, page: page, sortBy: 'random');
+        final candidates = response.items
+            .where(_isReadyTrack)
+            .where((track) => !excluded.contains(track.id))
+            .toList();
+        allCandidates.addAll(candidates);
+        
+        // If we have enough candidates, break early
+        if (allCandidates.length >= 30) break;
+      } catch (e) {
+        debugPrint('Error fetching random track (page $page): $e');
+      }
+    }
+    
+    // If no candidates from API, try local tracks
+    if (allCandidates.isEmpty) {
+      allCandidates.addAll(_tracks
           .where(_isReadyTrack)
           .where((track) => !excluded.contains(track.id))
-          .toList();
-
-      if (candidates.isNotEmpty) {
-        return candidates.first;
-      }
-    } catch (e) {
-      debugPrint('Error fetching random track: $e');
+          .toList());
     }
-    return null;
+    
+    if (allCandidates.isEmpty) return null;
+    
+    // Score all candidates
+    final scored = allCandidates.map((track) {
+      return MapEntry(_calculateTrackScore(track, recentHistory), track);
+    }).toList();
+    
+    // Sort by score descending
+    scored.sort((a, b) => b.key.compareTo(a.key));
+    
+    // Return top scored track
+    return scored.first.value;
   }
 }
