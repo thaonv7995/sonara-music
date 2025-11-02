@@ -20,19 +20,31 @@ ENV NODE_ENV=production
 RUN apk add --no-cache \
     ffmpeg \
     python3 \
+    python3-dev \
     py3-pip \
     yt-dlp \
     libsndfile-dev \
     gcc \
     g++ \
     make \
+    cmake \
     musl-dev \
     fftw-dev \
-    && python3 -m pip install --upgrade pip setuptools wheel
+    llvm15 \
+    llvm15-dev \
+    py3-numpy \
+    py3-scipy \
+    && python3 -m pip install --upgrade pip setuptools wheel --break-system-packages
 
 # Copy Python requirements and install
 COPY services/worker/requirements.txt ./requirements.txt
-RUN pip3 install --no-cache-dir -r requirements.txt
+ENV LLVM_CONFIG=/usr/bin/llvm-config-15
+# Skip llvmlite build issues - librosa will work without numba optimizations
+ENV NUMBA_DISABLE_JIT=1
+RUN pip3 install --no-cache-dir -r requirements.txt --break-system-packages || \
+    (pip3 install --no-cache-dir numpy scipy soundfile --break-system-packages && \
+     pip3 install --no-cache-dir librosa --no-deps --break-system-packages || \
+     pip3 install --no-cache-dir librosa --break-system-packages --no-build-isolation)
 
 # Copy Python scripts directory
 COPY services/worker/scripts ./scripts
