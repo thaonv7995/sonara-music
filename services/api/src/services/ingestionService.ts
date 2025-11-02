@@ -3,7 +3,7 @@ import type { ResultSetHeader } from 'mysql2/promise';
 import { pool } from '../db/pool.js';
 
 export type IngestionJobStatus = 'queued' | 'processing' | 'done' | 'failed';
-export type IngestionJobType = 'upload' | 'rss_import' | 'catalog_import' | 'embed_only';
+export type IngestionJobType = 'upload' | 'rss_import' | 'catalog_import' | 'embed_only' | 'mix_tracks';
 
 export interface IngestionJob {
   id: number;

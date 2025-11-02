@@ -1,0 +1,623 @@
+/**
+ * Mix Track Processing Job
+ * Processes mix_tracks ingestion jobs to create remixed audio files
+ */
+
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
+import ffmpeg from 'fluent-ffmpeg';
+import type { IngestionJob } from '../db.js';
+import {
+  getMix,
+  getMixTracks,
+  getTrack,
+  updateMixStatus,
+  updateMixReady,
+  saveMixAnalysis,
+  completeJob,
+  failJob,
+  pool
+} from '../db.js';
+import { logger } from '../logger.js';
+import { getObjectStream, putObject } from '../storage.js';
+import {
+  analyzeBPM,
+  analyzeKey,
+  analyzeBeats,
+  analyzeStructure,
+  calculateCompatibility,
+  type BPMAnalysis,
+  type KeyAnalysis,
+  type BeatAnalysis,
+  type StructureAnalysis
+} from '../audio/audioAnalysis.js';
+import { runPythonScript } from '../audio/pythonRunner.js';
+
+const CONTENT_TYPES: Record<string, string> = {
+  '.m3u8': 'application/vnd.apple.mpegurl',
+  '.ts': 'video/mp2t',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav'
+};
+
+const runCommand = (command: string, args: string[], timeoutMs = 300000) =>
+  new Promise<void>((resolve, reject) => {
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (data) => {
+      stderr += data.toString();
+    });
+    const timeout = setTimeout(() => {
+      child.kill('SIGTERM');
+      reject(new Error(`Command timeout after ${timeoutMs}ms`));
+    }, timeoutMs);
+    child.on('close', (code) => {
+      clearTimeout(timeout);
+      if (code !== 0) {
+        reject(new Error(`Command failed with code ${code}: ${stderr}`));
+      } else {
+        resolve();
+      }
+    });
+    child.on('error', reject);
+  });
+
+const createWorkDir = async () => {
+  const base = await fsp.mkdtemp(path.join(os.tmpdir(), 'music-mix-'));
+  return base;
+};
+
+/**
+ * Download master audio file from storage
+ */
+const downloadMaster = async (trackId: number, masterKey: string, destination: string): Promise<void> => {
+  const stream = await getObjectStream(masterKey);
+  await new Promise<void>((resolve, reject) => {
+    const writeStream = fs.createWriteStream(destination);
+    stream.on('error', reject);
+    writeStream.on('error', reject);
+    writeStream.on('finish', resolve);
+    stream.pipe(writeStream);
+  });
+  logger.info({ trackId, masterKey, destination }, 'downloaded master file for mixing');
+};
+
+/**
+ * Extract segment from audio file using FFmpeg
+ */
+const extractSegment = async (
+  inputPath: string,
+  outputPath: string,
+  startTime: number,
+  endTime: number | null
+): Promise<void> => {
+  const args = ['-y', '-i', inputPath];
+  
+  if (startTime > 0) {
+    args.push('-ss', String(startTime));
+  }
+  
+  if (endTime !== null) {
+    args.push('-t', String(endTime - startTime));
+  }
+  
+  args.push('-acodec', 'copy', outputPath);
+  
+  await runCommand('ffmpeg', args);
+};
+
+/**
+ * Time-stretch audio segment
+ */
+const timeStretchSegment = async (
+  inputPath: string,
+  outputPath: string,
+  stretchRatio: number
+): Promise<void> => {
+  const result = await runPythonScript('time_stretch.py', [
+    inputPath,
+    outputPath,
+    String(stretchRatio)
+  ]);
+  
+  if (!result.success) {
+    throw new Error(`Time-stretching failed: ${result.error}`);
+  }
+};
+
+/**
+ * Pitch-shift audio segment
+ */
+const pitchShiftSegment = async (
+  inputPath: string,
+  outputPath: string,
+  semitones: number
+): Promise<void> => {
+  const result = await runPythonScript('pitch_shift.py', [
+    inputPath,
+    outputPath,
+    String(semitones)
+  ]);
+  
+  if (!result.success) {
+    throw new Error(`Pitch-shifting failed: ${result.error}`);
+  }
+};
+
+/**
+ * Apply crossfade between two audio segments
+ */
+const applyCrossfade = async (
+  segment1Path: string,
+  segment2Path: string,
+  outputPath: string,
+  fadeDuration: number
+): Promise<void> => {
+  // Use FFmpeg to create crossfade
+  // This is a simplified version - can be enhanced with more sophisticated algorithms
+  await runCommand('ffmpeg', [
+    '-y',
+    '-i', segment1Path,
+    '-i', segment2Path,
+    '-filter_complex',
+    `[0:a]afade=t=out:st=${0}:d=${fadeDuration}[a0];
+     [1:a]afade=t=in:st=${0}:d=${fadeDuration}[a1];
+     [a0][a1]amix=inputs=2:duration=first:dropout_transition=0`,
+    '-ac', '2',
+    '-ar', '44100',
+    outputPath
+  ]);
+};
+
+/**
+ * Concatenate multiple audio segments with crossfades
+ */
+const concatenateSegments = async (
+  segments: Array<{ path: string; fadeIn: number; fadeOut: number; volume: number }>,
+  outputPath: string
+): Promise<void> => {
+  if (segments.length === 0) {
+    throw new Error('No segments to concatenate');
+  }
+  
+  if (segments.length === 1) {
+    // Just copy the single segment
+    await fsp.copyFile(segments[0].path, outputPath);
+    return;
+  }
+  
+  // For multiple segments, use FFmpeg concat filter with crossfades
+  const filterComplex: string[] = [];
+  const inputs: string[] = [];
+  
+  for (let i = 0; i < segments.length; i++) {
+    inputs.push('-i', segments[i].path);
+    
+    if (i === 0) {
+      // First segment: fade out
+      if (segments[i].fadeOut > 0) {
+        filterComplex.push(`[${i}:a]afade=t=out:st=0:d=${segments[i].fadeOut}[a${i}]`);
+      } else {
+        filterComplex.push(`[${i}:a]acopy[a${i}]`);
+      }
+    } else if (i === segments.length - 1) {
+      // Last segment: fade in
+      if (segments[i].fadeIn > 0) {
+        filterComplex.push(`[${i}:a]afade=t=in:st=0:d=${segments[i].fadeIn}[a${i}]`);
+      } else {
+        filterComplex.push(`[${i}:a]acopy[a${i}]`);
+      }
+    } else {
+      // Middle segments: fade in and out
+      if (segments[i].fadeIn > 0 && segments[i].fadeOut > 0) {
+        filterComplex.push(`[${i}:a]afade=t=in:st=0:d=${segments[i].fadeIn},afade=t=out:st=0:d=${segments[i].fadeOut}[a${i}]`);
+      } else if (segments[i].fadeIn > 0) {
+        filterComplex.push(`[${i}:a]afade=t=in:st=0:d=${segments[i].fadeIn}[a${i}]`);
+      } else if (segments[i].fadeOut > 0) {
+        filterComplex.push(`[${i}:a]afade=t=out:st=0:d=${segments[i].fadeOut}[a${i}]`);
+      } else {
+        filterComplex.push(`[${i}:a]acopy[a${i}]`);
+      }
+    }
+  }
+  
+  // Concatenate all segments
+  const concatInputs = segments.map((_, i) => `[a${i}]`).join('');
+  filterComplex.push(`${concatInputs}concat=n=${segments.length}:v=0:a=1[out]`);
+  
+  await runCommand('ffmpeg', [
+    '-y',
+    ...inputs,
+    '-filter_complex', filterComplex.join(';'),
+    '-map', '[out]',
+    '-ac', '2',
+    '-ar', '44100',
+    outputPath
+  ]);
+};
+
+/**
+ * Analyze loudness and apply normalization (similar to ingestUpload.ts)
+ */
+const analyzeLoudness = async (filePath: string): Promise<string[]> => {
+  const analysisLog = await new Promise<string>((resolve, reject) => {
+    const child = spawn('ffmpeg', [
+      '-i', filePath,
+      '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11:print_format=json',
+      '-f', 'null', '-'
+    ], { stdio: ['ignore', 'pipe', 'pipe'] });
+    
+    let stderr = '';
+    child.stderr.on('data', (data) => {
+      stderr += data.toString();
+    });
+    
+    child.on('close', (code) => {
+      resolve(stderr);
+    });
+    
+    child.on('error', reject);
+  });
+  
+  const jsonStart = analysisLog.lastIndexOf('{');
+  const jsonEnd = analysisLog.lastIndexOf('}');
+  
+  if (jsonStart === -1 || jsonEnd === -1 || jsonEnd <= jsonStart) {
+    logger.warn({ analysisLog }, 'Could not find loudnorm JSON block in ffmpeg output.');
+    return [];
+  }
+  
+  try {
+    const loudnessData = JSON.parse(analysisLog.slice(jsonStart, jsonEnd + 1));
+    const inputI = parseFloat(loudnessData.input_i);
+    const inputLra = parseFloat(loudnessData.input_lra);
+    const inputTp = parseFloat(loudnessData.input_tp);
+    
+    const targetI = parseFloat(process.env.FFMPEG_LOUDNESS_TARGET_I ?? '-16');
+    const targetLra = parseFloat(process.env.FFMPEG_LOUDNESS_TARGET_LRA ?? '11');
+    const targetTp = parseFloat(process.env.FFMPEG_LOUDNESS_TARGET_TP ?? '-1.5');
+    
+    const gain = targetI - inputI;
+    const filters: string[] = [];
+    
+    if (Math.abs(gain) > 0.1) {
+      filters.push(`volume=${gain}dB`);
+    }
+    
+    return filters;
+  } catch (error) {
+    logger.warn({ error, analysisLog }, 'Failed to parse loudness analysis');
+    return [];
+  }
+};
+
+/**
+ * Transcode to HLS variants (similar to ingestUpload.ts)
+ */
+const transcodeVariant = async (
+  input: string,
+  outputDir: string,
+  bitrate: number,
+  filters: string[] = []
+): Promise<void> => {
+  await fsp.mkdir(outputDir, { recursive: true });
+  const segmentPath = path.join(outputDir, 'seg_%05d.ts');
+  const playlistPath = path.join(outputDir, 'index.m3u8');
+  
+  const args = ['-y', '-i', input];
+  
+  if (filters.length > 0) {
+    args.push('-af', filters.join(','));
+  }
+  
+  args.push(
+    '-ac', '2',
+    '-ar', '44100',
+    '-b:a', `${bitrate}k`,
+    '-hls_time', '6',
+    '-hls_segment_type', 'mpegts',
+    '-hls_playlist_type', 'vod',
+    '-hls_segment_filename', segmentPath,
+    playlistPath
+  );
+  
+  await runCommand('ffmpeg', args);
+};
+
+const writeMasterPlaylist = async (directory: string): Promise<void> => {
+  const masterContent = `#EXTM3U\n` +
+    `#EXT-X-STREAM-INF:BANDWIDTH=80000,CODECS="mp4a.40.2"\n` +
+    `v064/index.m3u8\n` +
+    `#EXT-X-STREAM-INF:BANDWIDTH=160000,CODECS="mp4a.40.2"\n` +
+    `v128/index.m3u8\n` +
+    `#EXT-X-STREAM-INF:BANDWIDTH=320000,CODECS="mp4a.40.2"\n` +
+    `v256/index.m3u8\n`;
+  await fsp.writeFile(path.join(directory, 'index.m3u8'), masterContent, 'utf8');
+};
+
+const uploadDirectory = async (baseDir: string, baseKey: string): Promise<void> => {
+  const entries = await fsp.readdir(baseDir, { withFileTypes: true });
+  for (const entry of entries) {
+    const fullPath = path.join(baseDir, entry.name);
+    const targetKey = path.join(baseKey, entry.name).replace(/\\/g, '/');
+    if (entry.isDirectory()) {
+      await uploadDirectory(fullPath, targetKey);
+      continue;
+    }
+    const ext = path.extname(entry.name);
+    const contentType = CONTENT_TYPES[ext] ?? 'application/octet-stream';
+    await new Promise<void>((resolve, reject) => {
+      const stream = fs.createReadStream(fullPath);
+      stream.on('error', reject);
+      putObject(targetKey, stream, undefined, { 'Content-Type': contentType })
+        .then(() => resolve())
+        .catch(reject);
+    });
+  }
+};
+
+/**
+ * Calculate semitone difference between two keys
+ */
+const getKeySemitoneDifference = (key1: string, key2: string): number => {
+  // Simplified key to semitone mapping
+  const keyToSemitones: Record<string, number> = {
+    'C': 0, 'C#': 1, 'D': 2, 'D#': 3, 'E': 4, 'F': 5,
+    'F#': 6, 'G': 7, 'G#': 8, 'A': 9, 'A#': 10, 'B': 11
+  };
+  
+  const key1Base = key1.split(' ')[0];
+  const key2Base = key2.split(' ')[0];
+  
+  const semitones1 = keyToSemitones[key1Base] ?? 0;
+  const semitones2 = keyToSemitones[key2Base] ?? 0;
+  
+  return semitones2 - semitones1;
+};
+
+/**
+ * Process mix job
+ */
+export async function processMixJob(job: IngestionJob): Promise<void> {
+  const payload = job.payload as Record<string, unknown>;
+  const mixId = Number(payload.mixId);
+  
+  if (!mixId) {
+    throw new Error('Invalid payload: mixId is required');
+  }
+  
+  let workDir: string | null = null;
+  
+  try {
+    // Get mix and tracks
+    const mix = await getMix(mixId);
+    if (!mix) {
+      throw new Error(`Mix ${mixId} not found`);
+    }
+    
+    await updateMixStatus(mixId, 'processing');
+    
+    const mixTracks = await getMixTracks(mixId);
+    if (mixTracks.length === 0) {
+      throw new Error(`Mix ${mixId} has no tracks`);
+    }
+    
+    workDir = await createWorkDir();
+    logger.info({ mixId, workDir }, 'starting mix processing');
+    
+    // Step 1: Download and analyze all source tracks
+    const trackAnalyses: Array<{
+      trackId: number;
+      masterPath: string;
+      bpm?: BPMAnalysis;
+      key?: KeyAnalysis;
+      beats?: BeatAnalysis;
+      structure?: StructureAnalysis;
+    }> = [];
+    
+    for (const mixTrack of mixTracks) {
+      const track = await getTrack(mixTrack.trackId);
+      if (!track || !track.masterKey) {
+        throw new Error(`Track ${mixTrack.trackId} not found or has no master key`);
+      }
+      
+      const masterPath = path.join(workDir, `track_${mixTrack.trackId}_master.wav`);
+      await downloadMaster(mixTrack.trackId, track.masterKey, masterPath);
+      
+      // Analyze track (or segment if specified)
+      const segmentPath = path.join(workDir, `track_${mixTrack.trackId}_segment.wav`);
+      // For auto-mix: analyze full track first to find best segments
+      // For manual mix: use specified segments
+      let segmentStart = mixTrack.segmentStart;
+      let segmentEnd = mixTrack.segmentEnd ?? (track.durationSec ? track.durationSec : null);
+      
+      // If auto-mix and no segments specified, analyze to find best segments
+      if (mix.mixType === 'auto' && segmentStart === 0 && segmentEnd === null) {
+        // Analyze full track structure first
+        const fullAnalysis = await analyzeStructure(masterPath);
+        
+        if (fullAnalysis && fullAnalysis.chorus_segments.length > 0) {
+          // Use best chorus segment (highest energy)
+          const bestChorus = fullAnalysis.chorus_segments.reduce((best, current) =>
+            current.energy > best.energy ? current : best
+          );
+          
+          segmentStart = bestChorus.start;
+          segmentEnd = bestChorus.end;
+          
+          logger.info(
+            { trackId: mixTrack.trackId, segmentStart, segmentEnd },
+            'auto-selected chorus segment'
+          );
+          
+          // Update mix_tracks with selected segment
+          await pool.query(
+            'UPDATE mix_tracks SET segment_start = ?, segment_end = ? WHERE mix_id = ? AND track_id = ?',
+            [segmentStart, segmentEnd, mixId, mixTrack.trackId]
+          );
+        } else {
+          // Fallback: use middle portion (usually most interesting)
+          const duration = track.durationSec ?? 180;
+          segmentStart = duration * 0.25;
+          segmentEnd = duration * 0.75;
+          
+          await pool.query(
+            'UPDATE mix_tracks SET segment_start = ?, segment_end = ? WHERE mix_id = ? AND track_id = ?',
+            [segmentStart, segmentEnd, mixId, mixTrack.trackId]
+          );
+        }
+      }
+      
+      // Extract segment
+      if (segmentEnd !== null && segmentEnd > segmentStart) {
+        await extractSegment(masterPath, segmentPath, segmentStart, segmentEnd);
+      } else {
+        await fsp.copyFile(masterPath, segmentPath);
+      }
+      
+      // Analyze segment
+      const [bpm, key, beats, structure] = await Promise.all([
+        analyzeBPM(segmentPath),
+        analyzeKey(segmentPath),
+        analyzeBeats(segmentPath),
+        analyzeStructure(segmentPath)
+      ]);
+      
+      trackAnalyses.push({
+        trackId: mixTrack.trackId,
+        masterPath: segmentPath,
+        bpm: bpm || undefined,
+        key: key || undefined,
+        beats: beats || undefined,
+        structure: structure || undefined
+      });
+    }
+    
+    // Step 2: Calculate compatibility
+    const compatibility = await calculateCompatibility(
+      trackAnalyses.map(t => ({
+        key: t.key?.key,
+        bpm: t.bpm?.bpm
+      }))
+    );
+    
+    // Save analysis results
+    await saveMixAnalysis(mixId, {
+      bpmAnalysis: trackAnalyses.map(t => ({ trackId: t.trackId, ...t.bpm })),
+      keyAnalysis: trackAnalyses.map(t => ({ trackId: t.trackId, ...t.key })),
+      beatGrid: trackAnalyses.map(t => ({ trackId: t.trackId, ...t.beats })),
+      harmonicCompatibility: compatibility,
+      structureAnalysis: trackAnalyses.map(t => ({ trackId: t.trackId, ...t.structure }))
+    });
+    
+    // Step 3: Determine target BPM and key (use first track as reference, or calculate average)
+    const targetBPM = mix.bpm ?? trackAnalyses[0].bpm?.bpm ?? 128;
+    const targetKey = mix.keySignature ?? trackAnalyses[0].key?.key ?? 'C major';
+    
+    // Step 4: Process segments (time-stretch, pitch-shift, beat-align)
+    const processedSegments: Array<{ path: string; fadeIn: number; fadeOut: number; volume: number }> = [];
+    
+    for (let i = 0; i < trackAnalyses.length; i++) {
+      const analysis = trackAnalyses[i];
+      const mixTrack = mixTracks[i];
+      
+      let currentPath = analysis.masterPath;
+      
+      // Time-stretch if needed
+      if (analysis.bpm && Math.abs(analysis.bpm.bpm - targetBPM) > 2) {
+        const stretchRatio = targetBPM / analysis.bpm.bpm;
+        const stretchedPath = path.join(workDir, `track_${analysis.trackId}_stretched.wav`);
+        await timeStretchSegment(currentPath, stretchedPath, stretchRatio);
+        currentPath = stretchedPath;
+        logger.info({ trackId: analysis.trackId, stretchRatio }, 'time-stretched segment');
+      }
+      
+      // Pitch-shift if needed
+      if (analysis.key && analysis.key.key !== targetKey) {
+        const semitones = getKeySemitoneDifference(targetKey, analysis.key.key);
+        if (Math.abs(semitones) > 0.5) {
+          const shiftedPath = path.join(workDir, `track_${analysis.trackId}_shifted.wav`);
+          await pitchShiftSegment(currentPath, shiftedPath, semitones);
+          currentPath = shiftedPath;
+          logger.info({ trackId: analysis.trackId, semitones }, 'pitch-shifted segment');
+        }
+      }
+      
+      // Apply volume
+      if (mixTrack.volume !== 1.0) {
+        const volumePath = path.join(workDir, `track_${analysis.trackId}_volume.wav`);
+        await runCommand('ffmpeg', [
+          '-y', '-i', currentPath,
+          '-af', `volume=${mixTrack.volume}`,
+          volumePath
+        ]);
+        currentPath = volumePath;
+      }
+      
+      processedSegments.push({
+        path: currentPath,
+        fadeIn: mixTrack.fadeIn,
+        fadeOut: mixTrack.fadeOut,
+        volume: mixTrack.volume
+      });
+    }
+    
+    // Step 5: Concatenate segments with crossfades
+    const mixedPath = path.join(workDir, 'mixed.wav');
+    await concatenateSegments(processedSegments, mixedPath);
+    
+    // Step 6: Analyze loudness and normalize
+    const loudnessFilters = await analyzeLoudness(mixedPath);
+    const silenceThreshold = process.env.FFMPEG_SILENCE_THRESHOLD ?? '-60dB';
+    const silenceFilters = [`silenceremove=start_periods=1:stop_periods=-1:start_threshold=${silenceThreshold}:stop_threshold=${silenceThreshold}`];
+    const allFilters = [...loudnessFilters, ...silenceFilters];
+    
+    // Step 7: Get duration
+    const duration = await new Promise<number>((resolve, reject) => {
+      ffmpeg.ffprobe(mixedPath, (err, metadata) => {
+        if (err) return reject(err);
+        const dur = metadata.format?.duration;
+        resolve(dur ? Math.round(dur) : 0);
+      });
+    });
+    
+    // Step 8: Generate HLS variants
+    const hlsDir = path.join(workDir, 'hls');
+    await transcodeVariant(mixedPath, path.join(hlsDir, 'v064'), 64, allFilters);
+    await transcodeVariant(mixedPath, path.join(hlsDir, 'v128'), 128, allFilters);
+    await transcodeVariant(mixedPath, path.join(hlsDir, 'v256'), 256, allFilters);
+    await writeMasterPlaylist(hlsDir);
+    
+    // Step 9: Upload to storage
+    const baseKey = `audio/mixes/${mixId}`;
+    await uploadDirectory(hlsDir, baseKey);
+    
+    // Also upload master file
+    const masterExt = '.wav';
+    const masterKey = `audio/mixes/${mixId}/master${masterExt}`;
+    const masterStat = await fsp.stat(mixedPath);
+    await putObject(masterKey, fs.createReadStream(mixedPath), masterStat.size, {
+      'Content-Type': 'audio/wav'
+    });
+    
+    // Step 10: Update mix record
+    await updateMixReady(mixId, masterKey, `${baseKey}/index.m3u8`, duration);
+    
+    logger.info({ mixId, duration, masterKey }, 'mix processing completed');
+    
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error';
+    logger.error({ mixId, error }, 'mix processing failed');
+    await updateMixStatus(mixId, 'failed');
+    throw error;
+  } finally {
+    if (workDir) {
+      await fsp.rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+}
+

@@ -304,9 +304,14 @@ const parseYoutubeMetadata = (info: any): ParsedYoutubeMetadata => {
     result.genres.push(...info.tags.slice(0, 5).map((tag: any) => String(tag).trim()).filter(Boolean));
   }
   if (Array.isArray(info?.categories)) {
-    result.categories.push(...info.categories.map((cat: any) => String(cat).trim()).filter(Boolean));
-    // Add categories as potential genres
-    result.genres.push(...result.categories.slice(0, 3));
+    const categories = info.categories.map((cat: any) => String(cat).trim()).filter(Boolean);
+    if (result.categories) {
+      result.categories.push(...categories);
+      // Add categories as potential genres
+      if (categories.length > 0) {
+        result.genres.push(...categories.slice(0, 3));
+      }
+    }
   }
 
   // Extract release year
@@ -581,6 +586,22 @@ const processEmbedJob = async (job: any) => {
 export const processNextJob = async () => {
   const job = await reserveNextJob();
   if (!job) return false;
+  
+  // Handle mix_tracks jobs separately
+  if (job.type === 'mix_tracks') {
+    const { processMixJob } = await import('./processMixJob.js');
+    try {
+      await processMixJob(job);
+      await completeJob(job.id);
+      logger.info({ jobId: job.id }, 'finished mix ingestion job');
+      return true;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error';
+      await failJob(job.id, message);
+      logger.error({ jobId: job.id, error }, 'mix job failed');
+      return true;
+    }
+  }
   if (job.type === 'embed_only') {
     try {
       await processEmbedJob(job);

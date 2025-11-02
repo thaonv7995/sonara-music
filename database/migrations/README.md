@@ -30,6 +30,7 @@ source /path/to/migrations/001_add_retry_count.sql
 | # | File | Description | Date |
 |---|------|-------------|------|
 | 001 | `001_add_retry_count.sql` | Add retry count and last_attempted_at for job retry logic | 2025-01-01 |
+| 002 | `002_add_mix_tables.sql` | Add mixes, mix_tracks, and mix_analysis tables for track mixing feature | 2025-01-02 |
 
 ## Creating New Migrations
 

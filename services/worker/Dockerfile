@@ -16,7 +16,27 @@ RUN npm run build
 FROM node:20-alpine
 WORKDIR /app
 ENV NODE_ENV=production
-RUN apk add --no-cache ffmpeg python3 py3-pip yt-dlp
+# Install system dependencies for audio processing
+RUN apk add --no-cache \
+    ffmpeg \
+    python3 \
+    py3-pip \
+    yt-dlp \
+    libsndfile-dev \
+    gcc \
+    g++ \
+    make \
+    musl-dev \
+    fftw-dev \
+    && python3 -m pip install --upgrade pip setuptools wheel
+
+# Copy Python requirements and install
+COPY services/worker/requirements.txt ./requirements.txt
+RUN pip3 install --no-cache-dir -r requirements.txt
+
+# Copy Python scripts directory
+COPY services/worker/scripts ./scripts
+
 COPY --from=build /app/dist ./dist
 COPY services/worker/package.json ./package.json
 COPY --from=deps /app/node_modules ./node_modules

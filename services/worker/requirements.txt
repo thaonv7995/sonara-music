@@ -1,0 +1,7 @@
+# Python audio processing dependencies for track mixing
+librosa>=0.10.0
+numpy>=1.24.0
+scipy>=1.10.0
+soundfile>=0.12.0
+keyfinder>=2.2.7
+
