@@ -600,7 +600,19 @@ class AppState extends ChangeNotifier {
 
   void skipPrevious() {
     if (_history.isEmpty) return;
-    final previous = _history.removeLast();
+    // History structure: oldest to newest, where newest is the current track that was just added
+    // To go previous, we need to:
+    // 1. Remove the last element (current track that was just added)
+    // 2. Get the new last element as the previous track
+    if (_history.length == 1) {
+      // Only current track in history, can't go back further
+      return;
+    }
+    
+    _history.removeLast(); // Remove current track from history
+    if (_history.isEmpty) return;
+    
+    final previous = _history.last; // Get the last element as previous
     if (_current != null) {
       _queue.insert(0, _current!);
     }

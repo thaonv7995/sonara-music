@@ -918,11 +918,21 @@ function App() {
   const handlePrev = () => {
     setHistory((prev) => {
       if (prev.length === 0) return prev;
+      // History structure: [oldest, ..., newest] where newest is the current track that was just added
+      // To go previous, we need to:
+      // 1. Remove the last element (current track that was just added)
+      // 2. Get the new last element as the previous track
       const nextHistory = [...prev];
-      const previous = nextHistory.pop();
+      nextHistory.pop(); // Remove current track from history
+      if (nextHistory.length === 0) return prev; // Can't go back further
+      
+      const previous = nextHistory[nextHistory.length - 1]; // Get the last element as previous
       if (previous) {
+        // Extract just the Track part (without lastPlayedAt)
+        const { lastPlayedAt, ...previousTrack } = previous;
+        // Put current track back to queue at the front
         setQueue((queuePrev) => (current ? [current, ...queuePrev] : queuePrev));
-        setCurrent(previous);
+        setCurrent(previousTrack);
       }
       return nextHistory;
     });

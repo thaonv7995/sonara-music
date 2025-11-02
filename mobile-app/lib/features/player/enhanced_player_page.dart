@@ -6,6 +6,7 @@ import 'dart:ui';
 
 import '../../shared/models/track.dart';
 import '../../core/audio/track_player_service.dart';
+import '../../core/state/app_state.dart';
 import '../../core/storage/offline_manager.dart';
 import '../../core/design_system/app_design_system.dart';
 
@@ -564,6 +565,7 @@ class _EnhancedPlayerPageState extends State<EnhancedPlayerPage>
   }
 
   Widget _buildControlButtons(BuildContext context, TrackPlayerService playerService) {
+    final appState = context.watch<AppState>();
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: [
@@ -579,7 +581,7 @@ class _EnhancedPlayerPageState extends State<EnhancedPlayerPage>
         _buildControlButton(
           icon: Icons.skip_previous,
           size: 32,
-          onPressed: () => playerService.skipToPrevious(),
+          onPressed: appState.history.isNotEmpty ? () => appState.skipPrevious() : null,
         ),
         
         // Play/Pause
@@ -589,7 +591,7 @@ class _EnhancedPlayerPageState extends State<EnhancedPlayerPage>
         _buildControlButton(
           icon: Icons.skip_next,
           size: 32,
-          onPressed: () => playerService.skipToNext(),
+          onPressed: () => appState.skipNext(),
         ),
         
         // Repeat

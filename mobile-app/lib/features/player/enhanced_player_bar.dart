@@ -391,6 +391,7 @@ class _EnhancedPlayerBarState extends State<EnhancedPlayerBar>
   }
 
   Widget _buildControls(BuildContext context, TrackPlayerService playerService) {
+    final appState = context.watch<AppState>();
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       mainAxisSize: MainAxisSize.min,
@@ -398,13 +399,13 @@ class _EnhancedPlayerBarState extends State<EnhancedPlayerBar>
         _buildControlButton(
           icon: Icons.skip_previous_rounded,
           tooltip: 'Previous',
-          onPressed: () => playerService.skipToPrevious(),
+          onPressed: appState.history.isNotEmpty ? () => appState.skipPrevious() : null,
         ),
         _buildPlayPauseButton(context, playerService),
         _buildControlButton(
           icon: Icons.skip_next_rounded,
           tooltip: 'Next',
-          onPressed: () => playerService.skipToNext(),
+          onPressed: () => appState.skipNext(),
         ),
         _buildControlButton(
           icon: Icons.queue_music_rounded,
