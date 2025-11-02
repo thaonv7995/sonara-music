@@ -1,7 +1,7 @@
 import mysql from 'mysql2/promise';
 import { pool } from '../db.js';
 import { logger } from '../logger.js';
-import { readFileSync } from 'fs';
+import { readFileSync, existsSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -45,13 +45,35 @@ async function markMigrationApplied(conn: mysql.PoolConnection, version: string)
  * Get migration files from database/migrations directory
  */
 function getMigrationFiles(): Array<{ version: string; file: string; path: string }> {
-  const migrationsDir = join(__dirname, '../../../../database/migrations');
+  // Try multiple possible paths (local dev vs Docker container)
+  const possiblePaths = [
+    join(__dirname, '../../../../database/migrations'), // From dist/db/migrations.js in container
+    join(process.cwd(), 'database/migrations'), // From app root
+    '/app/database/migrations' // Absolute path in Docker container
+  ];
+  
+  let migrationsDir: string | null = null;
+  for (const path of possiblePaths) {
+    try {
+      if (existsSync(path)) {
+        migrationsDir = path;
+        break;
+      }
+    } catch {
+      // Continue to next path
+    }
+  }
+  
   const files: Array<{ version: string; file: string; path: string }> = [];
+  
+  if (!migrationsDir) {
+    logger.warn({ triedPaths: possiblePaths }, 'Could not find migrations directory');
+    return files;
+  }
   
   try {
     // Get all .sql files in migrations directory
-    const fs = require('fs');
-    const migrationFiles = fs.readdirSync(migrationsDir)
+    const migrationFiles = readdirSync(migrationsDir)
       .filter((file: string) => file.endsWith('.sql') && file !== 'README.md')
       .sort();
     

@@ -20,5 +20,7 @@ RUN apk add --no-cache ffmpeg python3 py3-pip yt-dlp
 COPY --from=build /app/dist ./dist
 COPY services/worker/package.json ./package.json
 COPY --from=deps /app/node_modules ./node_modules
+# Copy migrations directory so migration runner can find it
+COPY database/migrations ./database/migrations
 RUN npm prune --omit=dev
 CMD ["node", "dist/index.js"]

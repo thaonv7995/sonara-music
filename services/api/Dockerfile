@@ -19,6 +19,8 @@ ENV NODE_ENV=production
 COPY --from=build /app/dist ./dist
 COPY services/api/package.json ./package.json
 COPY --from=deps /app/node_modules ./node_modules
+# Copy migrations directory so migration runner can find it
+COPY database/migrations ./database/migrations
 RUN npm prune --omit=dev
 EXPOSE 8080
 CMD ["node", "dist/server.js"]
