@@ -2,6 +2,7 @@ import cors from 'cors';
 import express from 'express';
 import { config } from './config.js';
 import { pool } from './db/pool.js';
+import { runMigrations } from './db/migrations.js';
 import { generalLimiter, hlsLimiter } from './middleware/rateLimit.js';
 import { apiRouter } from './routes/index.js';
 import { ensureReferenceData } from './services/referenceService.js';
@@ -43,6 +44,12 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
 });
 
 async function start() {
+  try {
+    await runMigrations();
+  } catch (error) {
+    logger.error({ error }, 'database migrations failed');
+    process.exit(1);
+  }
   try {
     await ensureBucket();
   } catch (error) {

@@ -1,5 +1,6 @@
 import { config } from './config.js';
 import { pool } from './db.js';
+import { runMigrations } from './db/migrations.js';
 import { logger } from './logger.js';
 import { processNextJob } from './jobs/ingestUpload.js';
 import { ensureBucket } from './storage.js';
@@ -7,6 +8,12 @@ import { ensureBucket } from './storage.js';
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main() {
+  try {
+    await runMigrations();
+  } catch (error) {
+    logger.error({ error }, 'database migrations failed');
+    process.exit(1);
+  }
   try {
     await ensureBucket();
   } catch (error) {

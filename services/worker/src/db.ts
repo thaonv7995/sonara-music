@@ -69,13 +69,30 @@ const mapJob = (row: RowDataPacket): IngestionJob => ({
 
 export async function reserveNextJob(): Promise<IngestionJob | null> {
   return withTransaction(async (conn) => {
-    const [rows] = await conn.query<RowDataPacket[]>(
-      `SELECT * FROM ingestion_jobs
-       WHERE status = 'queued'
-       ORDER BY retry_count ASC, created_at ASC
-       LIMIT 1
-       FOR UPDATE`
-    );
+    // Try to query with retry_count first (if migration has been applied)
+    let rows: RowDataPacket[];
+    try {
+      [rows] = await conn.query<RowDataPacket[]>(
+        `SELECT * FROM ingestion_jobs
+         WHERE status = 'queued'
+         ORDER BY COALESCE(retry_count, 0) ASC, created_at ASC
+         LIMIT 1
+         FOR UPDATE`
+      );
+    } catch (error: any) {
+      // If retry_count column doesn't exist, fallback to ordering by created_at only
+      if (error?.code === 'ER_BAD_FIELD_ERROR' && error?.sqlMessage?.includes('retry_count')) {
+        [rows] = await conn.query<RowDataPacket[]>(
+          `SELECT * FROM ingestion_jobs
+           WHERE status = 'queued'
+           ORDER BY created_at ASC
+           LIMIT 1
+           FOR UPDATE`
+        );
+      } else {
+        throw error;
+      }
+    }
     if (rows.length === 0) {
       return null;
     }
@@ -98,33 +115,59 @@ export async function completeJob(id: number): Promise<void> {
 const MAX_RETRIES = 3; // Maximum number of retry attempts
 
 export async function failJob(id: number, message: string): Promise<void> {
-  // Get current retry count
-  const [rows] = await pool.query<RowDataPacket[]>(
-    'SELECT retry_count FROM ingestion_jobs WHERE id = ?',
-    [id]
-  );
-
-  if (rows.length === 0) {
-    throw new Error(`Job ${id} not found`);
+  // Check if retry_count column exists by trying to select it
+  let hasRetrySupport = false;
+  try {
+    await pool.query('SELECT retry_count FROM ingestion_jobs LIMIT 0');
+    hasRetrySupport = true;
+  } catch (error: any) {
+    if (error?.code === 'ER_BAD_FIELD_ERROR' && error?.sqlMessage?.includes('retry_count')) {
+      hasRetrySupport = false;
+    } else {
+      throw error;
+    }
   }
 
-  const currentRetryCount = (rows[0].retry_count as number) ?? 0;
-  const newRetryCount = currentRetryCount + 1;
-
-  if (newRetryCount <= MAX_RETRIES) {
-    // Job can be retried - set back to queued with incremented retry count
-    await pool.query(
-      `UPDATE ingestion_jobs
-       SET status = 'queued',
-           err_msg = ?,
-           retry_count = ?,
-           last_attempted_at = NOW(),
-           updated_at = NOW()
-       WHERE id = ?`,
-      [`Retry ${newRetryCount}/${MAX_RETRIES}: ${message.slice(0, 2000)}`, newRetryCount, id]
+  if (hasRetrySupport) {
+    // Get current retry count
+    const [rows] = await pool.query<RowDataPacket[]>(
+      'SELECT retry_count FROM ingestion_jobs WHERE id = ?',
+      [id]
     );
+
+    if (rows.length === 0) {
+      throw new Error(`Job ${id} not found`);
+    }
+
+    const currentRetryCount = (rows[0].retry_count as number) ?? 0;
+    const newRetryCount = currentRetryCount + 1;
+
+    if (newRetryCount <= MAX_RETRIES) {
+      // Job can be retried - set back to queued with incremented retry count
+      await pool.query(
+        `UPDATE ingestion_jobs
+         SET status = 'queued',
+             err_msg = ?,
+             retry_count = ?,
+             last_attempted_at = NOW(),
+             updated_at = NOW()
+         WHERE id = ?`,
+        [`Retry ${newRetryCount}/${MAX_RETRIES}: ${message.slice(0, 2000)}`, newRetryCount, id]
+      );
+    } else {
+      // Max retries exceeded - permanently fail the job
+      await pool.query(
+        `UPDATE ingestion_jobs
+         SET status = 'failed',
+             err_msg = ?,
+             finished_at = NOW(),
+             updated_at = NOW()
+         WHERE id = ?`,
+        [`Failed after ${MAX_RETRIES} retries: ${message.slice(0, 2000)}`, id]
+      );
+    }
   } else {
-    // Max retries exceeded - permanently fail the job
+    // Fallback: no retry support, just mark as failed
     await pool.query(
       `UPDATE ingestion_jobs
        SET status = 'failed',
@@ -132,7 +175,7 @@ export async function failJob(id: number, message: string): Promise<void> {
            finished_at = NOW(),
            updated_at = NOW()
        WHERE id = ?`,
-      [`Failed after ${MAX_RETRIES} retries: ${message.slice(0, 2000)}`, id]
+      [message.slice(0, 2000), id]
     );
   }
 }

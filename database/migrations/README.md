@@ -2,9 +2,20 @@
 
 This folder contains SQL migration scripts for the music streaming platform database.
 
-## How to Apply Migrations
+## Automatic Migration
 
-Migrations should be applied manually in order:
+**Migrations are now automatically applied when services start!**
+
+Both the API (`services/api`) and Worker (`services/worker`) services will automatically:
+1. Check for pending migrations on startup
+2. Apply them in order (sorted by filename)
+3. Track applied migrations in the `schema_migrations` table
+
+You no longer need to manually apply migrations unless you want to run them independently.
+
+## Manual Migration (Optional)
+
+If you need to apply migrations manually:
 
 ```bash
 # Connect to your database
