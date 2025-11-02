@@ -115,6 +115,24 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView = 'home', onNavigate }) =
             <a 
               href="#" 
               className="sidebar__playlist-link" 
+              onClick={handleNavClick('mixes')}
+            >
+              <span className="sidebar__nav-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
+                  <path d="M9 18V5l12-2v13"/>
+                  <circle cx="6" cy="18" r="3"/>
+                  <circle cx="18" cy="16" r="3"/>
+                  <path d="M9 18l6-3"/>
+                  <path d="M15 15l6-3"/>
+                </svg>
+              </span>
+              <span>Mixes</span>
+            </a>
+          </li>
+          <li className="sidebar__playlist-item">
+            <a 
+              href="#" 
+              className="sidebar__playlist-link" 
               onClick={handleNavClick('upload')}
             >
               <span className="sidebar__nav-icon">

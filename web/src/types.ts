@@ -55,3 +55,74 @@ export interface IngestionJobItem {
   createdAt: string;
   updatedAt: string;
 }
+
+// ============================================================================
+// Mix Types
+// ============================================================================
+
+export interface MixTrack {
+  mixId: number;
+  trackId: number;
+  segmentStart: number;
+  segmentEnd: number | null;
+  mixPosition: number;
+  fadeIn: number;
+  fadeOut: number;
+  volume: number;
+  orderIndex: number;
+}
+
+export interface Mix {
+  id: number;
+  title: string;
+  status: 'pending' | 'processing' | 'ready' | 'failed';
+  masterKey: string | null;
+  hlsMasterKey: string | null;
+  durationSec: number | null;
+  bpm: number | null;
+  keySignature: string | null;
+  mixType: 'manual' | 'auto';
+  createdBy: number | null;
+  createdAt: string;
+  updatedAt: string;
+  tracks?: MixTrack[];
+}
+
+export interface MixListResponse {
+  items: Mix[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+export interface CreateMixInput {
+  title?: string;
+  trackIds: number[];
+  segments?: Array<{
+    trackId: number;
+    startTime?: number;
+    endTime?: number;
+    mixPosition?: number;
+    fadeIn?: number;
+    fadeOut?: number;
+    volume?: number;
+  }>;
+  options?: {
+    bpm?: number;
+    keySignature?: string;
+    crossfadeDuration?: number;
+    autoAlign?: boolean;
+  };
+  mixType?: 'manual' | 'auto';
+}
+
+export interface AutoMixInput {
+  count: number;
+  filters?: {
+    genres?: string[];
+    artistIds?: number[];
+    minBPM?: number;
+    maxBPM?: number;
+  };
+}

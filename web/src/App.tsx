@@ -16,6 +16,9 @@ import Library from './components/Library';
 import RandomMix from './components/RandomMix';
 import Settings from './components/Settings';
 import AudioVisualizer from './components/AudioVisualizer';
+import MixGallery from './components/MixGallery';
+import MixCreator from './components/MixCreator';
+import type { Mix } from './types';
 
 // Use production API
 const API_BASE = (import.meta.env.VITE_API_BASE ?? 'https://api-be-music.thaonv.site/api').replace(/\/$/, '');
@@ -187,7 +190,8 @@ function App() {
   const [linkProvider, setLinkProvider] = useState<LinkProvider>('auto');
   const [showUploadModal, setShowUploadModal] = useState(false);
 
-  const [current, setCurrent] = useState<Track | null>(null);
+  const [current, setCurrent] = useState<Track | Mix | null>(null);
+  const [currentMix, setCurrentMix] = useState<Mix | null>(null);
   const [queue, setQueue] = useState<Track[]>([]);
   const [history, setHistory] = useState<Array<Track & { lastPlayedAt: number }>>([]);
   const [isRepeatOne, setRepeatOne] = useState(false);
@@ -209,6 +213,7 @@ function App() {
   const [deletingTrack, setDeletingTrack] = useState<Track | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [actionMenu, setActionMenu] = useState<{ track: Track; x: number; y: number } | null>(null);
+  const [showMixCreator, setShowMixCreator] = useState(false);
   
   const [totalTracks, setTotalTracks] = useState(0);
   const [playCounts, setPlayCounts] = useState<Record<number, number>>(() => {
@@ -376,7 +381,13 @@ function App() {
     const audio = audioRef.current;
     if (!audio) return;
 
-    if (!current || !current.playback) {
+    // Check if current is a Mix or Track
+    const isMix = currentMix !== null;
+    const playback = isMix 
+      ? (currentMix.hlsMasterKey ? { type: 'hls' as const, url: currentMix.hlsMasterKey } : null)
+      : (current && 'playback' in current ? current.playback : null);
+
+    if (!current || !playback) {
       audio.pause();
       audio.removeAttribute('src');
       hlsRef.current?.destroy();
@@ -390,7 +401,7 @@ function App() {
     setCurrentTime(0);
     setDuration(0);
 
-    const playbackUrl = mediaUrl(current.playback.url);
+    const playbackUrl = mediaUrl(playback.url);
 
     if (Hls.isSupported()) {
       hlsRef.current?.destroy();
@@ -434,7 +445,7 @@ function App() {
       hlsRef.current?.destroy();
       hlsRef.current = null;
     };
-  }, [current]);
+  }, [current, currentMix]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -552,7 +563,7 @@ function App() {
       const favoritesSet = new Set(favorites);
       
       const context: ScoringContext = {
-        currentTrack: current,
+        currentTrack: current && 'artists' in current ? current : null,
         recentHistory,
         playCounts,
         favorites: favoritesSet
@@ -739,16 +750,46 @@ function App() {
   };
 
 
+  const playMix = (mix: Mix) => {
+    if (mix.status !== 'ready' || !mix.hlsMasterKey) {
+      alert('Mix is not ready for playback');
+      return;
+    }
+
+    // Convert mix to a track-like object for playback
+    const mixAsTrack: Track = {
+      id: mix.id,
+      title: mix.title,
+      album: { id: null, title: null, coverKey: null },
+      artists: [],
+      genres: [],
+      releaseYear: null,
+      durationSec: mix.durationSec,
+      status: 'ready',
+      hlsMasterKey: mix.hlsMasterKey,
+      playback: {
+        type: 'hls',
+        url: mix.hlsMasterKey
+      }
+    };
+
+    setCurrentMix(mix);
+    setCurrent(mixAsTrack);
+    setQueue([]);
+    setIsPlaying(true);
+  };
+
   const playTrack = (track: Track, newQueue?: Track[]) => {
+    setCurrentMix(null);
     if (track.playback?.type === 'external') {
       window.open(track.playback.url, '_blank', 'noopener');
       return;
     }
     const now = Date.now();
     setHistory((prev) => {
-      if (current && current.id !== track.id) {
+      if (current && 'artists' in current && current.id !== track.id) {
         const trimmed = prev.length > 24 ? prev.slice(prev.length - 24) : prev;
-        return [...trimmed, { ...current, lastPlayedAt: now }];
+        return [...trimmed, { ...current as Track, lastPlayedAt: now }];
       }
       return prev;
     });
@@ -793,7 +834,7 @@ function App() {
       const favoritesSet = new Set(favorites);
       
       const context: ScoringContext = {
-        currentTrack: current,
+        currentTrack: current && 'artists' in current ? current : null,
         recentHistory,
         playCounts,
         favorites: favoritesSet
@@ -842,18 +883,23 @@ function App() {
       }
 
       setQueue((prev) => {
+        // Don't advance if playing a mix
+        if (currentMix) return prev;
+        
         const now = Date.now();
         if (prev.length === 0) {
           setHistory((hist) => {
-            if (current) {
+            if (current && 'artists' in current) {
               const trimmed = hist.length > 24 ? hist.slice(hist.length - 24) : hist;
               return [...trimmed, { ...current, lastPlayedAt: now }];
             }
             return hist;
           });
           const fallback = selectRandomReadyTrack(prev);
-          setCurrent(fallback ?? null);
-          if (!fallback) {
+          if (fallback) {
+            setCurrent(fallback);
+          } else {
+            setCurrent(null);
             setIsPlaying(false);
             setCurrentTime(0);
             setDuration(0);
@@ -863,7 +909,7 @@ function App() {
 
         const [next, ...rest] = prev;
         setHistory((hist) => {
-          if (current) {
+          if (current && 'artists' in current) {
             const trimmed = hist.length > 24 ? hist.slice(hist.length - 24) : hist;
             return [...trimmed, { ...current, lastPlayedAt: now }];
           }
@@ -873,7 +919,7 @@ function App() {
         return rest;
       });
     },
-    [isRepeatOne, current, selectRandomReadyTrack]
+    [isRepeatOne, current, currentMix, selectRandomReadyTrack]
   );
 
   const handleNext = () => {
@@ -916,6 +962,9 @@ function App() {
   };
 
   const handlePrev = () => {
+    // Don't handle prev if playing a mix
+    if (currentMix) return;
+    
     setHistory((prev) => {
       if (prev.length === 0) return prev;
       // History structure: [oldest, ..., newest] where newest is the current track that was just added
@@ -930,8 +979,10 @@ function App() {
       if (previous) {
         // Extract just the Track part (without lastPlayedAt)
         const { lastPlayedAt, ...previousTrack } = previous;
-        // Put current track back to queue at the front
-        setQueue((queuePrev) => (current ? [current, ...queuePrev] : queuePrev));
+        // Put current track back to queue at the front (only if it's a Track)
+        if (current && 'artists' in current) {
+          setQueue((queuePrev) => [current, ...queuePrev]);
+        }
         setCurrent(previousTrack);
       }
       return nextHistory;
@@ -1143,7 +1194,10 @@ function App() {
 
   const recentTracks = useMemo(() => {
     const list: Track[] = [];
-    if (current) list.push(current);
+    // Only add current if it's a Track (not a Mix)
+    if (current && 'artists' in current) {
+      list.push(current);
+    }
     // History now has lastPlayedAt timestamp, but we just need Track for display
     for (let i = history.length - 1; i >= 0 && list.length < 12; i -= 1) {
       const candidate = history[i];
@@ -1312,6 +1366,11 @@ function App() {
               onJobsPageChange={setJobsPage}
               getJobStatusMeta={getJobStatusMeta}
             />
+          ) : currentView === 'mixes' ? (
+            <MixGallery
+              playMix={playMix}
+              onCreateMix={() => setShowMixCreator(true)}
+            />
           ) : (
             <Home
               tracks={tracks}
@@ -1335,6 +1394,19 @@ function App() {
         </div>
       </div>
 
+      {/* Mix Creator Modal */}
+      {showMixCreator && (
+        <MixCreator
+          tracks={tracks.filter(t => t.status === 'ready')}
+          onClose={() => setShowMixCreator(false)}
+          onSuccess={(mixId) => {
+            setShowMixCreator(false);
+            setCurrentView('mixes');
+            // Refresh mix gallery could be added here if needed
+          }}
+        />
+      )}
+
       <footer className="app__player player">
         <div className="player__primary">
           <div className="player__art" aria-hidden="true">
@@ -1344,7 +1416,13 @@ function App() {
             <div className="player__meta-row">
               <div className="player__meta">
                 <strong>{current ? current.title : 'Nothing playing'}</strong>
-                <small>{current ? current.artists.map((a) => a.name).join(', ') : 'Select a track to begin'}</small>
+                <small>
+                  {currentMix 
+                    ? `${currentMix.mixType === 'auto' ? 'Auto' : 'Manual'} Mix`
+                    : current && 'artists' in current && current.artists
+                      ? current.artists.map((a) => a.name).join(', ')
+                      : 'Select a track to begin'}
+                </small>
               </div>
               {current && (
                 <div className="player__waveform">
