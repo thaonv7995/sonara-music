@@ -177,6 +177,52 @@ const applyCrossfade = async (
  * Concatenate segments using beat-synchronized crossfades
  * Uses Python script for intelligent beat-aligned transitions
  */
+/**
+ * Apply dynamic EQ to prevent frequency masking between tracks
+ */
+const applyDynamicEQ = async (
+  track1Path: string,
+  track2Path: string,
+  workDir: string,
+  segmentIndex: number
+): Promise<{ track1EQ: string; track2EQ: string }> => {
+  const track1EQ = path.join(workDir, `eq1_${segmentIndex}.wav`);
+  const track2EQ = path.join(workDir, `eq2_${segmentIndex}.wav`);
+
+  try {
+    logger.info({ segment: segmentIndex }, 'applying dynamic EQ');
+
+    const result = await runPythonScript('dynamic_eq.py', [
+      track1Path,
+      track2Path,
+      track1EQ,
+      track2EQ
+    ]);
+
+    if (!result.success) {
+      logger.warn(
+        { error: result.error, segment: segmentIndex },
+        'dynamic EQ failed, using original tracks'
+      );
+      // Return original paths if EQ fails
+      return { track1EQ: track1Path, track2EQ: track2Path };
+    }
+
+    logger.info(
+      {
+        segment: segmentIndex,
+        adjustments: result.data?.adjustments
+      },
+      'dynamic EQ applied successfully'
+    );
+
+    return { track1EQ, track2EQ };
+  } catch (error) {
+    logger.warn({ error, segment: segmentIndex }, 'dynamic EQ error, using original tracks');
+    return { track1EQ: track1Path, track2EQ: track2Path };
+  }
+};
+
 const concatenateSegmentsBeatSync = async (
   segments: Array<{ path: string; fadeIn: number; fadeOut: number; volume: number }>,
   outputPath: string,
@@ -223,12 +269,16 @@ const concatenateSegmentsBeatSync = async (
 
     logger.info(
       { segment: i, fadeDuration, isFirstSegment, isLastSegment },
-      'applying beat-synced crossfade'
+      'applying beat-synced crossfade with dynamic EQ'
     );
 
+    // Step 1: Apply dynamic EQ to both tracks to prevent frequency masking
+    const { track1EQ, track2EQ } = await applyDynamicEQ(currentTrack, nextTrack, workDir, i);
+
+    // Step 2: Apply beat-synced crossfade with EQ'd tracks
     const result = await runPythonScript('beat_sync_crossfade.py', [
-      currentTrack,
-      nextTrack,
+      track1EQ,
+      track2EQ,
       tempOutput,
       String(fadeDuration),
       'null', // crossfade_position (auto-detect)
@@ -787,7 +837,7 @@ export async function processMixJob(job: IngestionJob): Promise<void> {
     const targetBPM = mix.bpm ?? trackAnalyses[0].bpm?.bpm ?? 128;
     const targetKey = mix.keySignature ?? trackAnalyses[0].key?.key ?? 'C major';
     
-    // Step 4: Process segments (time-stretch, pitch-shift, beat-align)
+    // Step 4: Process segments (time-stretch, pitch-shift, loudness-match, beat-align)
     const processedSegments: Array<{ path: string; fadeIn: number; fadeOut: number; volume: number }> = [];
 
     // Quality control constants
@@ -795,6 +845,10 @@ export async function processMixJob(job: IngestionJob): Promise<void> {
     const MIN_STRETCH_RATIO = 0.85; // Max 15% compression
     const BPM_THRESHOLD = 5; // Only stretch if BPM difference > 5
     const MAX_PITCH_SHIFT = 2; // Max 2 semitones to preserve timbre
+    const TARGET_LOUDNESS = -14.0; // Target loudness in LUFS for all segments
+
+    // Track first segment loudness for reference
+    let referenceLoudness: number | null = null;
 
     for (let i = 0; i < trackAnalyses.length; i++) {
       const analysis = trackAnalyses[i];
@@ -901,6 +955,52 @@ export async function processMixJob(job: IngestionJob): Promise<void> {
           volumePath
         ]);
         currentPath = volumePath;
+      }
+
+      // Loudness matching to prevent volume jumps between segments
+      try {
+        const loudnessMatchedPath = path.join(workDir, `track_${analysis.trackId}_seg${analysis.segmentIndex}_loudness.wav`);
+
+        const matchResult = await runPythonScript('match_loudness.py', [
+          'match',
+          currentPath,
+          loudnessMatchedPath,
+          String(TARGET_LOUDNESS)
+        ]);
+
+        if (matchResult.success && matchResult.data) {
+          currentPath = loudnessMatchedPath;
+
+          // Track first segment's loudness for logging
+          if (referenceLoudness === null) {
+            referenceLoudness = matchResult.data.original_loudness;
+          }
+
+          logger.info(
+            {
+              trackId: analysis.trackId,
+              segmentIndex: analysis.segmentIndex,
+              originalLoudness: matchResult.data.original_loudness,
+              targetLoudness: TARGET_LOUDNESS,
+              gainApplied: matchResult.data.gain_db
+            },
+            'loudness matched segment'
+          );
+        } else {
+          logger.warn(
+            {
+              trackId: analysis.trackId,
+              segmentIndex: analysis.segmentIndex,
+              error: matchResult.error
+            },
+            'loudness matching failed, using original'
+          );
+        }
+      } catch (error) {
+        logger.warn(
+          { error, trackId: analysis.trackId },
+          'loudness matching error, continuing without it'
+        );
       }
 
       processedSegments.push({
