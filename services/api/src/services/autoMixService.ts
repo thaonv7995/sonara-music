@@ -252,20 +252,20 @@ function calculateMixCompatibility(
     let trackScore = 0; // Start from 0, add weighted components
 
     // BPM compatibility (if available) - 30% weight
-    const trackBPM = track.bpm;
-    const selectedBPM = selected.bpm;
+    const trackBPM = track.bpm ?? undefined;
+    const selectedBPM = selected.bpm ?? undefined;
     const bpmScore = calculateBPMCompatibility(trackBPM, selectedBPM);
     trackScore += bpmScore * 0.30;
 
     // Key compatibility (if available) - 25% weight
-    const trackKey = track.keySignature;
-    const selectedKey = selected.keySignature;
+    const trackKey = track.keySignature ?? undefined;
+    const selectedKey = selected.keySignature ?? undefined;
     const keyScore = calculateKeyCompatibility(trackKey, selectedKey);
     trackScore += keyScore * 0.25;
 
     // Energy compatibility (if available) - 20% weight
-    const trackEnergy = track.energy;
-    const selectedEnergy = selected.energy;
+    const trackEnergy = track.energy ?? undefined;
+    const selectedEnergy = selected.energy ?? undefined;
     const energyScore = calculateEnergyCompatibility(trackEnergy, selectedEnergy, energyFlow);
     trackScore += energyScore * 0.20;
 

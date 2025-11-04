@@ -7,7 +7,12 @@ export const listTracksQuerySchema = z.object({
   genre: z.string().regex(/^\d+$/).transform(Number).optional(),
   artist: z.string().regex(/^\d+$/).transform(Number).optional(),
   year: z.string().regex(/^\d{4}$/).transform(Number).optional(),
-  sortBy: z.enum(['title', 'createdAt', 'random']).optional(),
+  minBPM: z.string().regex(/^\d+$/).transform(Number).optional(),
+  maxBPM: z.string().regex(/^\d+$/).transform(Number).optional(),
+  keySignature: z.string().optional(),
+  minEnergy: z.string().regex(/^0(\.\d+)?$|^1(\.0)?$/).transform(Number).optional(),
+  maxEnergy: z.string().regex(/^0(\.\d+)?$|^1(\.0)?$/).transform(Number).optional(),
+  sortBy: z.enum(['title', 'createdAt', 'random', 'playCount', 'energy']).optional(),
   sortOrder: z.enum(['asc', 'desc']).optional(),
   page: z.string().optional().default('1').transform(v => Math.max(1, parseInt(v) || 1)),
   limit: z.string().optional().default('25').transform(v => Math.min(100, Math.max(1, parseInt(v) || 25)))

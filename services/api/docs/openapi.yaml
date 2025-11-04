@@ -1,0 +1,1252 @@
+openapi: 3.0.3
+info:
+  title: Personal Music Streaming API
+  description: |
+    Complete API for music streaming, mixing, playlist management, and analytics.
+
+    ## Features
+    - Track management and ingestion
+    - Smart auto-mixing with harmonic compatibility
+    - Playlist creation and management
+    - Play tracking and analytics
+    - Favorites system
+    - Advanced search with BPM, key, and energy filters
+
+    ## Base URL
+    All API endpoints are prefixed with `/api/v1`
+
+  version: 1.0.0
+  contact:
+    name: API Support
+
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Development server
+  - url: https://api.example.com/api/v1
+    description: Production server
+
+tags:
+  - name: Tracks
+    description: Track management and retrieval
+  - name: Ingestion
+    description: Upload and ingest audio files
+  - name: Streaming
+    description: HLS streaming endpoints
+  - name: Mixes
+    description: Auto-mixing and smart mixes
+  - name: Playlists
+    description: Playlist creation and management
+  - name: Analytics
+    description: Play tracking, favorites, and statistics
+  - name: Health
+    description: System health monitoring
+
+components:
+  schemas:
+    Track:
+      type: object
+      properties:
+        id:
+          type: integer
+          example: 123
+        title:
+          type: string
+          example: "Sunset Boulevard"
+        sourceType:
+          type: string
+          enum: [upload, rss, catalog, embed]
+        sourceRef:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [pending, processing, ready, failed]
+        durationSec:
+          type: number
+          nullable: true
+        bpm:
+          type: number
+          nullable: true
+        keySignature:
+          type: string
+          nullable: true
+        energy:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+        hlsMasterKey:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    Mix:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        status:
+          type: string
+          enum: [pending, processing, ready, failed]
+        segments:
+          type: array
+          items:
+            type: object
+            properties:
+              trackId:
+                type: integer
+              startSec:
+                type: number
+              endSec:
+                type: number
+        hlsMasterKey:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    Playlist:
+      type: object
+      properties:
+        id:
+          type: integer
+        title:
+          type: string
+        description:
+          type: string
+          nullable: true
+        coverKey:
+          type: string
+          nullable: true
+        isPublic:
+          type: boolean
+        trackCount:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+
+    PlaylistTrack:
+      type: object
+      properties:
+        id:
+          type: integer
+        playlistId:
+          type: integer
+        trackId:
+          type: integer
+        position:
+          type: integer
+        addedAt:
+          type: string
+          format: date-time
+        track:
+          $ref: '#/components/schemas/Track'
+
+    TrackStats:
+      type: object
+      properties:
+        trackId:
+          type: integer
+        playCount:
+          type: integer
+        lastPlayedAt:
+          type: string
+          format: date-time
+          nullable: true
+        firstPlayedAt:
+          type: string
+          format: date-time
+          nullable: true
+        totalPlayDuration:
+          type: integer
+        completionRate:
+          type: number
+        isFavorite:
+          type: boolean
+
+    Error:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: "NOT_FOUND"
+            message:
+              type: string
+              example: "Track not found"
+            details:
+              type: object
+        timestamp:
+          type: string
+          format: date-time
+        path:
+          type: string
+
+paths:
+  # ========== TRACKS ==========
+  /tracks:
+    get:
+      tags: [Tracks]
+      summary: List tracks with advanced filtering
+      description: |
+        Get a paginated list of tracks with support for:
+        - Text search
+        - Genre and artist filtering
+        - BPM range filtering
+        - Key signature filtering
+        - Energy range filtering
+        - Multiple sort options
+      parameters:
+        - name: query
+          in: query
+          description: Search query (searches title, artist, album)
+          schema:
+            type: string
+        - name: genre
+          in: query
+          description: Filter by genre ID
+          schema:
+            type: integer
+        - name: artist
+          in: query
+          description: Filter by artist ID
+          schema:
+            type: integer
+        - name: year
+          in: query
+          description: Filter by release year
+          schema:
+            type: integer
+        - name: minBPM
+          in: query
+          description: Minimum BPM
+          schema:
+            type: integer
+            minimum: 60
+            maximum: 200
+        - name: maxBPM
+          in: query
+          description: Maximum BPM
+          schema:
+            type: integer
+            minimum: 60
+            maximum: 200
+        - name: keySignature
+          in: query
+          description: Filter by key signature (e.g., "C major", "A minor")
+          schema:
+            type: string
+        - name: minEnergy
+          in: query
+          description: Minimum energy level (0-1)
+          schema:
+            type: number
+            minimum: 0
+            maximum: 1
+        - name: maxEnergy
+          in: query
+          description: Maximum energy level (0-1)
+          schema:
+            type: number
+            minimum: 0
+            maximum: 1
+        - name: sortBy
+          in: query
+          description: Sort field
+          schema:
+            type: string
+            enum: [title, createdAt, random, playCount, energy]
+            default: createdAt
+        - name: sortOrder
+          in: query
+          description: Sort order
+          schema:
+            type: string
+            enum: [asc, desc]
+            default: desc
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 25
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Track'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  limit:
+                    type: integer
+
+    post:
+      tags: [Tracks]
+      summary: Create a new track shell
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, sourceType]
+              properties:
+                title:
+                  type: string
+                sourceType:
+                  type: string
+                  enum: [upload, rss, catalog, embed]
+                sourceRef:
+                  type: string
+                  nullable: true
+      responses:
+        '201':
+          description: Track created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: integer
+
+  /tracks/{id}:
+    get:
+      tags: [Tracks]
+      summary: Get track by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Track found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Track'
+        '404':
+          description: Track not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+    delete:
+      tags: [Tracks]
+      summary: Delete a track
+      description: Deletes track and all associated storage objects
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Track deleted successfully
+        '404':
+          description: Track not found
+
+  /tracks/{id}/metadata:
+    post:
+      tags: [Tracks]
+      summary: Update track metadata
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                album:
+                  type: string
+                primaryArtist:
+                  type: string
+                artists:
+                  type: array
+                  items:
+                    type: string
+                genres:
+                  type: array
+                  items:
+                    type: string
+                releaseYear:
+                  type: integer
+                sourceRef:
+                  type: string
+      responses:
+        '200':
+          description: Metadata updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Track'
+
+  # ========== INGESTION ==========
+  /ingest/upload:
+    post:
+      tags: [Ingestion]
+      summary: Upload and ingest an audio file
+      description: |
+        Upload an audio file for processing. Supported formats:
+        - MP3, M4A, AAC
+        - FLAC, WAV
+        - OGG, Opus, WebM
+
+        Max file size: 200MB
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                title:
+                  type: string
+      responses:
+        '201':
+          description: Upload accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trackId:
+                    type: integer
+                  jobId:
+                    type: string
+                  masterKey:
+                    type: string
+
+  /ingest/link:
+    post:
+      tags: [Ingestion]
+      summary: Ingest from YouTube or SoundCloud
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  example: "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+                title:
+                  type: string
+                provider:
+                  type: string
+                  enum: [youtube, soundcloud]
+      responses:
+        '201':
+          description: Ingestion queued
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  trackId:
+                    type: integer
+                  jobId:
+                    type: string
+                  status:
+                    type: string
+                  sourceRef:
+                    type: string
+                  provider:
+                    type: string
+
+  /ingest/jobs:
+    get:
+      tags: [Ingestion]
+      summary: List recent ingestion jobs
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 5
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Job list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+
+  # ========== STREAMING ==========
+  /tracks/{id}/stream:
+    get:
+      tags: [Streaming]
+      summary: Get track streaming information
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Streaming info
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  hlsUrl:
+                    type: string
+                  durationSec:
+                    type: number
+
+  /tracks/{id}/hls/{objectPath}:
+    get:
+      tags: [Streaming]
+      summary: HLS streaming endpoint
+      description: Serves HLS manifests and segments
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: objectPath
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: HLS content
+          content:
+            application/vnd.apple.mpegurl:
+              schema:
+                type: string
+            video/mp2t:
+              schema:
+                type: string
+                format: binary
+
+  # ========== MIXES ==========
+  /mixes:
+    get:
+      tags: [Mixes]
+      summary: List mixes
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        '200':
+          description: Mix list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Mix'
+                  total:
+                    type: integer
+                  page:
+                    type: integer
+                  limit:
+                    type: integer
+
+  /mixes/auto:
+    post:
+      tags: [Mixes]
+      summary: Create a smart auto-mix
+      description: |
+        Generate an auto-mix with intelligent track selection based on:
+        - Harmonic compatibility (Camelot Wheel)
+        - BPM matching (±6% tolerance)
+        - Energy flow (consistent/progressive/dynamic)
+        - Genre and artist diversity
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [count]
+              properties:
+                count:
+                  type: integer
+                  minimum: 2
+                  maximum: 10
+                  description: Number of tracks to include
+                filters:
+                  type: object
+                  properties:
+                    genres:
+                      type: array
+                      items:
+                        type: string
+                    artists:
+                      type: array
+                      items:
+                        type: integer
+                    minBPM:
+                      type: integer
+                      minimum: 60
+                      maximum: 200
+                    maxBPM:
+                      type: integer
+                      minimum: 60
+                      maximum: 200
+                    minEnergy:
+                      type: number
+                      minimum: 0
+                      maximum: 1
+                    maxEnergy:
+                      type: number
+                      minimum: 0
+                      maximum: 1
+                    energyFlow:
+                      type: string
+                      enum: [consistent, progressive, dynamic]
+                      default: consistent
+      responses:
+        '201':
+          description: Auto-mix created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  mixId:
+                    type: integer
+                  jobId:
+                    type: string
+
+  /mixes/{id}:
+    get:
+      tags: [Mixes]
+      summary: Get mix by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Mix found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Mix'
+
+  # ========== PLAYLISTS ==========
+  /playlists:
+    get:
+      tags: [Playlists]
+      summary: List playlists
+      parameters:
+        - name: isPublic
+          in: query
+          schema:
+            type: boolean
+        - name: page
+          in: query
+          schema:
+            type: integer
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            default: 20
+            maximum: 100
+      responses:
+        '200':
+          description: Playlist list
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/Playlist'
+                      total:
+                        type: integer
+                      page:
+                        type: integer
+                      limit:
+                        type: integer
+                  timestamp:
+                    type: string
+                    format: date-time
+
+    post:
+      tags: [Playlists]
+      summary: Create a new playlist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title:
+                  type: string
+                  minLength: 1
+                  maxLength: 255
+                description:
+                  type: string
+                  maxLength: 2000
+                isPublic:
+                  type: boolean
+                  default: true
+      responses:
+        '201':
+          description: Playlist created
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/Playlist'
+                  timestamp:
+                    type: string
+
+  /playlists/{id}:
+    get:
+      tags: [Playlists]
+      summary: Get playlist by ID
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Playlist found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/Playlist'
+
+    patch:
+      tags: [Playlists]
+      summary: Update playlist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                description:
+                  type: string
+                coverKey:
+                  type: string
+                isPublic:
+                  type: boolean
+      responses:
+        '200':
+          description: Playlist updated
+
+    delete:
+      tags: [Playlists]
+      summary: Delete playlist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Playlist deleted
+
+  /playlists/{id}/tracks:
+    get:
+      tags: [Playlists]
+      summary: Get tracks in playlist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Playlist tracks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      playlist:
+                        $ref: '#/components/schemas/Playlist'
+                      tracks:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/PlaylistTrack'
+
+    post:
+      tags: [Playlists]
+      summary: Add track to playlist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [trackId]
+              properties:
+                trackId:
+                  type: integer
+      responses:
+        '201':
+          description: Track added
+
+  /playlists/{id}/tracks/{trackId}:
+    delete:
+      tags: [Playlists]
+      summary: Remove track from playlist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+        - name: trackId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Track removed
+
+  /playlists/{id}/tracks/reorder:
+    put:
+      tags: [Playlists]
+      summary: Reorder tracks in playlist
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [trackIds]
+              properties:
+                trackIds:
+                  type: array
+                  items:
+                    type: integer
+                  description: Array of track IDs in desired order
+      responses:
+        '200':
+          description: Tracks reordered
+
+  # ========== ANALYTICS ==========
+  /analytics/play:
+    post:
+      tags: [Analytics]
+      summary: Record a play event
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [trackId]
+              properties:
+                trackId:
+                  type: integer
+                durationPlayed:
+                  type: integer
+                  description: Duration played in seconds
+                completed:
+                  type: boolean
+                  default: false
+                source:
+                  type: string
+                  enum: [web, mobile, api]
+                  default: web
+      responses:
+        '201':
+          description: Play recorded
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      recorded:
+                        type: boolean
+
+  /analytics/tracks/{id}/stats:
+    get:
+      tags: [Analytics]
+      summary: Get statistics for a specific track
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Track statistics
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    $ref: '#/components/schemas/TrackStats'
+
+  /analytics/popular:
+    get:
+      tags: [Analytics]
+      summary: Get most played tracks
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Popular tracks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      tracks:
+                        type: array
+                        items:
+                          $ref: '#/components/schemas/TrackStats'
+
+  /analytics/recent:
+    get:
+      tags: [Analytics]
+      summary: Get recently played tracks
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+      responses:
+        '200':
+          description: Recently played tracks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      history:
+                        type: array
+                        items:
+                          type: object
+
+  /analytics/favorites/{trackId}:
+    post:
+      tags: [Analytics]
+      summary: Add track to favorites
+      parameters:
+        - name: trackId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '201':
+          description: Track favorited
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      trackId:
+                        type: integer
+                      favorited:
+                        type: boolean
+
+    delete:
+      tags: [Analytics]
+      summary: Remove track from favorites
+      parameters:
+        - name: trackId
+          in: path
+          required: true
+          schema:
+            type: integer
+      responses:
+        '204':
+          description: Track unfavorited
+
+  /analytics/favorites:
+    get:
+      tags: [Analytics]
+      summary: Get all favorite tracks
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        '200':
+          description: Favorite tracks
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                      total:
+                        type: integer
+
+  /analytics/stats:
+    get:
+      tags: [Analytics]
+      summary: Get overall listening statistics
+      responses:
+        '200':
+          description: Listening statistics
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    properties:
+                      totalPlays:
+                        type: integer
+                      totalTracks:
+                        type: integer
+                      totalDuration:
+                        type: integer
+                      favoriteCount:
+                        type: integer
+
+  # ========== HEALTH ==========
+  /health:
+    get:
+      tags: [Health]
+      summary: Overall system health
+      responses:
+        '200':
+          description: System health
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    enum: [healthy, degraded, unhealthy]
+                  components:
+                    type: object
+                    properties:
+                      database:
+                        type: object
+                      storage:
+                        type: object
+                      worker:
+                        type: object
+
+  /health/db:
+    get:
+      tags: [Health]
+      summary: Database health check
+      responses:
+        '200':
+          description: Database status
+
+  /health/storage:
+    get:
+      tags: [Health]
+      summary: Storage health check
+      responses:
+        '200':
+          description: Storage status
+
+  /health/worker:
+    get:
+      tags: [Health]
+      summary: Worker queue health check
+      responses:
+        '200':
+          description: Worker status
+
+  /healthz:
+    get:
+      tags: [Health]
+      summary: Simple health probe
+      description: Lightweight endpoint for load balancers
+      responses:
+        '200':
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    example: "ok"

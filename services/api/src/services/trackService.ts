@@ -37,6 +37,9 @@ export interface TrackDetail {
   genres: TrackGenre[];
   releaseYear: number | null;
   durationSec: number | null;
+  bpm: number | null;
+  keySignature: string | null;
+  energy: number | null;
   status: TrackStatus;
   sourceType: TrackSourceType;
   sourceRef: string | null;
@@ -53,9 +56,14 @@ export interface TrackFilters {
   genreId?: number;
   artistId?: number;
   year?: number;
+  minBPM?: number;
+  maxBPM?: number;
+  keySignature?: string;
+  minEnergy?: number;
+  maxEnergy?: number;
   limit?: number;
   page?: number;
-  sortBy?: 'createdAt' | 'title' | 'random';
+  sortBy?: 'createdAt' | 'title' | 'random' | 'playCount' | 'energy';
   sortOrder?: 'asc' | 'desc';
 }
 
@@ -99,6 +107,9 @@ const mapTrackRow = (row: RowDataPacket): TrackDetail => {
     genres: [],
     releaseYear: row.release_year ?? null,
     durationSec: row.duration_sec ?? null,
+    bpm: row.bpm ?? null,
+    keySignature: row.key_signature ?? null,
+    energy: row.energy ?? null,
     status,
     sourceType: row.source_type as TrackSourceType,
     sourceRef: row.source_ref ?? null,
@@ -219,6 +230,32 @@ export async function listTracks(filters: TrackFilters) {
   if (filters.year) {
     whereClauses.push('t.release_year = ?');
     params.push(filters.year);
+  }
+
+  // Enhanced search filters
+  if (filters.minBPM) {
+    whereClauses.push('t.bpm >= ?');
+    params.push(filters.minBPM);
+  }
+
+  if (filters.maxBPM) {
+    whereClauses.push('t.bpm <= ?');
+    params.push(filters.maxBPM);
+  }
+
+  if (filters.keySignature) {
+    whereClauses.push('t.key_signature = ?');
+    params.push(filters.keySignature);
+  }
+
+  if (filters.minEnergy !== undefined) {
+    whereClauses.push('t.energy >= ?');
+    params.push(filters.minEnergy);
+  }
+
+  if (filters.maxEnergy !== undefined) {
+    whereClauses.push('t.energy <= ?');
+    params.push(filters.maxEnergy);
   }
 
   const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(' AND ')}` : '';
