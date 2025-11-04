@@ -31,6 +31,7 @@ source /path/to/migrations/001_add_retry_count.sql
 |---|------|-------------|------|
 | 001 | `001_add_retry_count.sql` | Add retry count and last_attempted_at for job retry logic | 2025-01-01 |
 | 002 | `002_add_mix_tables.sql` | Add mixes, mix_tracks, and mix_analysis tables for track mixing feature | 2025-01-02 |
+| 003 | `003_add_music_analysis.sql` | Add music analysis fields (BPM, key, energy, waveform) to tracks table | 2025-11-04 |
 
 ## Creating New Migrations
 
@@ -48,4 +49,19 @@ source /path/to/migrations/001_add_retry_count.sql
 DROP INDEX IF EXISTS idx_ingestion_jobs_retry ON ingestion_jobs;
 ALTER TABLE ingestion_jobs DROP COLUMN last_attempted_at;
 ALTER TABLE ingestion_jobs DROP COLUMN retry_count;
+```
+
+### 003_add_music_analysis.sql
+
+```sql
+-- Rollback migration 003
+DROP INDEX IF EXISTS idx_tracks_energy ON tracks;
+DROP INDEX IF EXISTS idx_tracks_key ON tracks;
+DROP INDEX IF EXISTS idx_tracks_bpm ON tracks;
+ALTER TABLE tracks DROP COLUMN analyzed_at;
+ALTER TABLE tracks DROP COLUMN analysis_version;
+ALTER TABLE tracks DROP COLUMN waveform_key;
+ALTER TABLE tracks DROP COLUMN energy;
+ALTER TABLE tracks DROP COLUMN key_signature;
+ALTER TABLE tracks DROP COLUMN bpm;
 ```
