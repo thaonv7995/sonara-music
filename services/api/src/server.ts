@@ -4,10 +4,13 @@ import { config } from './config.js';
 import { pool } from './db/pool.js';
 import { runMigrations } from './db/migrations.js';
 import { generalLimiter, hlsLimiter } from './middleware/rateLimit.js';
+import { sanitizeAll } from './middleware/sanitize.js';
 import { apiRouter } from './routes/index.js';
+import { healthRouter } from './routes/health.js';
 import { ensureReferenceData } from './services/referenceService.js';
 import { ensureBucket } from './utils/storage.js';
 import { logger } from './utils/logger.js';
+import { AppError, formatErrorResponse } from './utils/errors.js';
 
 const app = express();
 
@@ -15,9 +18,21 @@ const app = express();
 // This allows express-rate-limit to correctly identify client IPs
 app.set('trust proxy', true);
 
-app.use(cors());
+// CORS configuration
+const corsOptions = {
+  origin: process.env.ALLOWED_ORIGINS
+    ? process.env.ALLOWED_ORIGINS.split(',')
+    : '*', // Allow all origins in development, restrict in production
+  credentials: true,
+  optionsSuccessStatus: 200
+};
+app.use(cors(corsOptions));
+
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ limit: '10mb', extended: true }));
+
+// Input sanitization - MUST come after body parsers
+app.use(sanitizeAll);
 
 // Apply rate limiting - HLS endpoints get higher limit
 app.use('/api/', (req, res, next) => {
@@ -29,22 +44,48 @@ app.use('/api/', (req, res, next) => {
   return generalLimiter(req, res, next);
 });
 
-app.get('/healthz', async (_req, res) => {
-  try {
-    await pool.query('SELECT 1');
-    res.json({ status: 'ok' });
-  } catch (error) {
-    logger.error({ error }, 'health check failed');
-    res.status(500).json({ status: 'error' });
-  }
-});
+// Health check routes (no rate limiting for health checks)
+app.use(healthRouter);
 
 app.use(apiRouter);
 
-app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  const status = err.status ?? 500;
-  logger.error({ err }, 'request failed');
-  res.status(status).json({ message: err.message ?? 'Internal Server Error' });
+// Global error handler - MUST be last middleware
+app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
+  // Log error
+  logger.error({
+    err,
+    path: req.path,
+    method: req.method,
+    query: req.query,
+    body: req.body
+  }, 'request failed');
+
+  // Handle AppError instances
+  if (err instanceof AppError) {
+    const errorResponse = formatErrorResponse(err, req.path);
+    return res.status(err.statusCode).json(errorResponse);
+  }
+
+  // Handle Zod validation errors
+  if (err.name === 'ZodError') {
+    const errorResponse = formatErrorResponse(
+      new AppError('VALIDATION_ERROR', 'Invalid input', 400, err.issues),
+      req.path
+    );
+    return res.status(400).json(errorResponse);
+  }
+
+  // Handle generic errors with status code
+  const statusCode = err.status || err.statusCode || 500;
+  const errorResponse = formatErrorResponse(err, req.path);
+
+  // In production, don't expose internal error details
+  if (statusCode === 500 && process.env.NODE_ENV === 'production') {
+    errorResponse.error.message = 'Internal server error';
+    delete errorResponse.error.details;
+  }
+
+  res.status(statusCode).json(errorResponse);
 });
 
 async function start() {
