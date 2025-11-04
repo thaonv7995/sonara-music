@@ -619,92 +619,151 @@ export async function processMixJob(job: IngestionJob): Promise<void> {
     workDir = await createWorkDir();
     logger.info({ mixId, workDir }, 'starting mix processing');
     
-    // Step 1: Download and analyze all source tracks
+    // Step 1: Download and analyze all source tracks to find ALL quality segments
     const trackAnalyses: Array<{
       trackId: number;
+      segmentIndex: number;
       masterPath: string;
+      segmentStart: number;
+      segmentEnd: number;
+      qualityScore: number;
       bpm?: BPMAnalysis;
       key?: KeyAnalysis;
       beats?: BeatAnalysis;
       structure?: StructureAnalysis;
     }> = [];
-    
+
     for (const mixTrack of mixTracks) {
       const track = await getTrack(mixTrack.trackId);
       if (!track || !track.masterKey) {
         throw new Error(`Track ${mixTrack.trackId} not found or has no master key`);
       }
-      
+
       const masterPath = path.join(workDir, `track_${mixTrack.trackId}_master.wav`);
       await downloadMaster(mixTrack.trackId, track.masterKey, masterPath);
-      
-      // Analyze track (or segment if specified)
-      const segmentPath = path.join(workDir, `track_${mixTrack.trackId}_segment.wav`);
-      // For auto-mix: analyze full track first to find best segments
-      // For manual mix: use specified segments
-      let segmentStart = mixTrack.segmentStart;
-      let segmentEnd = mixTrack.segmentEnd ?? (track.durationSec ? track.durationSec : null);
-      
-      // If auto-mix and no segments specified, analyze to find best segments
-      if (mix.mixType === 'auto' && segmentStart === 0 && segmentEnd === null) {
-        // Analyze full track structure first
+
+      // For auto-mix: analyze full track first to find ALL quality segments
+      // For manual mix: use specified segment
+      if (mix.mixType === 'auto' && mixTrack.segmentStart === 0 && mixTrack.segmentEnd === null) {
+        // SMART EXTENDED MIX: Find ALL high-quality segments
         const fullAnalysis = await analyzeStructure(masterPath);
-        
+
         if (fullAnalysis && fullAnalysis.chorus_segments.length > 0) {
-          // Use best chorus segment (highest energy)
-          const bestChorus = fullAnalysis.chorus_segments.reduce((best, current) =>
-            current.energy > best.energy ? current : best
-          );
-          
-          segmentStart = bestChorus.start;
-          segmentEnd = bestChorus.end;
-          
           logger.info(
-            { trackId: mixTrack.trackId, segmentStart, segmentEnd },
-            'auto-selected chorus segment'
+            {
+              trackId: mixTrack.trackId,
+              totalSegments: fullAnalysis.total_quality_segments || fullAnalysis.chorus_segments.length,
+              qualityThreshold: fullAnalysis.quality_threshold || 0.65
+            },
+            'found multiple quality segments for smart extended mix'
           );
-          
-          // Update mix_tracks with selected segment
-          await pool.query(
-            'UPDATE mix_tracks SET segment_start = ?, segment_end = ? WHERE mix_id = ? AND track_id = ?',
-            [segmentStart, segmentEnd, mixId, mixTrack.trackId]
-          );
+
+          // Process EACH quality segment as a separate part
+          for (let segIdx = 0; segIdx < fullAnalysis.chorus_segments.length; segIdx++) {
+            const segment = fullAnalysis.chorus_segments[segIdx];
+
+            const segmentStart = segment.start;
+            const segmentEnd = segment.end;
+            const segmentPath = path.join(workDir, `track_${mixTrack.trackId}_seg${segIdx}.wav`);
+
+            // Extract this segment
+            await extractSegment(masterPath, segmentPath, segmentStart, segmentEnd);
+
+            // Analyze this segment
+            const [bpm, key, beats, structure] = await Promise.all([
+              analyzeBPM(segmentPath),
+              analyzeKey(segmentPath),
+              analyzeBeats(segmentPath),
+              analyzeStructure(segmentPath)
+            ]);
+
+            logger.info(
+              {
+                trackId: mixTrack.trackId,
+                segmentIndex: segIdx,
+                start: segmentStart,
+                end: segmentEnd,
+                duration: segmentEnd - segmentStart,
+                qualityScore: segment.quality_score || segment.energy,
+                type: segment.type
+              },
+              'extracted quality segment'
+            );
+
+            trackAnalyses.push({
+              trackId: mixTrack.trackId,
+              segmentIndex: segIdx,
+              masterPath: segmentPath,
+              segmentStart,
+              segmentEnd,
+              qualityScore: segment.quality_score || segment.energy || 0.7,
+              bpm: bpm || undefined,
+              key: key || undefined,
+              beats: beats || undefined,
+              structure: structure || undefined
+            });
+          }
         } else {
-          // Fallback: use middle portion (usually most interesting)
+          // Fallback: use middle portion
           const duration = track.durationSec ?? 180;
-          segmentStart = duration * 0.25;
-          segmentEnd = duration * 0.75;
-          
-          await pool.query(
-            'UPDATE mix_tracks SET segment_start = ?, segment_end = ? WHERE mix_id = ? AND track_id = ?',
-            [segmentStart, segmentEnd, mixId, mixTrack.trackId]
-          );
+          const segmentStart = duration * 0.25;
+          const segmentEnd = duration * 0.75;
+          const segmentPath = path.join(workDir, `track_${mixTrack.trackId}_seg0.wav`);
+
+          await extractSegment(masterPath, segmentPath, segmentStart, segmentEnd);
+
+          const [bpm, key, beats, structure] = await Promise.all([
+            analyzeBPM(segmentPath),
+            analyzeKey(segmentPath),
+            analyzeBeats(segmentPath),
+            analyzeStructure(segmentPath)
+          ]);
+
+          trackAnalyses.push({
+            trackId: mixTrack.trackId,
+            segmentIndex: 0,
+            masterPath: segmentPath,
+            segmentStart,
+            segmentEnd,
+            qualityScore: 0.7,
+            bpm: bpm || undefined,
+            key: key || undefined,
+            beats: beats || undefined,
+            structure: structure || undefined
+          });
         }
-      }
-      
-      // Extract segment
-      if (segmentEnd !== null && segmentEnd > segmentStart) {
-        await extractSegment(masterPath, segmentPath, segmentStart, segmentEnd);
       } else {
-        await fsp.copyFile(masterPath, segmentPath);
+        // Manual mix: use specified segment
+        const segmentStart = mixTrack.segmentStart;
+        const segmentEnd = mixTrack.segmentEnd ?? (track.durationSec ? track.durationSec : null);
+        const segmentPath = path.join(workDir, `track_${mixTrack.trackId}_seg0.wav`);
+
+        if (segmentEnd !== null && segmentEnd > segmentStart) {
+          await extractSegment(masterPath, segmentPath, segmentStart, segmentEnd);
+        } else {
+          await fsp.copyFile(masterPath, segmentPath);
+        }
+
+        const [bpm, key, beats, structure] = await Promise.all([
+          analyzeBPM(segmentPath),
+          analyzeKey(segmentPath),
+          analyzeBeats(segmentPath),
+          analyzeStructure(segmentPath)
+        ]);
+
+        trackAnalyses.push({
+          trackId: mixTrack.trackId,
+          segmentIndex: 0,
+          masterPath: segmentPath,
+          segmentStart,
+          segmentEnd: segmentEnd || 0,
+          qualityScore: 0.8,
+          bpm: bpm || undefined,
+          key: key || undefined,
+          beats: beats || undefined,
+          structure: structure || undefined
+        });
       }
-      
-      // Analyze segment
-      const [bpm, key, beats, structure] = await Promise.all([
-        analyzeBPM(segmentPath),
-        analyzeKey(segmentPath),
-        analyzeBeats(segmentPath),
-        analyzeStructure(segmentPath)
-      ]);
-      
-      trackAnalyses.push({
-        trackId: mixTrack.trackId,
-        masterPath: segmentPath,
-        bpm: bpm || undefined,
-        key: key || undefined,
-        beats: beats || undefined,
-        structure: structure || undefined
-      });
     }
     
     // Step 2: Calculate compatibility
@@ -739,7 +798,13 @@ export async function processMixJob(job: IngestionJob): Promise<void> {
 
     for (let i = 0; i < trackAnalyses.length; i++) {
       const analysis = trackAnalyses[i];
-      const mixTrack = mixTracks[i];
+
+      // Find original mixTrack settings (for manual mixes)
+      // For auto-mix with multiple segments, use default fade values
+      const originalMixTrack = mixTracks.find(mt => mt.trackId === analysis.trackId);
+      const fadeIn = originalMixTrack?.fadeIn ?? 3;
+      const fadeOut = originalMixTrack?.fadeOut ?? 3;
+      const volume = originalMixTrack?.volume ?? 1.0;
 
       let currentPath = analysis.masterPath;
 
@@ -766,7 +831,7 @@ export async function processMixJob(job: IngestionJob): Promise<void> {
 
         // Check if stretch is within quality limits
         if (stretchRatio >= MIN_STRETCH_RATIO && stretchRatio <= MAX_STRETCH_RATIO) {
-          const stretchedPath = path.join(workDir, `track_${analysis.trackId}_stretched.wav`);
+          const stretchedPath = path.join(workDir, `track_${analysis.trackId}_seg${analysis.segmentIndex}_stretched.wav`);
           await timeStretchSegment(currentPath, stretchedPath, stretchRatio);
           currentPath = stretchedPath;
           logger.info(
@@ -799,7 +864,7 @@ export async function processMixJob(job: IngestionJob): Promise<void> {
 
         if (Math.abs(semitones) > 0.5) {
           if (Math.abs(semitones) <= MAX_PITCH_SHIFT) {
-            const shiftedPath = path.join(workDir, `track_${analysis.trackId}_shifted.wav`);
+            const shiftedPath = path.join(workDir, `track_${analysis.trackId}_seg${analysis.segmentIndex}_shifted.wav`);
             await pitchShiftSegment(currentPath, shiftedPath, semitones);
             currentPath = shiftedPath;
             logger.info(
@@ -828,11 +893,11 @@ export async function processMixJob(job: IngestionJob): Promise<void> {
       }
 
       // Apply volume
-      if (mixTrack.volume !== 1.0) {
-        const volumePath = path.join(workDir, `track_${analysis.trackId}_volume.wav`);
+      if (volume !== 1.0) {
+        const volumePath = path.join(workDir, `track_${analysis.trackId}_seg${analysis.segmentIndex}_volume.wav`);
         await runCommand('ffmpeg', [
           '-y', '-i', currentPath,
-          '-af', `volume=${mixTrack.volume}`,
+          '-af', `volume=${volume}`,
           volumePath
         ]);
         currentPath = volumePath;
@@ -840,13 +905,24 @@ export async function processMixJob(job: IngestionJob): Promise<void> {
 
       processedSegments.push({
         path: currentPath,
-        fadeIn: mixTrack.fadeIn,
-        fadeOut: mixTrack.fadeOut,
-        volume: mixTrack.volume
+        fadeIn,
+        fadeOut,
+        volume
       });
     }
     
     // Step 5: Concatenate segments with beat-synced crossfades
+    logger.info(
+      {
+        totalSegments: processedSegments.length,
+        segmentsByTrack: trackAnalyses.reduce((acc, t) => {
+          acc[t.trackId] = (acc[t.trackId] || 0) + 1;
+          return acc;
+        }, {} as Record<number, number>)
+      },
+      'concatenating all quality segments into smart extended mix'
+    );
+
     const mixedPath = path.join(workDir, 'mixed.wav');
     await concatenateSegments(processedSegments, mixedPath, workDir);
     

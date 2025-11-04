@@ -164,34 +164,114 @@ def analyze_structure(audio_path):
         # Sort by quality score
         chorus_segments.sort(key=lambda x: x['quality_score'], reverse=True)
 
-        # If no chorus found, use highest interest section
-        if not chorus_segments:
-            best_idx = np.argmax(interest_smooth)
-            best_time = times[best_idx]
+        # SMART EXTENDED MIX: Return ALL high-quality segments
+        # Quality threshold: 0.65 (top 35% of content)
+        quality_threshold = 0.65
 
-            if best_time < intro_end:
-                best_time = intro_end + 10
-            elif best_time > outro_start:
-                best_time = outro_start - 20
+        # Filter segments by quality threshold
+        high_quality_segments = [
+            seg for seg in chorus_segments
+            if seg['quality_score'] >= quality_threshold
+        ]
 
-            chorus_start = max(0, best_time - 15)
-            chorus_end = min(duration, best_time + 15)
+        # If we found high-quality segments, use them all
+        if high_quality_segments:
+            # Sort by position in track to maintain musical flow
+            high_quality_segments.sort(key=lambda x: x['start'])
 
-            chorus_segments.append({
-                'start': float(chorus_start),
-                'end': float(chorus_end),
-                'energy': 0.7,
-                'brightness': 0.7,
-                'interest': 0.7,
-                'quality_score': 0.7,
-                'type': 'best_section'
-            })
+            # Merge overlapping or very close segments (within 5 seconds)
+            merged_segments = []
+            for seg in high_quality_segments:
+                if not merged_segments:
+                    merged_segments.append(seg)
+                else:
+                    last_seg = merged_segments[-1]
+                    gap = seg['start'] - last_seg['end']
+
+                    # If segments are very close (< 5s), merge them
+                    if gap < 5:
+                        # Extend the last segment to include this one
+                        last_seg['end'] = seg['end']
+                        # Update quality score to average
+                        last_seg['quality_score'] = (last_seg['quality_score'] + seg['quality_score']) / 2
+                        last_seg['energy'] = (last_seg['energy'] + seg['energy']) / 2
+                        last_seg['brightness'] = (last_seg['brightness'] + seg['brightness']) / 2
+                        last_seg['interest'] = (last_seg['interest'] + seg['interest']) / 2
+                        last_seg['type'] = 'merged_section'
+                    else:
+                        # Keep as separate segment
+                        merged_segments.append(seg)
+
+            final_segments = merged_segments
+        else:
+            # Fallback: if no segments meet threshold, find ALL peaks above 0.5
+            fallback_threshold = 0.5
+            fallback_segments = []
+
+            # Scan through interest_smooth to find all good sections
+            window = max(1, int(len(interest_smooth) * 0.03))  # 3% of track
+
+            i = 0
+            while i < len(interest_smooth):
+                if interest_smooth[i] >= fallback_threshold:
+                    # Found start of a good section
+                    seg_start_idx = i
+
+                    # Find end of this section
+                    while i < len(interest_smooth) and interest_smooth[i] >= fallback_threshold * 0.8:
+                        i += 1
+
+                    seg_end_idx = min(i, len(interest_smooth) - 1)
+
+                    # Convert to time
+                    seg_start = float(times[seg_start_idx])
+                    seg_end = float(times[seg_end_idx])
+
+                    # Only keep if outside intro/outro and reasonable duration
+                    duration_seg = seg_end - seg_start
+                    if intro_end < seg_start < outro_start and duration_seg >= 8:
+                        avg_quality = float(np.mean(interest_smooth[seg_start_idx:seg_end_idx]))
+
+                        fallback_segments.append({
+                            'start': seg_start,
+                            'end': seg_end,
+                            'energy': float(np.mean(rms_norm[seg_start_idx:seg_end_idx])),
+                            'brightness': float(np.mean(centroid_norm[seg_start_idx:seg_end_idx])),
+                            'interest': avg_quality,
+                            'quality_score': avg_quality,
+                            'type': 'quality_section'
+                        })
+                else:
+                    i += 1
+
+            if fallback_segments:
+                final_segments = fallback_segments
+            else:
+                # Ultimate fallback: use middle section
+                middle_start = duration * 0.25
+                middle_end = duration * 0.75
+                final_segments = [{
+                    'start': float(middle_start),
+                    'end': float(middle_end),
+                    'energy': 0.7,
+                    'brightness': 0.7,
+                    'interest': 0.7,
+                    'quality_score': 0.7,
+                    'type': 'middle_section'
+                }]
+
+        # Add segment metadata
+        for i, seg in enumerate(final_segments):
+            seg['segment_index'] = i
+            seg['total_segments'] = len(final_segments)
 
         result = {
             'duration': float(duration),
             'intro': {'start': 0.0, 'end': float(intro_end)},
             'outro': {'start': float(outro_start), 'end': float(duration)},
-            'chorus_segments': chorus_segments[:3],  # Return top 3
+            'chorus_segments': final_segments,  # Return ALL quality segments
+            'total_quality_segments': len(final_segments),
+            'quality_threshold': quality_threshold,
             'energy_profile': {
                 'times': times.tolist()[::10],  # Downsample for size
                 'energy': rms_norm.tolist()[::10],
