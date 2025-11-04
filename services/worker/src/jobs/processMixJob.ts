@@ -187,7 +187,23 @@ const concatenateSegmentsBeatSync = async (
   }
 
   if (segments.length === 1) {
-    await fsp.copyFile(segments[0].path, outputPath);
+    // Single segment: apply both intro and outro fades
+    const introFadeDuration = Math.max(segments[0].fadeIn, 2); // At least 2 seconds
+    const outroFadeDuration = Math.max(segments[0].fadeOut, 3); // At least 3 seconds
+
+    logger.info(
+      { introFadeDuration, outroFadeDuration },
+      'applying intro and outro fades to single segment'
+    );
+
+    await runCommand('ffmpeg', [
+      '-y',
+      '-i', segments[0].path,
+      '-af', `afade=t=in:st=0:d=${introFadeDuration},afade=t=out:st=0:d=${outroFadeDuration}`,
+      '-ac', '2',
+      '-ar', '44100',
+      outputPath
+    ]);
     return;
   }
 
@@ -201,8 +217,12 @@ const concatenateSegmentsBeatSync = async (
     // Calculate fade duration (average of fadeOut and fadeIn)
     const fadeDuration = Math.max(segments[i - 1].fadeOut, segments[i].fadeIn, 2);
 
+    // Determine if this is first or last segment
+    const isFirstSegment = i === 1; // First crossfade, track1 needs intro
+    const isLastSegment = i === segments.length - 1; // Last crossfade, track2 needs outro
+
     logger.info(
-      { segment: i, fadeDuration },
+      { segment: i, fadeDuration, isFirstSegment, isLastSegment },
       'applying beat-synced crossfade'
     );
 
@@ -210,7 +230,10 @@ const concatenateSegmentsBeatSync = async (
       currentTrack,
       nextTrack,
       tempOutput,
-      String(fadeDuration)
+      String(fadeDuration),
+      'null', // crossfade_position (auto-detect)
+      String(isFirstSegment), // intro_fade_track1
+      String(isLastSegment)   // outro_fade_track2
     ]);
 
     if (!result.success) {
@@ -255,7 +278,18 @@ const concatenateSegmentsSimple = async (
   }
 
   if (segments.length === 1) {
-    await fsp.copyFile(segments[0].path, outputPath);
+    // Single segment: apply both intro and outro fades
+    const introFadeDuration = Math.max(segments[0].fadeIn, 2); // At least 2 seconds
+    const outroFadeDuration = Math.max(segments[0].fadeOut, 3); // At least 3 seconds
+
+    await runCommand('ffmpeg', [
+      '-y',
+      '-i', segments[0].path,
+      '-af', `afade=t=in:st=0:d=${introFadeDuration},afade=t=out:st=0:d=${outroFadeDuration}`,
+      '-ac', '2',
+      '-ar', '44100',
+      outputPath
+    ]);
     return;
   }
 
@@ -267,23 +301,31 @@ const concatenateSegmentsSimple = async (
     inputs.push('-i', segments[i].path);
 
     if (i === 0) {
-      // First segment: fade out
+      // First segment: fade IN (intro) + fade OUT (for crossfade)
+      const introFade = Math.max(segments[i].fadeIn, 2); // Professional intro: 2+ seconds
       if (segments[i].fadeOut > 0) {
-        filterComplex.push(`[${i}:a]afade=t=out:st=0:d=${segments[i].fadeOut}[a${i}]`);
+        filterComplex.push(
+          `[${i}:a]afade=t=in:st=0:d=${introFade},afade=t=out:st=0:d=${segments[i].fadeOut}[a${i}]`
+        );
       } else {
-        filterComplex.push(`[${i}:a]acopy[a${i}]`);
+        filterComplex.push(`[${i}:a]afade=t=in:st=0:d=${introFade}[a${i}]`);
       }
     } else if (i === segments.length - 1) {
-      // Last segment: fade in
+      // Last segment: fade IN (from crossfade) + fade OUT (outro)
+      const outroFade = Math.max(segments[i].fadeOut, 3); // Professional outro: 3+ seconds
       if (segments[i].fadeIn > 0) {
-        filterComplex.push(`[${i}:a]afade=t=in:st=0:d=${segments[i].fadeIn}[a${i}]`);
+        filterComplex.push(
+          `[${i}:a]afade=t=in:st=0:d=${segments[i].fadeIn},afade=t=out:st=0:d=${outroFade}[a${i}]`
+        );
       } else {
-        filterComplex.push(`[${i}:a]acopy[a${i}]`);
+        filterComplex.push(`[${i}:a]afade=t=out:st=0:d=${outroFade}[a${i}]`);
       }
     } else {
-      // Middle segments: fade in and out
+      // Middle segments: fade in and out (for crossfades)
       if (segments[i].fadeIn > 0 && segments[i].fadeOut > 0) {
-        filterComplex.push(`[${i}:a]afade=t=in:st=0:d=${segments[i].fadeIn},afade=t=out:st=0:d=${segments[i].fadeOut}[a${i}]`);
+        filterComplex.push(
+          `[${i}:a]afade=t=in:st=0:d=${segments[i].fadeIn},afade=t=out:st=0:d=${segments[i].fadeOut}[a${i}]`
+        );
       } else if (segments[i].fadeIn > 0) {
         filterComplex.push(`[${i}:a]afade=t=in:st=0:d=${segments[i].fadeIn}[a${i}]`);
       } else if (segments[i].fadeOut > 0) {

@@ -32,7 +32,11 @@ def beat_sync_crossfade(
     track2_path,
     output_path,
     fade_duration=4.0,
-    crossfade_position=None
+    crossfade_position=None,
+    intro_fade_track1=False,
+    outro_fade_track2=False,
+    intro_fade_duration=2.0,
+    outro_fade_duration=3.0
 ):
     """
     Create beat-synchronized crossfade between two tracks
@@ -142,6 +146,26 @@ def beat_sync_crossfade(
 
         y_out[output_after_fade:output_after_fade + remaining_length] = remaining_track2[:remaining_length]
 
+        # Apply intro fade to track1 portion if requested (first track in mix)
+        if intro_fade_track1:
+            intro_samples = int(intro_fade_duration * sr)
+            intro_end = min(intro_samples, crossfade_start_sample)  # Only fade the track1 portion
+            if intro_end > 0:
+                intro_curve = equal_power_fade(intro_end, 'in')
+                y_out[:intro_end] = y_out[:intro_end] * intro_curve
+
+        # Apply outro fade to track2 portion if requested (last track in mix)
+        if outro_fade_track2:
+            # Outro fade should only affect the track2 portion (after crossfade)
+            track2_start_in_output = output_after_fade
+            track2_length_in_output = len(y_out) - track2_start_in_output
+            outro_samples = int(outro_fade_duration * sr)
+            outro_samples = min(outro_samples, track2_length_in_output)
+
+            if outro_samples > 0:
+                outro_curve = equal_power_fade(outro_samples, 'out')
+                y_out[-outro_samples:] = y_out[-outro_samples:] * outro_curve
+
         # Normalize to prevent clipping
         max_amplitude = np.max(np.abs(y_out))
         if max_amplitude > 0.99:
@@ -175,7 +199,7 @@ def beat_sync_crossfade(
 if __name__ == '__main__':
     if len(sys.argv) < 4:
         print(json.dumps({
-            'error': 'Usage: beat_sync_crossfade.py <track1> <track2> <output> [fade_duration] [crossfade_pos]'
+            'error': 'Usage: beat_sync_crossfade.py <track1> <track2> <output> [fade_dur] [pos] [intro_t1] [outro_t2]'
         }))
         sys.exit(1)
 
@@ -184,13 +208,17 @@ if __name__ == '__main__':
     output_path = sys.argv[3]
     fade_duration = float(sys.argv[4]) if len(sys.argv) > 4 else 4.0
     crossfade_pos = float(sys.argv[5]) if len(sys.argv) > 5 else None
+    intro_fade_track1 = sys.argv[6].lower() == 'true' if len(sys.argv) > 6 else False
+    outro_fade_track2 = sys.argv[7].lower() == 'true' if len(sys.argv) > 7 else False
 
     result = beat_sync_crossfade(
         track1_path,
         track2_path,
         output_path,
         fade_duration,
-        crossfade_pos
+        crossfade_pos,
+        intro_fade_track1,
+        outro_fade_track2
     )
 
     print(json.dumps(result))
