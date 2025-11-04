@@ -8,6 +8,17 @@ import ffmpeg from 'fluent-ffmpeg';
 import { applyMetadata, completeJob, failJob, getTrack, markTrackBlocked, pool, reserveNextJob, updateTrackMasterKey, updateTrackReady } from '../db.js';
 import { logger } from '../logger.js';
 import { getObjectStream, putObject } from '../storage.js';
+import { runPythonScript } from '../audio/pythonRunner.js';
+import {
+  analyzeBPM,
+  analyzeKey,
+  analyzeBeats,
+  analyzeStructure,
+  type BPMAnalysis,
+  type KeyAnalysis,
+  type BeatAnalysis,
+  type StructureAnalysis
+} from '../audio/audioAnalysis.js';
 
 const CONTENT_TYPES: Record<string, string> = {
   '.m3u8': 'application/vnd.apple.mpegurl',
@@ -481,6 +492,186 @@ const extractMetadata = async (filePath: string) => {
   };
 };
 
+/**
+ * Validate audio quality before processing
+ */
+const validateAudioQuality = async (filePath: string): Promise<{
+  passed: boolean;
+  errors: string[];
+  warnings: string[];
+  qualityScore: number;
+}> => {
+  try {
+    const result = await runPythonScript('validate_audio_quality.py', [filePath]);
+
+    if (!result.success || !result.data) {
+      return {
+        passed: false,
+        errors: ['Quality validation failed'],
+        warnings: [],
+        qualityScore: 0
+      };
+    }
+
+    return {
+      passed: result.data.passed ?? false,
+      errors: result.data.errors ?? [],
+      warnings: result.data.warnings ?? [],
+      qualityScore: result.data.quality_score ?? 0
+    };
+  } catch (error) {
+    logger.warn({ error, filePath }, 'audio quality validation failed');
+    // Don't fail ingestion if validation fails, just log warning
+    return {
+      passed: true, // Allow processing to continue
+      errors: [],
+      warnings: ['Quality validation could not be performed'],
+      qualityScore: 50
+    };
+  }
+};
+
+/**
+ * Analyze music features (BPM, key, structure)
+ */
+const analyzeMusicFeatures = async (filePath: string): Promise<{
+  bpm?: number;
+  keySignature?: string;
+  energy?: number;
+}> => {
+  try {
+    logger.info({ filePath }, 'analyzing music features');
+
+    // Run analyses in parallel for speed
+    const [bpmResult, keyResult, structureResult] = await Promise.all([
+      analyzeBPM(filePath),
+      analyzeKey(filePath),
+      analyzeStructure(filePath)
+    ]);
+
+    const result: {
+      bpm?: number;
+      keySignature?: string;
+      energy?: number;
+    } = {};
+
+    if (bpmResult && bpmResult.bpm) {
+      result.bpm = Math.round(bpmResult.bpm);
+    }
+
+    if (keyResult && keyResult.key) {
+      result.keySignature = keyResult.key;
+    }
+
+    if (structureResult && structureResult.energy_profile) {
+      // Calculate average energy from energy profile
+      const energyValues = structureResult.energy_profile.energy || [];
+      if (energyValues.length > 0) {
+        const avgEnergy = energyValues.reduce((sum, val) => sum + val, 0) / energyValues.length;
+        result.energy = Math.round(avgEnergy * 100) / 100; // Round to 2 decimals
+      }
+    }
+
+    logger.info({ ...result, filePath }, 'music features analyzed');
+    return result;
+  } catch (error) {
+    logger.warn({ error, filePath }, 'music feature analysis failed');
+    return {};
+  }
+};
+
+/**
+ * Generate waveform image for UI visualization
+ */
+const generateWaveform = async (
+  filePath: string,
+  trackId: number,
+  workDir: string
+): Promise<string | null> => {
+  try {
+    const waveformPath = path.join(workDir, 'waveform.png');
+    const result = await runPythonScript('generate_waveform.py', [
+      filePath,
+      waveformPath,
+      '1800', // width
+      '280',  // height
+      '1800'  // samples
+    ]);
+
+    if (!result.success || !result.data) {
+      logger.warn({ trackId }, 'waveform generation failed');
+      return null;
+    }
+
+    // Upload waveform to S3
+    const waveformKey = `waveforms/${trackId}/waveform.png`;
+    const waveformStat = await fsp.stat(waveformPath);
+
+    await putObject(
+      waveformKey,
+      fs.createReadStream(waveformPath),
+      waveformStat.size,
+      { 'Content-Type': 'image/png' }
+    );
+
+    logger.info({ trackId, waveformKey }, 'waveform uploaded');
+    return waveformKey;
+  } catch (error) {
+    logger.warn({ error, trackId }, 'waveform generation failed');
+    return null;
+  }
+};
+
+/**
+ * Update track music analysis in database
+ */
+const updateTrackMusicAnalysis = async (
+  trackId: number,
+  analysis: {
+    bpm?: number;
+    keySignature?: string;
+    energy?: number;
+    waveformKey?: string | null;
+  }
+): Promise<void> => {
+  const updates: string[] = [];
+  const params: any[] = [];
+
+  if (analysis.bpm !== undefined) {
+    updates.push('bpm = ?');
+    params.push(analysis.bpm);
+  }
+
+  if (analysis.keySignature !== undefined) {
+    updates.push('key_signature = ?');
+    params.push(analysis.keySignature);
+  }
+
+  if (analysis.energy !== undefined) {
+    updates.push('energy = ?');
+    params.push(analysis.energy);
+  }
+
+  if (analysis.waveformKey !== undefined) {
+    updates.push('waveform_key = ?');
+    params.push(analysis.waveformKey);
+  }
+
+  if (updates.length > 0) {
+    updates.push('analyzed_at = NOW()');
+    updates.push('analysis_version = 1');
+
+    params.push(trackId);
+
+    await pool.query(
+      `UPDATE tracks SET ${updates.join(', ')} WHERE id = ?`,
+      params
+    );
+
+    logger.info({ trackId, ...analysis }, 'track music analysis updated');
+  }
+};
+
 const processEmbedJob = async (job: any) => {
   const payload = job.payload as Record<string, unknown>;
   const trackId = Number(payload.trackId);
@@ -498,6 +689,17 @@ const processEmbedJob = async (job: any) => {
     const info = await fetchYoutubeInfo(url);
     const downloadedPath = await downloadYoutubeAudio(url, workDir);
 
+    // Step 1: Validate audio quality
+    const qualityCheck = await validateAudioQuality(downloadedPath);
+    if (!qualityCheck.passed) {
+      logger.error({ trackId, errors: qualityCheck.errors, qualityScore: qualityCheck.qualityScore }, 'audio quality validation failed');
+      throw new Error(`Audio quality validation failed: ${qualityCheck.errors.join(', ')}`);
+    }
+    if (qualityCheck.warnings.length > 0) {
+      logger.warn({ trackId, warnings: qualityCheck.warnings, qualityScore: qualityCheck.qualityScore }, 'audio quality warnings detected');
+    }
+
+    // Step 2: Upload master file
     const masterExt = path.extname(downloadedPath) || '.mp3';
     const masterKey = `audio/master/${trackId}/${randomUUID()}${masterExt}`;
     const masterStat = await fsp.stat(downloadedPath);
@@ -506,21 +708,33 @@ const processEmbedJob = async (job: any) => {
     });
     await updateTrackMasterKey(trackId, masterKey);
 
+    // Step 3: Extract metadata
     const meta = await extractMetadata(downloadedPath);
 
+    // Step 4: Analyze loudness for normalization
     const loudnessFilters = await analyzeLoudness(downloadedPath);
     const silenceThreshold = process.env.FFMPEG_SILENCE_THRESHOLD ?? '-60dB';
     const silenceFilters = [`silenceremove=start_periods=1:stop_periods=-1:start_threshold=${silenceThreshold}:stop_threshold=${silenceThreshold}`];
     const allFilters = [...loudnessFilters, ...silenceFilters];
 
+    // Step 5: Transcode to HLS variants in PARALLEL
     const hlsDir = path.join(workDir, 'hls');
-    await transcodeVariant(downloadedPath, path.join(hlsDir, 'v064'), 64, allFilters);
-    await transcodeVariant(downloadedPath, path.join(hlsDir, 'v128'), 128, allFilters);
-    await transcodeVariant(downloadedPath, path.join(hlsDir, 'v256'), 256, allFilters);
+    await Promise.all([
+      transcodeVariant(downloadedPath, path.join(hlsDir, 'v064'), 64, allFilters),
+      transcodeVariant(downloadedPath, path.join(hlsDir, 'v128'), 128, allFilters),
+      transcodeVariant(downloadedPath, path.join(hlsDir, 'v256'), 256, allFilters)
+    ]);
     await writeMasterPlaylist(hlsDir);
-    const baseKey = `audio/hls/${trackId}`;
-    await uploadDirectory(hlsDir, baseKey);
 
+    // Step 6: Run music analysis and waveform generation in PARALLEL with HLS upload
+    const baseKey = `audio/hls/${trackId}`;
+    const [musicAnalysis, waveformKey] = await Promise.all([
+      analyzeMusicFeatures(downloadedPath),
+      generateWaveform(downloadedPath, trackId, workDir),
+      uploadDirectory(hlsDir, baseKey)
+    ]);
+
+    // Step 7: Update track as ready
     const durationSec = meta.duration ? Math.round(meta.duration) : info?.duration ? Math.round(info.duration) : track.durationSec;
     await updateTrackReady(trackId, `${baseKey}/index.m3u8`, durationSec ?? null);
 
@@ -548,6 +762,16 @@ const processEmbedJob = async (job: any) => {
       genres: finalMetadata.genres,
       releaseYear: finalMetadata.releaseYear
     });
+
+    // Step 8: Update music analysis data
+    await updateTrackMusicAnalysis(trackId, {
+      bpm: musicAnalysis.bpm,
+      keySignature: musicAnalysis.keySignature,
+      energy: musicAnalysis.energy,
+      waveformKey: waveformKey
+    });
+
+    logger.info({ trackId, bpm: musicAnalysis.bpm, key: musicAnalysis.keySignature }, 'embed ingestion completed music analysis');
 
     // Download and upload thumbnail if available
     if (youtubeMeta?.thumbnail) {
@@ -640,24 +864,46 @@ export const processNextJob = async () => {
     const masterPath = path.join(workDir, 'master');
     await downloadMaster(trackId, masterKey, masterPath);
 
+    // Step 1: Validate audio quality
+    const qualityCheck = await validateAudioQuality(masterPath);
+    if (!qualityCheck.passed) {
+      logger.error({ trackId, errors: qualityCheck.errors, qualityScore: qualityCheck.qualityScore }, 'audio quality validation failed');
+      throw new Error(`Audio quality validation failed: ${qualityCheck.errors.join(', ')}`);
+    }
+    if (qualityCheck.warnings.length > 0) {
+      logger.warn({ trackId, warnings: qualityCheck.warnings, qualityScore: qualityCheck.qualityScore }, 'audio quality warnings detected');
+    }
+
+    // Step 2: Extract metadata
     const meta = await extractMetadata(masterPath);
 
+    // Step 3: Analyze loudness for normalization
     const loudnessFilters = await analyzeLoudness(masterPath);
     const silenceThreshold = process.env.FFMPEG_SILENCE_THRESHOLD ?? '-60dB';
     const silenceFilters = [`silenceremove=start_periods=1:stop_periods=-1:start_threshold=${silenceThreshold}:stop_threshold=${silenceThreshold}`];
     const allFilters = [...loudnessFilters, ...silenceFilters];
 
+    // Step 4: Transcode to HLS variants in PARALLEL
     const hlsDir = path.join(workDir, 'hls');
-    await transcodeVariant(masterPath, path.join(hlsDir, 'v064'), 64, allFilters);
-    await transcodeVariant(masterPath, path.join(hlsDir, 'v128'), 128, allFilters);
-    await transcodeVariant(masterPath, path.join(hlsDir, 'v256'), 256, allFilters);
+    await Promise.all([
+      transcodeVariant(masterPath, path.join(hlsDir, 'v064'), 64, allFilters),
+      transcodeVariant(masterPath, path.join(hlsDir, 'v128'), 128, allFilters),
+      transcodeVariant(masterPath, path.join(hlsDir, 'v256'), 256, allFilters)
+    ]);
     await writeMasterPlaylist(hlsDir);
 
-    const baseKey = `audio/hls/${trackId}`;
-    await uploadDirectory(hlsDir, baseKey);
+    // Step 5: Run music analysis and waveform generation in PARALLEL with HLS upload
+    const [musicAnalysis, waveformKey] = await Promise.all([
+      analyzeMusicFeatures(masterPath),
+      generateWaveform(masterPath, trackId, workDir),
+      uploadDirectory(hlsDir, `audio/hls/${trackId}`)
+    ]);
 
+    // Step 6: Update track as ready with all metadata
+    const baseKey = `audio/hls/${trackId}`;
     const durationSec = meta.duration ? Math.round(meta.duration) : track.durationSec;
     await updateTrackReady(trackId, `${baseKey}/index.m3u8`, durationSec ?? null);
+
     await applyMetadata(trackId, {
       title: meta.title ?? track.title,
       artist: meta.artist ?? undefined,
@@ -666,8 +912,16 @@ export const processNextJob = async () => {
       releaseYear: meta.releaseYear ?? undefined
     });
 
+    // Step 7: Update music analysis data
+    await updateTrackMusicAnalysis(trackId, {
+      bpm: musicAnalysis.bpm,
+      keySignature: musicAnalysis.keySignature,
+      energy: musicAnalysis.energy,
+      waveformKey: waveformKey
+    });
+
     await completeJob(job.id);
-    logger.info({ trackId, jobId: job.id }, 'finished upload ingestion job');
+    logger.info({ trackId, jobId: job.id, bpm: musicAnalysis.bpm, key: musicAnalysis.keySignature }, 'finished upload ingestion job');
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Unknown error';
     await failJob(job.id, message);
