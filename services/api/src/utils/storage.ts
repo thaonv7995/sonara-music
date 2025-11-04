@@ -57,3 +57,21 @@ export const removePrefix = async (prefix: string) => {
     await storageClient.removeObjects(config.bucket, objects);
   }
 };
+
+export const listObjects = async (prefix: string, maxKeys?: number): Promise<string[]> => {
+  const objects: string[] = [];
+  await new Promise<void>((resolve, reject) => {
+    const stream = storageClient.listObjectsV2(config.bucket, prefix, true);
+    stream.on('data', (obj) => {
+      if (obj?.name) {
+        objects.push(obj.name as string);
+        if (maxKeys && objects.length >= maxKeys) {
+          stream.destroy();
+        }
+      }
+    });
+    stream.on('error', reject);
+    stream.on('end', resolve);
+  });
+  return objects.slice(0, maxKeys || objects.length);
+};

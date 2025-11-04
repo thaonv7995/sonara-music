@@ -37,10 +37,15 @@ const createMixSchema = z.object({
 });
 
 const autoMixSchema = z.object({
-  count: z.number().int().min(2).max(5),
+  count: z.number().int().min(2).max(10),
   filters: z.object({
     genres: z.array(z.string()).optional(),
-    artists: z.array(z.number().int().positive()).optional()
+    artists: z.array(z.number().int().positive()).optional(),
+    minBPM: z.number().int().min(60).max(200).optional(),
+    maxBPM: z.number().int().min(60).max(200).optional(),
+    minEnergy: z.number().min(0).max(1).optional(),
+    maxEnergy: z.number().min(0).max(1).optional(),
+    energyFlow: z.enum(['consistent', 'progressive', 'dynamic']).optional()
   }).optional()
 });
 
@@ -92,7 +97,10 @@ mixesRouter.post('/auto',
         genres: filters?.genres,
         artistIds: filters?.artistIds,
         minBPM: filters?.minBPM,
-        maxBPM: filters?.maxBPM
+        maxBPM: filters?.maxBPM,
+        minEnergy: filters?.minEnergy,
+        maxEnergy: filters?.maxEnergy,
+        energyFlow: filters?.energyFlow
       });
       
       // Enqueue mix processing job

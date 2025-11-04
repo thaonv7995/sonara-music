@@ -125,13 +125,18 @@ export const tracksRouter = Router();
 
 tracksRouter.get('/tracks', validateQuery(listTracksQuerySchema), async (req, res, next) => {
   try {
-    const { query, genre, artist, year, sortBy, sortOrder, page, limit } = req.query as any;
+    const { query, genre, artist, year, minBPM, maxBPM, keySignature, minEnergy, maxEnergy, sortBy, sortOrder, page, limit } = req.query as any;
 
     const response = await listTracks({
       query: query,
       genreId: genre,
       artistId: artist,
       year: year,
+      minBPM: minBPM,
+      maxBPM: maxBPM,
+      keySignature: keySignature,
+      minEnergy: minEnergy,
+      maxEnergy: maxEnergy,
       limit: limit,
       page: page,
       sortBy: sortBy,
