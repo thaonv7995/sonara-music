@@ -174,29 +174,98 @@ const applyCrossfade = async (
 };
 
 /**
- * Concatenate multiple audio segments with crossfades
+ * Concatenate segments using beat-synchronized crossfades
+ * Uses Python script for intelligent beat-aligned transitions
  */
-const concatenateSegments = async (
+const concatenateSegmentsBeatSync = async (
+  segments: Array<{ path: string; fadeIn: number; fadeOut: number; volume: number }>,
+  outputPath: string,
+  workDir: string
+): Promise<void> => {
+  if (segments.length === 0) {
+    throw new Error('No segments to concatenate');
+  }
+
+  if (segments.length === 1) {
+    await fsp.copyFile(segments[0].path, outputPath);
+    return;
+  }
+
+  // Use beat-sync crossfade for each pair of tracks
+  let currentTrack = segments[0].path;
+
+  for (let i = 1; i < segments.length; i++) {
+    const nextTrack = segments[i].path;
+    const tempOutput = path.join(workDir, `beatmix_${i}.wav`);
+
+    // Calculate fade duration (average of fadeOut and fadeIn)
+    const fadeDuration = Math.max(segments[i - 1].fadeOut, segments[i].fadeIn, 2);
+
+    logger.info(
+      { segment: i, fadeDuration },
+      'applying beat-synced crossfade'
+    );
+
+    const result = await runPythonScript('beat_sync_crossfade.py', [
+      currentTrack,
+      nextTrack,
+      tempOutput,
+      String(fadeDuration)
+    ]);
+
+    if (!result.success) {
+      logger.warn(
+        { error: result.error, segment: i },
+        'beat-sync crossfade failed, falling back to simple concatenation'
+      );
+      // Fallback to simple concatenation
+      await concatenateSegmentsSimple(
+        [{ path: currentTrack, fadeIn: 0, fadeOut: segments[i - 1].fadeOut, volume: 1 },
+         { path: nextTrack, fadeIn: segments[i].fadeIn, fadeOut: 0, volume: 1 }],
+        tempOutput
+      );
+    } else {
+      logger.info(
+        {
+          segment: i,
+          crossfadeStart: result.data?.crossfade_start,
+          track1BPM: result.data?.track1_bpm,
+          track2BPM: result.data?.track2_bpm
+        },
+        'beat-synced crossfade completed'
+      );
+    }
+
+    currentTrack = tempOutput;
+  }
+
+  // Copy final result to output
+  await fsp.copyFile(currentTrack, outputPath);
+};
+
+/**
+ * Simple concatenation with linear fades (fallback)
+ */
+const concatenateSegmentsSimple = async (
   segments: Array<{ path: string; fadeIn: number; fadeOut: number; volume: number }>,
   outputPath: string
 ): Promise<void> => {
   if (segments.length === 0) {
     throw new Error('No segments to concatenate');
   }
-  
+
   if (segments.length === 1) {
-    // Just copy the single segment
     await fsp.copyFile(segments[0].path, outputPath);
     return;
   }
-  
+
   // For multiple segments, use FFmpeg concat filter with crossfades
   const filterComplex: string[] = [];
   const inputs: string[] = [];
-  
+
   for (let i = 0; i < segments.length; i++) {
     inputs.push('-i', segments[i].path);
-    
+
     if (i === 0) {
       // First segment: fade out
       if (segments[i].fadeOut > 0) {
@@ -224,11 +293,11 @@ const concatenateSegments = async (
       }
     }
   }
-  
+
   // Concatenate all segments
   const concatInputs = segments.map((_, i) => `[a${i}]`).join('');
   filterComplex.push(`${concatInputs}concat=n=${segments.length}:v=0:a=1[out]`);
-  
+
   await runCommand('ffmpeg', [
     '-y',
     ...inputs,
@@ -239,6 +308,11 @@ const concatenateSegments = async (
     outputPath
   ]);
 };
+
+/**
+ * Main concatenate function - uses beat-sync when possible
+ */
+const concatenateSegments = concatenateSegmentsBeatSync;
 
 /**
  * Analyze loudness and apply normalization (similar to ingestUpload.ts)
@@ -361,22 +435,116 @@ const uploadDirectory = async (baseDir: string, baseKey: string): Promise<void> 
 };
 
 /**
- * Calculate semitone difference between two keys
+ * Camelot Wheel mapping for harmonic mixing
+ * Maps keys to their Camelot codes (1A-12A for minor, 1B-12B for major)
+ */
+const CAMELOT_WHEEL: Record<string, string> = {
+  'C minor': '5A', 'G minor': '6A', 'D minor': '7A', 'A minor': '8A',
+  'E minor': '9A', 'B minor': '10A', 'F# minor': '11A', 'C# minor': '12A',
+  'G# minor': '1A', 'D# minor': '2A', 'A# minor': '3A', 'F minor': '4A',
+  'C major': '8B', 'G major': '9B', 'D major': '10B', 'A major': '11B',
+  'E major': '12B', 'B major': '1B', 'F# major': '2B', 'C# major': '3B',
+  'G# major': '4B', 'D# major': '5B', 'A# major': '6B', 'F major': '7B'
+};
+
+/**
+ * Relative keys mapping (major <-> minor)
+ */
+const RELATIVE_KEYS: Record<string, string> = {
+  'C major': 'A minor', 'A minor': 'C major',
+  'G major': 'E minor', 'E minor': 'G major',
+  'D major': 'B minor', 'B minor': 'D major',
+  'A major': 'F# minor', 'F# minor': 'A major',
+  'E major': 'C# minor', 'C# minor': 'E major',
+  'B major': 'G# minor', 'G# minor': 'B major',
+  'F# major': 'D# minor', 'D# minor': 'F# major',
+  'C# major': 'A# minor', 'A# minor': 'C# major',
+  'G# major': 'F minor', 'F minor': 'G# major',
+  'D# major': 'C minor', 'C minor': 'D# major',
+  'A# major': 'F minor',
+  'F major': 'D minor', 'D minor': 'F major'
+};
+
+/**
+ * Calculate semitone difference between two keys with harmonic mixing intelligence
+ * Returns 0 for relative keys (no pitch shift needed)
  */
 const getKeySemitoneDifference = (key1: string, key2: string): number => {
-  // Simplified key to semitone mapping
+  // If keys are identical, no shift needed
+  if (key1 === key2) {
+    return 0;
+  }
+
+  // Check if they are relative keys (e.g., C major and A minor share same notes)
+  if (RELATIVE_KEYS[key1] === key2) {
+    return 0; // Relative keys - no pitch shift needed!
+  }
+
+  // Parse key components
   const keyToSemitones: Record<string, number> = {
-    'C': 0, 'C#': 1, 'D': 2, 'D#': 3, 'E': 4, 'F': 5,
-    'F#': 6, 'G': 7, 'G#': 8, 'A': 9, 'A#': 10, 'B': 11
+    'C': 0, 'C#': 1, 'Db': 1, 'D': 2, 'D#': 3, 'Eb': 3,
+    'E': 4, 'F': 5, 'F#': 6, 'Gb': 6, 'G': 7, 'G#': 8,
+    'Ab': 8, 'A': 9, 'A#': 10, 'Bb': 10, 'B': 11
   };
-  
-  const key1Base = key1.split(' ')[0];
-  const key2Base = key2.split(' ')[0];
-  
-  const semitones1 = keyToSemitones[key1Base] ?? 0;
-  const semitones2 = keyToSemitones[key2Base] ?? 0;
-  
-  return semitones2 - semitones1;
+
+  const parseKey = (key: string): { root: number; mode: string } => {
+    const parts = key.split(' ');
+    const root = keyToSemitones[parts[0]] ?? 0;
+    const mode = parts[1] ?? 'major';
+    return { root, mode };
+  };
+
+  const k1 = parseKey(key1);
+  const k2 = parseKey(key2);
+
+  // Calculate semitone difference
+  let diff = k2.root - k1.root;
+
+  // Normalize to shortest distance (-6 to +6 semitones)
+  if (diff > 6) diff -= 12;
+  if (diff < -6) diff += 12;
+
+  // If mixing major with minor (non-relative), prefer smaller shifts
+  // This preserves the musical character better
+  if (k1.mode !== k2.mode) {
+    // Check if shifting by 3 semitones would match the parallel key
+    // e.g., C major -> C minor (parallel keys)
+    if (Math.abs(diff) === 0) {
+      return 0; // Same root, different mode - no pitch shift needed
+    }
+  }
+
+  return diff;
+};
+
+/**
+ * Check if two keys are compatible for mixing (Camelot Wheel)
+ */
+const areKeysCompatible = (key1: string, key2: string): boolean => {
+  const camelot1 = CAMELOT_WHEEL[key1];
+  const camelot2 = CAMELOT_WHEEL[key2];
+
+  if (!camelot1 || !camelot2) return true; // Unknown keys, allow mixing
+
+  // Extract number and letter from Camelot code
+  const num1 = parseInt(camelot1);
+  const letter1 = camelot1.slice(-1);
+  const num2 = parseInt(camelot2);
+  const letter2 = camelot2.slice(-1);
+
+  // Perfect match
+  if (camelot1 === camelot2) return true;
+
+  // Same letter, adjacent numbers (±1)
+  if (letter1 === letter2) {
+    const numDiff = Math.abs(num1 - num2);
+    return numDiff === 1 || numDiff === 11; // Wrap around (1 and 12)
+  }
+
+  // Same number, different letter (relative keys)
+  if (num1 === num2) return true;
+
+  return false;
 };
 
 /**
@@ -520,33 +688,103 @@ export async function processMixJob(job: IngestionJob): Promise<void> {
     
     // Step 4: Process segments (time-stretch, pitch-shift, beat-align)
     const processedSegments: Array<{ path: string; fadeIn: number; fadeOut: number; volume: number }> = [];
-    
+
+    // Quality control constants
+    const MAX_STRETCH_RATIO = 1.15; // Max 15% stretch to avoid artifacts
+    const MIN_STRETCH_RATIO = 0.85; // Max 15% compression
+    const BPM_THRESHOLD = 5; // Only stretch if BPM difference > 5
+    const MAX_PITCH_SHIFT = 2; // Max 2 semitones to preserve timbre
+
     for (let i = 0; i < trackAnalyses.length; i++) {
       const analysis = trackAnalyses[i];
       const mixTrack = mixTracks[i];
-      
+
       let currentPath = analysis.masterPath;
-      
-      // Time-stretch if needed
-      if (analysis.bpm && Math.abs(analysis.bpm.bpm - targetBPM) > 2) {
-        const stretchRatio = targetBPM / analysis.bpm.bpm;
-        const stretchedPath = path.join(workDir, `track_${analysis.trackId}_stretched.wav`);
-        await timeStretchSegment(currentPath, stretchedPath, stretchRatio);
-        currentPath = stretchedPath;
-        logger.info({ trackId: analysis.trackId, stretchRatio }, 'time-stretched segment');
-      }
-      
-      // Pitch-shift if needed
+
+      // Check key compatibility and warn if incompatible
       if (analysis.key && analysis.key.key !== targetKey) {
-        const semitones = getKeySemitoneDifference(targetKey, analysis.key.key);
-        if (Math.abs(semitones) > 0.5) {
-          const shiftedPath = path.join(workDir, `track_${analysis.trackId}_shifted.wav`);
-          await pitchShiftSegment(currentPath, shiftedPath, semitones);
-          currentPath = shiftedPath;
-          logger.info({ trackId: analysis.trackId, semitones }, 'pitch-shifted segment');
+        const compatible = areKeysCompatible(analysis.key.key, targetKey);
+        if (!compatible) {
+          logger.warn(
+            {
+              trackId: analysis.trackId,
+              trackKey: analysis.key.key,
+              targetKey,
+              camelot1: CAMELOT_WHEEL[analysis.key.key],
+              camelot2: CAMELOT_WHEEL[targetKey]
+            },
+            'Keys not harmonically compatible - mix may sound dissonant'
+          );
         }
       }
-      
+
+      // Time-stretch if needed (with quality limits)
+      if (analysis.bpm && Math.abs(analysis.bpm.bpm - targetBPM) > BPM_THRESHOLD) {
+        const stretchRatio = targetBPM / analysis.bpm.bpm;
+
+        // Check if stretch is within quality limits
+        if (stretchRatio >= MIN_STRETCH_RATIO && stretchRatio <= MAX_STRETCH_RATIO) {
+          const stretchedPath = path.join(workDir, `track_${analysis.trackId}_stretched.wav`);
+          await timeStretchSegment(currentPath, stretchedPath, stretchRatio);
+          currentPath = stretchedPath;
+          logger.info(
+            {
+              trackId: analysis.trackId,
+              stretchRatio,
+              originalBPM: analysis.bpm.bpm,
+              targetBPM
+            },
+            'time-stretched segment'
+          );
+        } else {
+          logger.warn(
+            {
+              trackId: analysis.trackId,
+              stretchRatio,
+              originalBPM: analysis.bpm.bpm,
+              targetBPM,
+              limit: `${MIN_STRETCH_RATIO}-${MAX_STRETCH_RATIO}`
+            },
+            'BPM difference too large - skipping time-stretch to preserve quality'
+          );
+          // Use original BPM for this track instead
+        }
+      }
+
+      // Pitch-shift if needed (with quality limits)
+      if (analysis.key && analysis.key.key !== targetKey) {
+        const semitones = getKeySemitoneDifference(targetKey, analysis.key.key);
+
+        if (Math.abs(semitones) > 0.5) {
+          if (Math.abs(semitones) <= MAX_PITCH_SHIFT) {
+            const shiftedPath = path.join(workDir, `track_${analysis.trackId}_shifted.wav`);
+            await pitchShiftSegment(currentPath, shiftedPath, semitones);
+            currentPath = shiftedPath;
+            logger.info(
+              {
+                trackId: analysis.trackId,
+                semitones,
+                fromKey: analysis.key.key,
+                toKey: targetKey,
+                isRelativeKey: RELATIVE_KEYS[analysis.key.key] === targetKey
+              },
+              'pitch-shifted segment'
+            );
+          } else {
+            logger.warn(
+              {
+                trackId: analysis.trackId,
+                semitones,
+                fromKey: analysis.key.key,
+                toKey: targetKey,
+                maxShift: MAX_PITCH_SHIFT
+              },
+              'Key difference too large - skipping pitch-shift to preserve timbre'
+            );
+          }
+        }
+      }
+
       // Apply volume
       if (mixTrack.volume !== 1.0) {
         const volumePath = path.join(workDir, `track_${analysis.trackId}_volume.wav`);
@@ -557,7 +795,7 @@ export async function processMixJob(job: IngestionJob): Promise<void> {
         ]);
         currentPath = volumePath;
       }
-      
+
       processedSegments.push({
         path: currentPath,
         fadeIn: mixTrack.fadeIn,
@@ -566,9 +804,9 @@ export async function processMixJob(job: IngestionJob): Promise<void> {
       });
     }
     
-    // Step 5: Concatenate segments with crossfades
+    // Step 5: Concatenate segments with beat-synced crossfades
     const mixedPath = path.join(workDir, 'mixed.wav');
-    await concatenateSegments(processedSegments, mixedPath);
+    await concatenateSegments(processedSegments, mixedPath, workDir);
     
     // Step 6: Analyze loudness and normalize
     const loudnessFilters = await analyzeLoudness(mixedPath);
