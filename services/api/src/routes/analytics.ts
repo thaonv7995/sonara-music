@@ -6,6 +6,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validateBody, validateQuery, validateNumericParam } from '../utils/validation.js';
+import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import {
   recordPlay,
   getTrackStats,
@@ -37,6 +38,7 @@ const paginationSchema = z.object({
  * Record a play event
  */
 analyticsRouter.post('/play',
+  optionalAuth,
   validateBody(recordPlaySchema),
   async (req, res, next) => {
     try {
@@ -136,6 +138,7 @@ analyticsRouter.get('/recent',
  * Add track to favorites
  */
 analyticsRouter.post('/favorites/:trackId',
+  requireAuth,
   validateNumericParam('trackId'),
   async (req, res, next) => {
     try {
@@ -158,6 +161,7 @@ analyticsRouter.post('/favorites/:trackId',
  * Remove track from favorites
  */
 analyticsRouter.delete('/favorites/:trackId',
+  requireAuth,
   validateNumericParam('trackId'),
   async (req, res, next) => {
     try {
@@ -176,6 +180,7 @@ analyticsRouter.delete('/favorites/:trackId',
  * Get all favorite tracks
  */
 analyticsRouter.get('/favorites',
+  requireAuth,
   validateQuery(paginationSchema),
   async (req, res, next) => {
     try {

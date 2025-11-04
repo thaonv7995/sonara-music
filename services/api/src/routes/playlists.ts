@@ -6,6 +6,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { validateBody, validateQuery, validateNumericParam } from '../utils/validation.js';
+import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import {
   createPlaylist,
   getPlaylistById,
@@ -54,6 +55,7 @@ const listPlaylistsSchema = z.object({
  * Create a new playlist
  */
 playlistsRouter.post('/',
+  requireAuth,
   validateBody(createPlaylistSchema),
   async (req, res, next) => {
     try {
@@ -76,6 +78,7 @@ playlistsRouter.post('/',
  * List playlists with pagination
  */
 playlistsRouter.get('/',
+  optionalAuth,
   validateQuery(listPlaylistsSchema),
   async (req, res, next) => {
     try {
@@ -103,6 +106,7 @@ playlistsRouter.get('/',
  * Get playlist by ID
  */
 playlistsRouter.get('/:id',
+  optionalAuth,
   validateNumericParam('id'),
   async (req, res, next) => {
     try {
@@ -129,6 +133,7 @@ playlistsRouter.get('/:id',
  * Update playlist
  */
 playlistsRouter.patch('/:id',
+  requireAuth,
   validateNumericParam('id'),
   validateBody(updatePlaylistSchema),
   async (req, res, next) => {
@@ -156,6 +161,7 @@ playlistsRouter.patch('/:id',
  * Delete playlist
  */
 playlistsRouter.delete('/:id',
+  requireAuth,
   validateNumericParam('id'),
   async (req, res, next) => {
     try {
@@ -180,6 +186,7 @@ playlistsRouter.delete('/:id',
  * Get tracks in playlist
  */
 playlistsRouter.get('/:id/tracks',
+  optionalAuth,
   validateNumericParam('id'),
   async (req, res, next) => {
     try {
@@ -211,6 +218,7 @@ playlistsRouter.get('/:id/tracks',
  * Add track to playlist
  */
 playlistsRouter.post('/:id/tracks',
+  requireAuth,
   validateNumericParam('id'),
   validateBody(addTrackSchema),
   async (req, res, next) => {
@@ -246,6 +254,7 @@ playlistsRouter.post('/:id/tracks',
  * Remove track from playlist
  */
 playlistsRouter.delete('/:id/tracks/:trackId',
+  requireAuth,
   validateNumericParam('id'),
   validateNumericParam('trackId'),
   async (req, res, next) => {
@@ -267,6 +276,7 @@ playlistsRouter.delete('/:id/tracks/:trackId',
  * Reorder tracks in playlist
  */
 playlistsRouter.put('/:id/tracks/reorder',
+  requireAuth,
   validateNumericParam('id'),
   validateBody(reorderTracksSchema),
   async (req, res, next) => {

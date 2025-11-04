@@ -33,38 +33,113 @@ All endpoints are prefixed with `/api/v1`
 
 ### Main Features
 
-#### 1. Track Management
+#### 1. Authentication & User Management
+- User registration and login
+- JWT-based authentication (access + refresh tokens)
+- Password strength validation
+- Password change functionality
+- Profile management
+- Token refresh and revocation
+- Logout from all devices
+
+#### 2. Track Management
 - Upload and ingest audio files (MP3, FLAC, WAV, etc.)
 - YouTube and SoundCloud link ingestion
 - Advanced search with BPM, key, and energy filters
 - Metadata management
 
-#### 2. Smart Auto-Mixing
+#### 3. Smart Auto-Mixing
 - Harmonic compatibility using Camelot Wheel
 - BPM matching with ±6% tolerance
 - Energy flow control (consistent/progressive/dynamic)
 - Dynamic EQ and loudness matching
 
-#### 3. Playlists
+#### 4. Playlists
 - Create and manage playlists
 - Reorder tracks
 - Public/private playlists
 - Track position management
 
-#### 4. Analytics
+#### 5. Analytics
 - Play tracking
 - Popular and recently played tracks
 - Favorites system
 - Listening statistics
 
-#### 5. Streaming
+#### 6. Streaming
 - HLS adaptive streaming
 - Multi-bitrate support
 - Efficient delivery
 
 ## Authentication
 
-Currently, the API does not require authentication. Future versions will implement JWT-based authentication.
+The API uses JWT (JSON Web Tokens) for authentication.
+
+### Token Types
+
+- **Access Token**: Short-lived token (15 minutes) used for API requests
+- **Refresh Token**: Long-lived token (7 days) used to obtain new access tokens
+
+### Authentication Flow
+
+1. **Register** a new account:
+   ```bash
+   POST /api/v1/auth/register
+   {
+     "email": "user@example.com",
+     "password": "SecurePass123",
+     "username": "johndoe"
+   }
+   ```
+
+2. **Login** to get tokens:
+   ```bash
+   POST /api/v1/auth/login
+   {
+     "emailOrUsername": "user@example.com",
+     "password": "SecurePass123"
+   }
+   ```
+
+   Response:
+   ```json
+   {
+     "success": true,
+     "data": {
+       "user": { ... },
+       "accessToken": "eyJhbGc...",
+       "refreshToken": "eyJhbGc..."
+     }
+   }
+   ```
+
+3. **Use access token** in requests:
+   ```bash
+   curl -H "Authorization: Bearer <accessToken>" \
+     https://api.example.com/api/v1/auth/me
+   ```
+
+4. **Refresh token** when access token expires:
+   ```bash
+   POST /api/v1/auth/refresh
+   {
+     "refreshToken": "eyJhbGc..."
+   }
+   ```
+
+### Password Requirements
+
+- Minimum 8 characters
+- At least one lowercase letter
+- At least one uppercase letter
+- At least one number
+
+### Protected Endpoints
+
+The following endpoints require authentication:
+- **Playlists**: Create, update, delete playlists and manage tracks
+- **Analytics**: Add/remove favorites, access user-specific play history
+- **Profile**: View and update user profile, change password
 
 ## Rate Limiting
 
