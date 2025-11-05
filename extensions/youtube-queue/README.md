@@ -1,16 +1,18 @@
-# Personal Music – YouTube Queue Extension
+# Personal Music – Multi-Platform Queue Extension
 
-Chrome extension that adds a "Queue to Personal Music" button on YouTube video pages and sends the current URL to the ingestion API.
+Chrome extension that adds a "Queue to Personal Music" button on **YouTube and SoundCloud** pages and sends tracks to the ingestion API. Supports **batch queueing from playlists**!
 
 ## 🎯 Features
 
-- ✅ **One-click queueing** from YouTube to your Personal Music library
-- ✅ **Keyboard shortcut** - Queue videos with `Ctrl+Shift+Q` (or `Cmd+Shift+Q` on Mac)
-- ✅ **Context menu integration** - Right-click on YouTube videos to queue
+- ✅ **Multi-platform support** - Works on YouTube AND SoundCloud! 🎵
+- ✅ **Batch queue playlists** - Queue entire YouTube playlists at once (with track selection)
+- ✅ **One-click queueing** - Queue individual tracks with a single click
+- ✅ **Keyboard shortcut** - Queue videos/tracks with `Ctrl+Shift+Q` (or `Cmd+Shift+Q` on Mac)
+- ✅ **Context menu integration** - Right-click on YouTube/SoundCloud pages to queue
 - ✅ **Popup UI** - Quick access to queue status, history, stats, and settings
-- ✅ **Queue History** - View your last 50 queued videos with thumbnails and timestamps
+- ✅ **Queue History** - View your last 50 queued tracks with thumbnails and timestamps
 - ✅ **Enhanced Statistics** - Track queuing activity (24h, 7 days, 30 days, all time)
-- ✅ **Smart duplicate detection** - checks if video already exists before queueing
+- ✅ **Smart duplicate detection** - checks if track already exists before queueing
 - ✅ **Login authentication** - secure login with username/password (no manual token entry!)
 - ✅ **Auto-refresh tokens** - access token automatically refreshed every 15 minutes
 - ✅ **Persistent sessions** - stay logged in for 7 days with refresh tokens
@@ -27,6 +29,8 @@ Chrome extension that adds a "Queue to Personal Music" button on YouTube video p
 youtube-queue/
 ├── manifest.json                 # Extension manifest (v3)
 ├── background.js                 # Service worker with token refresh
+├── popup.html                    # Popup UI (history, stats, overview)
+├── popup.js                      # Popup logic
 ├── options.html                  # Settings page UI
 ├── options.js                    # Settings page logic
 ├── shared/                       # Shared modules
@@ -36,11 +40,13 @@ youtube-queue/
 │   ├── constants.js             # Shared constants
 │   └── utils.js                 # Utility functions
 ├── content/                      # Content scripts
-│   ├── content.js               # Main orchestrator
+│   ├── content.js               # Main orchestrator (multi-platform support)
 │   ├── state.js                 # State management
-│   ├── ui.js                    # UI components
+│   ├── ui.js                    # UI components (buttons, modals, toasts)
 │   └── platforms/
-│       └── youtube.js           # YouTube-specific integration
+│       ├── platform-detector.js # Auto-detect current platform
+│       ├── youtube.js           # YouTube-specific integration + playlists
+│       └── soundcloud.js        # SoundCloud-specific integration + playlists
 └── icons/
     └── icon-128.png             # Extension icon
 ```
@@ -53,7 +59,7 @@ youtube-queue/
 2. Enable **Developer mode** (top right toggle)
 3. Click **Load unpacked**
 4. Select the `extensions/youtube-queue` folder from this repository
-5. Visit any `youtube.com/watch` page
+5. Visit any YouTube video or SoundCloud track page
 
 ### First Time Setup
 
@@ -81,12 +87,32 @@ Access via:
 
 ### How It Works
 
-1. **Authentication**: User logs in via settings page, tokens stored securely in browser storage
-2. **Auto-refresh**: Background service worker automatically refreshes access token every 5 minutes (if needed)
-3. **Button Injection**: Extension finds YouTube's action buttons container and injects a custom button
-4. **Duplicate Check**: Before showing "ready" state, checks if video already exists via `GET /tracks/source`
-5. **Queue Request**: On click, sends video data to `POST /ingest/link` with auth token
-6. **Visual Feedback**: Shows toast notification and updates button state
+1. **Platform Detection**: Automatically detects YouTube or SoundCloud and loads appropriate integration
+2. **Authentication**: User logs in via settings page, tokens stored securely in browser storage
+3. **Auto-refresh**: Background service worker automatically refreshes access token every 5 minutes (if needed)
+4. **Button Injection**: Extension finds platform's action buttons container and injects custom button(s)
+5. **Duplicate Check**: Before showing "ready" state, checks if track already exists via `GET /tracks/source`
+6. **Queue Request**: On click, sends track data to `POST /ingest/link` with auth token
+7. **Visual Feedback**: Shows toast notification and updates button state
+8. **Batch Queue**: On playlist pages, detects tracks and shows batch queue modal for selection
+
+### Batch Queueing
+
+When you visit a YouTube playlist page, the extension will:
+
+1. **Detect Playlist**: Automatically detect playlist tracks from the DOM
+2. **Show Batch Button**: Display "Batch Queue Playlist (X)" button next to regular queue button
+3. **Track Selection Modal**: Click to open modal showing all detected tracks with checkboxes
+4. **Queue Selected**: Select tracks you want, click "Queue Selected" to batch queue them
+5. **Progress Updates**: Shows progress toasts as each track is queued (500ms delay between requests)
+6. **Final Summary**: Displays success/failure count after batch completes
+
+Supports:
+- ✅ YouTube playlists (detected via URL parameter `?list=...`)
+- ✅ SoundCloud playlists/sets (detected via URL path `/sets/...`)
+- ✅ Smart rate limiting (500ms delay between requests)
+- ✅ Individual track selection (select/deselect all)
+- ✅ Real-time progress tracking
 
 ## 📡 API Integration
 
@@ -267,22 +293,86 @@ chrome.runtime.sendMessage({ type: 'CHECK_TRACK', url: '...' })
 
 ## 🐛 Known Limitations
 
-- **YouTube Only**: Currently only supports YouTube (can be extended to SoundCloud, etc.)
+- **YouTube & SoundCloud Only**: Currently supports YouTube and SoundCloud (more platforms coming!)
+- **SoundCloud Playlist Detection**: May not work on all SoundCloud playlist variations
+- **YouTube Playlist Limitations**: Only detects visible playlist items (doesn't scroll/load more)
 - **No Offline Support**: Requires active internet connection
 - **Chrome/Edge Only**: Manifest V3 only (Firefox requires V2 version)
 - **API Availability**: Assumes API endpoint is available
 - **Session Expiry**: Must re-login after 7 days
+- **Rate Limiting**: Batch queue uses 500ms delay to avoid overwhelming API
 
 ## 🚧 Future Enhancements
 
-- [ ] SoundCloud support
-- [ ] Batch queueing from playlists
+- [ ] Spotify support (if API allows)
+- [ ] Bandcamp support
 - [ ] Firefox support (Manifest V2)
 - [ ] Remember me checkbox (extend session beyond 7 days)
-- [ ] Playlist auto-queue mode
+- [ ] Playlist auto-queue mode (queue entire playlist automatically)
 - [ ] Export history to CSV/JSON
+- [ ] SoundCloud playlist track order preservation
+- [ ] Batch queue progress bar (visual)
 
 ## 📝 Changelog
+
+### v1.3.0 (2024-11-05) 🎵 **MULTI-PLATFORM & BATCH QUEUE RELEASE**
+
+**Phase 3 complete!** Added SoundCloud support and batch playlist queueing. The extension now works across multiple music platforms!
+
+#### New Features:
+- 🎵 **SoundCloud Support** - Full integration with SoundCloud!
+  - Queue individual SoundCloud tracks
+  - Works on SoundCloud track pages (artist/track-name URLs)
+  - Automatic thumbnail extraction from SoundCloud artwork
+  - SoundCloud playlist/set detection
+  - Context menu integration on SoundCloud pages
+  - Keyboard shortcut works on SoundCloud
+
+- 📋 **Batch Queue from Playlists** - Queue multiple tracks at once!
+  - **YouTube playlists**: Detects all videos in playlist panel
+  - **SoundCloud playlists/sets**: Detects all tracks in playlist
+  - Interactive modal with track selection checkboxes
+  - Select/Deselect All button for convenience
+  - Real-time progress updates (X/Y tracks queued)
+  - Smart rate limiting (500ms delay between requests)
+  - Success/failure summary after batch completion
+  - Batch button shows track count: "Batch Queue Playlist (15)"
+
+- 🔧 **Platform Architecture** - Modular multi-platform support
+  - `platform-detector.js` automatically detects current platform
+  - Platform-specific modules for YouTube and SoundCloud
+  - Easy to extend for future platforms (Spotify, Bandcamp, etc.)
+  - Shared queueing logic across all platforms
+  - Platform-specific DOM queries and button injection
+
+#### Improvements:
+- 🎨 Batch modal with modern dark theme UI
+- 📊 Batch queue progress tracking with toast notifications
+- 🔄 Consistent experience across YouTube and SoundCloud
+- 🎯 Better button placement detection for SoundCloud
+- 💫 Smooth animations and transitions in batch modal
+- 🚀 Optimized DOM queries for playlist detection
+
+#### Technical:
+- **New Files**:
+  - `content/platforms/soundcloud.js` (174 lines) - SoundCloud integration
+  - `content/platforms/platform-detector.js` (35 lines) - Platform detection
+- **Updated Files**:
+  - `content/content.js` - Multi-platform support, batch queueing logic
+  - `content/platforms/youtube.js` - Added playlist detection methods
+  - `content/ui.js` - Batch button and modal components
+  - `shared/constants.js` - Batch-related constants
+  - `manifest.json` - SoundCloud URLs and v1.3.0
+  - `background.js` - Context menu for SoundCloud
+
+#### Why v1.3.0:
+This release dramatically expands the extension's capabilities with **multi-platform support** and **batch operations**. Users can now queue tracks from both YouTube and SoundCloud, and batch queue entire playlists with a few clicks.
+
+#### Upgrade from v1.2.0:
+No breaking changes. Simply reload the extension to get SoundCloud and batch queueing features.
+
+---
+
 
 ### v1.2.0 (2024-11-05) 📊 **HISTORY & STATS RELEASE**
 

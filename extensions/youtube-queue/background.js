@@ -114,7 +114,7 @@ chrome.runtime.onInstalled.addListener((details) => {
     console.log('[Background] Extension updated to version', chrome.runtime.getManifest().version);
   }
 
-  // Create context menu
+  // Create context menu for YouTube and SoundCloud
   chrome.contextMenus.create({
     id: 'queue-to-personal-music',
     title: 'Queue to Personal Music',
@@ -122,10 +122,13 @@ chrome.runtime.onInstalled.addListener((details) => {
     documentUrlPatterns: [
       'https://www.youtube.com/watch*',
       'https://youtube.com/watch*',
-      'https://m.youtube.com/watch*'
+      'https://m.youtube.com/watch*',
+      'https://soundcloud.com/*/*',
+      'https://www.soundcloud.com/*/*',
+      'https://m.soundcloud.com/*/*'
     ]
   });
-  console.log('[Background] Context menu created');
+  console.log('[Background] Context menu created for YouTube and SoundCloud');
 });
 
 /**

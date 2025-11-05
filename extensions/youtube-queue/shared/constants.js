@@ -30,6 +30,8 @@ export const STORAGE_KEYS = {
 export const BUTTON_ID = 'personal-music-queue-button';
 export const TOAST_ID = 'personal-music-queue-toast';
 export const FALLBACK_BUTTON_ID = 'personal-music-queue-floating';
+export const BATCH_BUTTON_ID = 'personal-music-batch-queue-button';
+export const BATCH_MODAL_ID = 'personal-music-batch-modal';
 
 // Button text
 export const BUTTON_TEXT = {
@@ -37,6 +39,8 @@ export const BUTTON_TEXT = {
   LOADING: 'Queuing…',
   CHECKING: 'Checking…',
   ALREADY_QUEUED: 'Already queued',
+  BATCH_QUEUE: 'Batch Queue Playlist',
+  BATCH_LOADING: 'Queueing batch…',
 };
 
 // Availability states
