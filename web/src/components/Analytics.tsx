@@ -7,8 +7,12 @@ interface AnalyticsProps {
   currentTrack?: Track | null;
 }
 
+interface PopularTrack extends Track {
+  playCount?: number;
+}
+
 const Analytics: React.FC<AnalyticsProps> = ({ onPlay, currentTrack }) => {
-  const [popularTracks, setPopularTracks] = useState<Track[]>([]);
+  const [popularTracks, setPopularTracks] = useState<PopularTrack[]>([]);
   const [stats, setStats] = useState<ListeningStats | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);

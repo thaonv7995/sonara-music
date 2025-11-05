@@ -703,11 +703,13 @@ function App() {
       });
 
       const updateTrackInList = (list: Track[]) => list.map(t => t.id === trackId ? updatedTrack : t);
+      const updateTrackInHistoryList = (list: Array<Track & { lastPlayedAt: number }>) =>
+        list.map(t => t.id === trackId ? { ...updatedTrack, lastPlayedAt: t.lastPlayedAt } : t);
 
       setTracks(updateTrackInList);
       setNewlyAddedTracks(updateTrackInList);
       setRandomTracks(updateTrackInList);
-      setHistory(updateTrackInList);
+      setHistory(updateTrackInHistoryList);
       setQueue(updateTrackInList);
       if (current?.id === trackId) {
         setCurrent(updatedTrack);
@@ -1384,12 +1386,12 @@ function App() {
           ) : currentView === 'playlists' ? (
             <Playlists
               onPlay={playTrack}
-              currentTrack={current}
+              currentTrack={current && 'album' in current ? current : null}
             />
           ) : currentView === 'analytics' ? (
             <Analytics
               onPlay={playTrack}
-              currentTrack={current}
+              currentTrack={current && 'album' in current ? current : null}
             />
           ) : (
             <Home
