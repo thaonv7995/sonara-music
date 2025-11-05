@@ -1539,6 +1539,19 @@ function App() {
           <div className="action-menu-backdrop" onClick={() => setActionMenu(null)} />
           <div className="action-menu" style={{ top: actionMenu.y, left: actionMenu.x }}>
             <button type="button" onClick={() => {
+                setTrackToAdd(actionMenu.track);
+                setShowAddToPlaylistModal(true);
+                setActionMenu(null);
+              }}>
+              Add to Playlist
+            </button>
+            <button type="button" onClick={() => {
+                toggleFavorite(actionMenu.track.id);
+                setActionMenu(null);
+              }}>
+              {isFavorite(actionMenu.track.id) ? '❤️ Remove from Favorites' : '🤍 Add to Favorites'}
+            </button>
+            <button type="button" onClick={() => {
                 setEditingTrack(actionMenu.track);
                 setEditingTitle(actionMenu.track.title);
                 setActionMenu(null);
