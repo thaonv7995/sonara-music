@@ -362,7 +362,7 @@ function App() {
       if (query) params.set('query', query);
 
       try {
-        const data = await apiRequest<TrackListResponse>(`/v1/tracks?${params.toString()}`, {
+        const data = await apiRequest<TrackListResponse>(`/tracks?${params.toString()}`, {
           signal: controller.signal
         });
 
@@ -697,7 +697,7 @@ function App() {
     }
 
     try {
-      const updatedTrack = await apiRequest<Track>(`/v1/tracks/${trackId}/metadata`, {
+      const updatedTrack = await apiRequest<Track>(`/tracks/${trackId}/metadata`, {
         method: 'POST',
         body: JSON.stringify({ title: editingTitle }),
       });
@@ -725,7 +725,7 @@ function App() {
 
   const handleDeleteTrack = async (track: Track) => {
     try {
-      await apiRequest(`/v1/tracks/${track.id}`, { method: 'DELETE' });
+      await apiRequest(`/tracks/${track.id}`, { method: 'DELETE' });
       setInfoMessage('Track deleted');
 
       // Remove from all lists

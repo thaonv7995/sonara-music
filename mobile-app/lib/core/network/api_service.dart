@@ -10,9 +10,11 @@ import '../../shared/models/track.dart';
 
 class ApiService {
   ApiService({http.Client? client, String? apiBase})
-      : _client = client ?? http.Client(),
-        _apiBase = (apiBase ?? AppConstants.apiBase)
-            .replaceFirst(RegExp(r'/+$'), '');
+    : _client = client ?? http.Client(),
+      _apiBase = (apiBase ?? AppConstants.apiBase).replaceFirst(
+        RegExp(r'/+$'),
+        '',
+      );
 
   final http.Client _client;
   final String _apiBase;
@@ -29,30 +31,34 @@ class ApiService {
     String? sortBy,
     String? sortOrder,
   }) async {
-    final query = <String, String>{
-      'limit': '$limit',
-      'page': '$page',
-    };
+    final query = <String, String>{'limit': '$limit', 'page': '$page'};
     if (sortBy != null) query['sortBy'] = sortBy;
     if (sortOrder != null) query['sortOrder'] = sortOrder;
 
-    final uri = _makeUri('/v1/tracks', query);
+    final uri = _makeUri('/tracks', query);
     print('🔍 API Request: GET $uri');
-    
-    final response = await _client.get(uri, headers: {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-    });
-    
+
+    final response = await _client.get(
+      uri,
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+    );
+
     print('📡 API Response: ${response.statusCode}');
-    print('📄 Response Body: ${response.body.substring(0, response.body.length > 500 ? 500 : response.body.length)}...');
+    print(
+      '📄 Response Body: ${response.body.substring(0, response.body.length > 500 ? 500 : response.body.length)}...',
+    );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       try {
         final jsonData = jsonDecode(response.body) as Map<String, dynamic>;
         print('✅ JSON parsed successfully');
         final trackResponse = TrackListResponse.fromJson(jsonData);
-        print('📦 TrackListResponse: items=${trackResponse.items.length}, total=${trackResponse.total}');
+        print(
+          '📦 TrackListResponse: items=${trackResponse.items.length}, total=${trackResponse.total}',
+        );
         return trackResponse;
       } catch (e, stackTrace) {
         print('❌ JSON parsing error: $e');
@@ -61,7 +67,9 @@ class ApiService {
       }
     }
 
-    throw ApiException('Failed to load tracks (${response.statusCode}): ${response.body}');
+    throw ApiException(
+      'Failed to load tracks (${response.statusCode}): ${response.body}',
+    );
   }
 
   // Playlist API
@@ -69,22 +77,21 @@ class ApiService {
     int limit = 50,
     int page = 1,
   }) async {
-    final query = <String, String>{
-      'limit': '$limit',
-      'page': '$page',
-    };
+    final query = <String, String>{'limit': '$limit', 'page': '$page'};
 
-    final response = await _client.get(_makeUri('/v1/playlists', query));
+    final response = await _client.get(_makeUri('/playlists', query));
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
-      return PlaylistListResponse.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+      return PlaylistListResponse.fromJson(
+        jsonDecode(response.body) as Map<String, dynamic>,
+      );
     }
 
     throw ApiException('Failed to load playlists (${response.statusCode})');
   }
 
   Future<Playlist> getPlaylist(int id) async {
-    final response = await _client.get(_makeUri('/v1/playlists/$id'));
+    final response = await _client.get(_makeUri('/playlists/$id'));
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -95,7 +102,7 @@ class ApiService {
   }
 
   Future<List<PlaylistItem>> getPlaylistTracks(int id) async {
-    final response = await _client.get(_makeUri('/v1/playlists/$id/tracks'));
+    final response = await _client.get(_makeUri('/playlists/$id/tracks'));
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -105,17 +112,16 @@ class ApiService {
           .toList();
     }
 
-    throw ApiException('Failed to load playlist tracks (${response.statusCode})');
+    throw ApiException(
+      'Failed to load playlist tracks (${response.statusCode})',
+    );
   }
 
   Future<Playlist> createPlaylist(String title, {String? description}) async {
     final response = await _client.post(
-      _makeUri('/v1/playlists'),
+      _makeUri('/playlists'),
       headers: {HttpHeaders.contentTypeHeader: 'application/json'},
-      body: jsonEncode({
-        'title': title,
-        'description': description,
-      }),
+      body: jsonEncode({'title': title, 'description': description}),
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -126,14 +132,15 @@ class ApiService {
     throw ApiException('Failed to create playlist (${response.statusCode})');
   }
 
-  Future<Playlist> updatePlaylist(int id, String title, {String? description}) async {
+  Future<Playlist> updatePlaylist(
+    int id,
+    String title, {
+    String? description,
+  }) async {
     final response = await _client.put(
-      _makeUri('/v1/playlists/$id'),
+      _makeUri('/playlists/$id'),
       headers: {HttpHeaders.contentTypeHeader: 'application/json'},
-      body: jsonEncode({
-        'title': title,
-        'description': description,
-      }),
+      body: jsonEncode({'title': title, 'description': description}),
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -145,7 +152,7 @@ class ApiService {
   }
 
   Future<void> deletePlaylist(int id) async {
-    final response = await _client.delete(_makeUri('/v1/playlists/$id'));
+    final response = await _client.delete(_makeUri('/playlists/$id'));
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return;
@@ -156,7 +163,7 @@ class ApiService {
 
   Future<void> addTrackToPlaylist(int playlistId, int trackId) async {
     final response = await _client.post(
-      _makeUri('/v1/playlists/$playlistId/tracks'),
+      _makeUri('/playlists/$playlistId/tracks'),
       headers: {HttpHeaders.contentTypeHeader: 'application/json'},
       body: jsonEncode({'trackId': trackId}),
     );
@@ -165,19 +172,23 @@ class ApiService {
       return;
     }
 
-    throw ApiException('Failed to add track to playlist (${response.statusCode})');
+    throw ApiException(
+      'Failed to add track to playlist (${response.statusCode})',
+    );
   }
 
   Future<void> removeTrackFromPlaylist(int playlistId, int trackId) async {
     final response = await _client.delete(
-      _makeUri('/v1/playlists/$playlistId/tracks/$trackId'),
+      _makeUri('/playlists/$playlistId/tracks/$trackId'),
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return;
     }
 
-    throw ApiException('Failed to remove track from playlist (${response.statusCode})');
+    throw ApiException(
+      'Failed to remove track from playlist (${response.statusCode})',
+    );
   }
 
   // Ingestion API
@@ -186,7 +197,7 @@ class ApiService {
     int page = 1,
   }) async {
     final response = await _client.get(
-      _makeUri('/v1/ingest/jobs', {'limit': '$limit', 'page': '$page'}),
+      _makeUri('/ingest/jobs', {'limit': '$limit', 'page': '$page'}),
     );
 
     if (response.statusCode >= 200 && response.statusCode < 300) {
@@ -195,17 +206,16 @@ class ApiService {
       );
     }
 
-    throw ApiException('Failed to load ingestion jobs (${response.statusCode})');
+    throw ApiException(
+      'Failed to load ingestion jobs (${response.statusCode})',
+    );
   }
 
   Future<String?> uploadLocalTrack({
     required String filePath,
     String? title,
   }) async {
-    final request = http.MultipartRequest(
-      'POST',
-      _makeUri('/v1/ingest/upload'),
-    );
+    final request = http.MultipartRequest('POST', _makeUri('/ingest/upload'));
 
     final file = await http.MultipartFile.fromPath('file', filePath);
     request.files.add(file);
@@ -232,7 +242,7 @@ class ApiService {
     String license = 'personal',
   }) async {
     final response = await _client.post(
-      _makeUri('/v1/ingest/link'),
+      _makeUri('/ingest/link'),
       headers: {HttpHeaders.contentTypeHeader: 'application/json'},
       body: jsonEncode({
         'url': url,
@@ -268,7 +278,7 @@ class ApiService {
 class ApiException implements Exception {
   final String message;
   ApiException(this.message);
-  
+
   @override
   String toString() => 'ApiException: $message';
 }

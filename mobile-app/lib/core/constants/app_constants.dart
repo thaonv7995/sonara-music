@@ -4,22 +4,24 @@ class AppConstants {
   // API Configuration
   static const String apiBase = String.fromEnvironment(
     'API_BASE',
-    defaultValue: 'https://api-be-music.thaonv.site/api',
+    defaultValue: 'https://api-be-music.thaonv.site/api/v1',
   );
-  
+
   // Audio Configuration
-  static const String androidNotificationChannelId = 'com.thaonv.personalMusic.playback';
-  static const String androidNotificationChannelName = 'Personal Music playback';
+  static const String androidNotificationChannelId =
+      'com.thaonv.personalMusic.playback';
+  static const String androidNotificationChannelName =
+      'Personal Music playback';
   static const bool androidNotificationOngoing = true;
-  
+
   // Pagination
   static const int defaultPageSize = 100;
   static const int maxPageSize = 500;
-  
+
   // Cache
   static const Duration cacheExpiration = Duration(hours: 24);
   static const int maxCacheSize = 100 * 1024 * 1024; // 100MB
-  
+
   // UI
   static const Duration animationDuration = Duration(milliseconds: 300);
   static const Duration shortAnimationDuration = Duration(milliseconds: 150);
@@ -34,7 +36,7 @@ class AppColors {
   static const int backgroundValue = 0xFF05070B;
   static const int onSurfaceValue = 0xFFF1F5F9;
   static const int onBackgroundValue = 0xFFF1F5F9;
-  
+
   static const primary = Color(primaryValue);
   static const secondary = Color(secondaryValue);
   static const tertiary = Color(tertiaryValue);
