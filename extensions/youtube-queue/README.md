@@ -7,7 +7,9 @@ Chrome extension that adds a "Queue to Personal Music" button on YouTube video p
 - ✅ **One-click queueing** from YouTube to your Personal Music library
 - ✅ **Keyboard shortcut** - Queue videos with `Ctrl+Shift+Q` (or `Cmd+Shift+Q` on Mac)
 - ✅ **Context menu integration** - Right-click on YouTube videos to queue
-- ✅ **Popup UI** - Quick access to queue status, stats, and settings
+- ✅ **Popup UI** - Quick access to queue status, history, stats, and settings
+- ✅ **Queue History** - View your last 50 queued videos with thumbnails and timestamps
+- ✅ **Enhanced Statistics** - Track queuing activity (24h, 7 days, 30 days, all time)
 - ✅ **Smart duplicate detection** - checks if video already exists before queueing
 - ✅ **Login authentication** - secure login with username/password (no manual token entry!)
 - ✅ **Auto-refresh tokens** - access token automatically refreshed every 15 minutes
@@ -30,6 +32,7 @@ youtube-queue/
 ├── shared/                       # Shared modules
 │   ├── api-client.js            # API client with retry logic and auth
 │   ├── auth-manager.js          # Token and session management
+│   ├── history-manager.js       # Queue history storage and statistics
 │   ├── constants.js             # Shared constants
 │   └── utils.js                 # Utility functions
 ├── content/                      # Content scripts
@@ -274,13 +277,56 @@ chrome.runtime.sendMessage({ type: 'CHECK_TRACK', url: '...' })
 
 - [ ] SoundCloud support
 - [ ] Batch queueing from playlists
-- [ ] Queue history viewer with detailed logs
 - [ ] Firefox support (Manifest V2)
 - [ ] Remember me checkbox (extend session beyond 7 days)
 - [ ] Playlist auto-queue mode
-- [ ] Advanced statistics and analytics
+- [ ] Export history to CSV/JSON
 
 ## 📝 Changelog
+
+### v1.2.0 (2024-11-05) 📊 **HISTORY & STATS RELEASE**
+
+**Phase 2 complete!** Added comprehensive queue history tracking and enhanced statistics for better insight into your queueing activity.
+
+#### New Features:
+- 📜 **Queue History** - View your recent queueing activity
+  - Last 50 queued videos with thumbnails
+  - Shows video title, status (queued/already/requeued), and time ago
+  - Click any history item to open video in new tab
+  - Clear history with confirmation dialog
+  - Persistent storage (keeps last 100 entries)
+  - Auto-refresh every 30 seconds when viewing history
+
+- 📊 **Enhanced Statistics** - Track your queueing patterns
+  - **Total videos queued** (all time)
+  - **Last 24 hours** activity
+  - **Last 7 days** activity
+  - **Last 30 days** activity
+  - **Success count** (successfully queued)
+  - **Already queued count** (duplicates detected)
+  - Real-time updates as you queue videos
+
+- 🎯 **Redesigned Popup UI** - Three-tab interface
+  - **Overview tab**: Login status, session stats, quick actions
+  - **History tab**: Scrollable list of recent queues
+  - **Stats tab**: Visual statistics grid
+  - Consistent modern design with dark theme
+  - Responsive layout with smooth transitions
+
+#### Improvements:
+- 💾 History stored in `chrome.storage.local` for better capacity
+- 🖼️ YouTube thumbnails cached from `i.ytimg.com`
+- ⏱️ Human-readable timestamps ("2 hours ago", "just now")
+- 🔄 Real-time updates via storage listeners
+- 🎨 Status badges for queue states (success/already/requeued)
+
+#### Why v1.2.0:
+This release focuses on **visibility and insights**. Users can now review their queueing history, track patterns, and understand their usage over time. Perfect for power users who queue multiple videos daily.
+
+#### Upgrade from v1.1.0:
+No breaking changes. Simply reload the extension to get history tracking. Previous session data will be preserved.
+
+---
 
 ### v1.1.0 (2024-11-05) ⚡ **UX ENHANCEMENT RELEASE**
 
