@@ -5,10 +5,14 @@ Chrome extension that adds a "Queue to Personal Music" button on YouTube video p
 ## 🎯 Features
 
 - ✅ **One-click queueing** from YouTube to your Personal Music library
+- ✅ **Keyboard shortcut** - Queue videos with `Ctrl+Shift+Q` (or `Cmd+Shift+Q` on Mac)
+- ✅ **Context menu integration** - Right-click on YouTube videos to queue
+- ✅ **Popup UI** - Quick access to queue status, stats, and settings
 - ✅ **Smart duplicate detection** - checks if video already exists before queueing
 - ✅ **Login authentication** - secure login with username/password (no manual token entry!)
 - ✅ **Auto-refresh tokens** - access token automatically refreshed every 15 minutes
 - ✅ **Persistent sessions** - stay logged in for 7 days with refresh tokens
+- ✅ **Session statistics** - Track queued videos in current session
 - ✅ **Configurable API endpoint** - works with your own API instance
 - ✅ **Visual feedback** - toast notifications and button states
 - ✅ **Retry logic** - automatic retry with exponential backoff
@@ -268,16 +272,50 @@ chrome.runtime.sendMessage({ type: 'CHECK_TRACK', url: '...' })
 
 ## 🚧 Future Enhancements
 
-- [ ] Add popup UI showing queue status
-- [ ] Keyboard shortcut (Ctrl+Shift+Q)
-- [ ] Context menu integration
 - [ ] SoundCloud support
 - [ ] Batch queueing from playlists
-- [ ] Queue history viewer
+- [ ] Queue history viewer with detailed logs
 - [ ] Firefox support (Manifest V2)
 - [ ] Remember me checkbox (extend session beyond 7 days)
+- [ ] Playlist auto-queue mode
+- [ ] Advanced statistics and analytics
 
 ## 📝 Changelog
+
+### v1.1.0 (2024-11-05) ⚡ **UX ENHANCEMENT RELEASE**
+
+**Phase 1 complete!** Added three highly-requested UX improvements for faster, more convenient queueing.
+
+#### New Features:
+- ⌨️ **Keyboard Shortcut** - Queue current video with `Ctrl+Shift+Q` (or `Cmd+Shift+Q` on Mac)
+  - Works on any YouTube video page
+  - No need to click the button
+  - Instant queueing with visual feedback
+
+- 🖱️ **Context Menu Integration** - Right-click anywhere on YouTube video pages
+  - New "Queue to Personal Music" context menu item
+  - Alternative to keyboard shortcut
+  - Works seamlessly with existing button
+
+- 🎯 **Popup UI** - Click extension icon for quick access
+  - View login status and user info
+  - See session statistics (videos queued this session)
+  - Quick access to Settings and Logout
+  - Shows keyboard shortcuts reference
+  - Real-time token expiry countdown
+
+#### Improvements:
+- 📊 Session queue counter tracks videos queued in current session
+- 🔄 Better integration between all queueing methods (button, shortcut, context menu)
+- 💫 Consistent user experience across all entry points
+
+#### Why v1.1.0:
+This release focuses on **user convenience** and **accessibility**. Multiple ways to queue videos means users can choose their preferred workflow - whether that's clicking, keyboard shortcuts, or right-click menus.
+
+#### Upgrade from v1.0.0:
+No breaking changes. Simply reload the extension to get new features.
+
+---
 
 ### v1.0.0 (2024-11-05) 🎉 **PRODUCTION RELEASE**
 

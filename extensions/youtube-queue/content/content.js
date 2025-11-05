@@ -137,6 +137,14 @@ function initialize() {
 
       UIManager.showToast(`${statusLabel} for ingestion`, true);
 
+      // Increment session queue counter
+      if (data.status !== 'already_queued') {
+        chrome.storage.sync.get({ 'personalMusicSessionQueues': 0 }, (result) => {
+          const newCount = (result.personalMusicSessionQueues || 0) + 1;
+          chrome.storage.sync.set({ 'personalMusicSessionQueues': newCount });
+        });
+      }
+
       // Recheck track status
       await checkExistingTrack(true);
     } catch (error) {
@@ -226,6 +234,42 @@ function initialize() {
       clearInterval(intervalId);
     }
   }, 400);
+
+  // Listen for messages from background script (keyboard shortcut, context menu)
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.type === 'QUEUE_CURRENT_VIDEO') {
+      console.log('[Personal Music Extension] Queue command received');
+
+      if (!YouTubePlatform.isEligiblePage()) {
+        UIManager.showToast('Not on a video page', false);
+        return;
+      }
+
+      // Find existing button or create temporary one
+      const buttons = UIManager.getAllButtons();
+      if (buttons.length > 0) {
+        queueCurrentVideo(buttons[0]);
+      } else {
+        // No button exists, queue directly without UI
+        const payload = YouTubePlatform.buildPayload();
+        if (payload) {
+          chrome.runtime.sendMessage({
+            type: 'QUEUE_VIDEO',
+            payload: payload,
+          }).then(response => {
+            if (response.success) {
+              UIManager.showToast('Queued for ingestion', true);
+              checkExistingTrack(true);
+            } else {
+              UIManager.showToast('Failed to queue video', false);
+            }
+          });
+        } else {
+          UIManager.showToast('Video URL not detected', false);
+        }
+      }
+    }
+  });
 
   // Initial setup
   ensureButton();

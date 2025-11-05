@@ -113,4 +113,45 @@ chrome.runtime.onInstalled.addListener((details) => {
   } else if (details.reason === 'update') {
     console.log('[Background] Extension updated to version', chrome.runtime.getManifest().version);
   }
+
+  // Create context menu
+  chrome.contextMenus.create({
+    id: 'queue-to-personal-music',
+    title: 'Queue to Personal Music',
+    contexts: ['page', 'link'],
+    documentUrlPatterns: [
+      'https://www.youtube.com/watch*',
+      'https://youtube.com/watch*',
+      'https://m.youtube.com/watch*'
+    ]
+  });
+  console.log('[Background] Context menu created');
+});
+
+/**
+ * Handle keyboard shortcut command
+ */
+chrome.commands.onCommand.addListener((command) => {
+  if (command === 'queue-current-video') {
+    console.log('[Background] Keyboard shortcut triggered');
+    // Send message to active tab to queue current video
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      if (tabs[0]?.id) {
+        chrome.tabs.sendMessage(tabs[0].id, { type: 'QUEUE_CURRENT_VIDEO' });
+      }
+    });
+  }
+});
+
+/**
+ * Handle context menu click
+ */
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === 'queue-to-personal-music') {
+    console.log('[Background] Context menu clicked');
+    // Send message to the tab to queue current video
+    if (tab?.id) {
+      chrome.tabs.sendMessage(tab.id, { type: 'QUEUE_CURRENT_VIDEO' });
+    }
+  }
 });

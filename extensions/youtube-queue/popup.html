@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Personal Music Queue</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      width: 320px;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+      background: linear-gradient(135deg, #0B0D17 0%, #1a1d2e 100%);
+      color: #e8e9ed;
+    }
+
+    .header {
+      padding: 16px;
+      background: rgba(26, 29, 46, 0.8);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .logo-text {
+      font-size: 16px;
+      font-weight: 700;
+      background: linear-gradient(135deg, #67BBFF, #7C5CFF);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+    }
+
+    .status-badge {
+      display: inline-block;
+      padding: 4px 8px;
+      border-radius: 12px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .status-badge.logged-in {
+      background: rgba(58, 199, 138, 0.2);
+      color: #3ac78a;
+    }
+
+    .status-badge.logged-out {
+      background: rgba(235, 87, 87, 0.2);
+      color: #eb5757;
+    }
+
+    .user-info {
+      margin-top: 12px;
+      padding: 12px;
+      background: rgba(11, 13, 23, 0.6);
+      border-radius: 8px;
+      font-size: 12px;
+    }
+
+    .user-info-row {
+      display: flex;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+
+    .user-info-row:last-child {
+      margin-bottom: 0;
+    }
+
+    .user-info-label {
+      color: #a0a3bd;
+    }
+
+    .user-info-value {
+      color: #e8e9ed;
+      font-weight: 500;
+    }
+
+    .content {
+      padding: 16px;
+    }
+
+    .section {
+      margin-bottom: 16px;
+    }
+
+    .section:last-child {
+      margin-bottom: 0;
+    }
+
+    .section-title {
+      font-size: 13px;
+      font-weight: 600;
+      color: #a0a3bd;
+      margin-bottom: 8px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .quick-actions {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 10px;
+      border: none;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+    }
+
+    .btn:hover {
+      transform: translateY(-1px);
+    }
+
+    .btn-primary {
+      background: linear-gradient(135deg, #67BBFF, #7C5CFF);
+      color: #fff;
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.05);
+      color: #e8e9ed;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.1);
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .stat-card {
+      background: rgba(11, 13, 23, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 12px;
+      text-align: center;
+    }
+
+    .stat-value {
+      font-size: 20px;
+      font-weight: 700;
+      color: #67BBFF;
+      margin-bottom: 4px;
+    }
+
+    .stat-label {
+      font-size: 11px;
+      color: #a0a3bd;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    .shortcuts {
+      background: rgba(11, 13, 23, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 12px;
+    }
+
+    .shortcut-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      font-size: 12px;
+    }
+
+    .shortcut-item:last-child {
+      margin-bottom: 0;
+    }
+
+    .shortcut-label {
+      color: #e8e9ed;
+    }
+
+    .shortcut-key {
+      background: rgba(103, 187, 255, 0.2);
+      color: #67BBFF;
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-family: 'Monaco', 'Menlo', monospace;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .login-prompt {
+      text-align: center;
+      padding: 20px;
+    }
+
+    .login-prompt-icon {
+      font-size: 48px;
+      margin-bottom: 12px;
+    }
+
+    .login-prompt-text {
+      color: #a0a3bd;
+      font-size: 13px;
+      margin-bottom: 16px;
+    }
+
+    .footer {
+      padding: 12px 16px;
+      background: rgba(26, 29, 46, 0.8);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      font-size: 11px;
+      color: #a0a3bd;
+      text-align: center;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+  </style>
+</head>
+<body>
+  <!-- Header -->
+  <div class="header">
+    <div class="logo">
+      <span class="logo-text">Personal Music</span>
+    </div>
+    <div id="authStatusBadge" class="status-badge logged-out">Not Logged In</div>
+
+    <!-- User Info (shown when logged in) -->
+    <div id="userInfoSection" class="user-info hidden">
+      <div class="user-info-row">
+        <span class="user-info-label">User:</span>
+        <span class="user-info-value" id="popupUsername">-</span>
+      </div>
+      <div class="user-info-row">
+        <span class="user-info-label">Token expires:</span>
+        <span class="user-info-value" id="popupTokenExpiry">-</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Content -->
+  <div class="content">
+    <!-- Login Prompt (shown when not logged in) -->
+    <div id="loginPrompt" class="login-prompt hidden">
+      <div class="login-prompt-icon">🔐</div>
+      <div class="login-prompt-text">Please login to start queueing videos</div>
+      <button id="openSettingsBtn" class="btn btn-primary">Open Settings</button>
+    </div>
+
+    <!-- Main Content (shown when logged in) -->
+    <div id="mainContent" class="hidden">
+      <!-- Stats Section -->
+      <div class="section">
+        <div class="section-title">Quick Stats</div>
+        <div class="stats">
+          <div class="stat-card">
+            <div class="stat-value" id="sessionQueues">0</div>
+            <div class="stat-label">This Session</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-value">v1.1.0</div>
+            <div class="stat-label">Version</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Keyboard Shortcuts -->
+      <div class="section">
+        <div class="section-title">Shortcuts</div>
+        <div class="shortcuts">
+          <div class="shortcut-item">
+            <span class="shortcut-label">Queue current video</span>
+            <span class="shortcut-key">Ctrl+Shift+Q</span>
+          </div>
+          <div class="shortcut-item">
+            <span class="shortcut-label">Context menu</span>
+            <span class="shortcut-key">Right-click</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Quick Actions -->
+      <div class="section">
+        <div class="section-title">Quick Actions</div>
+        <div class="quick-actions">
+          <button id="openSettingsBtn2" class="btn btn-secondary">⚙️ Settings</button>
+          <button id="logoutBtn" class="btn btn-secondary">🚪 Logout</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Footer -->
+  <div class="footer">
+    Personal Music Extension
+  </div>
+
+  <script src="popup.js" type="module"></script>
+</body>
+</html>

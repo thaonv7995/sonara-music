@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Personal Music Queue for YouTube",
   "description": "Add a Personal Music queue button to YouTube videos to send links to the ingestion API.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "icons": {
     "128": "icons/icon-128.png"
   },
@@ -38,13 +38,30 @@
       ]
     }
   ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "128": "icons/icon-128.png"
+    },
+    "default_title": "Personal Music Queue"
+  },
   "options_ui": {
     "page": "options.html",
     "open_in_tab": false
   },
+  "commands": {
+    "queue-current-video": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Q",
+        "mac": "Command+Shift+Q"
+      },
+      "description": "Queue current YouTube video"
+    }
+  },
   "permissions": [
     "activeTab",
-    "storage"
+    "storage",
+    "contextMenus"
   ],
   "host_permissions": [
     "https://www.youtube.com/*",
