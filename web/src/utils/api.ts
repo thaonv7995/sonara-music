@@ -37,9 +37,13 @@ export async function apiRequest<T>(
   const accessToken = getAccessToken();
 
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
     ...(options.headers as Record<string, string> || {}),
   };
+
+  // Only set Content-Type if not FormData (browser will set it with boundary)
+  if (!(options.body instanceof FormData)) {
+    headers['Content-Type'] = 'application/json';
+  }
 
   // Add auth header if token exists
   if (accessToken) {

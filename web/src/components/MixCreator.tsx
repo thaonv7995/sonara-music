@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Track, CreateMixInput, AutoMixInput } from '../types';
-
-const API_BASE = (import.meta.env.VITE_API_BASE ?? 'https://api-be-music.thaonv.site/api').replace(/\/$/, '');
+import { apiRequest } from '../utils/api';
 
 interface MixCreatorProps {
   tracks: Track[];
@@ -54,18 +53,11 @@ const MixCreator: React.FC<MixCreatorProps> = ({ tracks, onClose, onSuccess }) =
         mixType: 'manual'
       };
 
-      const response = await fetch(`${API_BASE}/v1/mixes`, {
+      const data = await apiRequest<{ mixId: number }>('/v1/mixes', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input)
       });
 
-      if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.message || 'Failed to create mix');
-      }
-
-      const data = await response.json();
       onSuccess?.(data.mixId);
       onClose();
     } catch (err) {
@@ -93,18 +85,11 @@ const MixCreator: React.FC<MixCreatorProps> = ({ tracks, onClose, onSuccess }) =
         }
       };
 
-      const response = await fetch(`${API_BASE}/v1/mixes/auto`, {
+      const data = await apiRequest<{ mixId: number }>('/v1/mixes/auto', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input)
       });
 
-      if (!response.ok) {
-        const err = await response.json();
-        throw new Error(err.message || 'Failed to create auto-mix');
-      }
-
-      const data = await response.json();
       onSuccess?.(data.mixId);
       onClose();
     } catch (err) {

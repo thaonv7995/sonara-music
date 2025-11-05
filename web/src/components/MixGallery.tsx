@@ -1,7 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Mix, MixListResponse } from '../types';
-
-const API_BASE = (import.meta.env.VITE_API_BASE ?? 'https://api-be-music.thaonv.site/api').replace(/\/$/, '');
+import { apiRequest } from '../utils/api';
 
 interface MixGalleryProps {
   playMix?: (mix: Mix) => void;
@@ -27,11 +26,8 @@ const MixGallery: React.FC<MixGalleryProps> = ({ playMix, onCreateMix }) => {
       if (statusFilter !== 'all') {
         params.append('status', statusFilter);
       }
-      
-      const response = await fetch(`${API_BASE}/v1/mixes?${params}`);
-      if (!response.ok) throw new Error('Failed to fetch mixes');
-      
-      const data: MixListResponse = await response.json();
+
+      const data = await apiRequest<MixListResponse>(`/v1/mixes?${params.toString()}`);
       setMixes(data.items);
       setTotalPages(data.totalPages);
     } catch (err) {
@@ -47,12 +43,11 @@ const MixGallery: React.FC<MixGalleryProps> = ({ playMix, onCreateMix }) => {
 
   const handleDelete = async (mixId: number) => {
     if (!confirm('Are you sure you want to delete this mix?')) return;
-    
+
     try {
-      const response = await fetch(`${API_BASE}/v1/mixes/${mixId}`, {
+      await apiRequest(`/v1/mixes/${mixId}`, {
         method: 'DELETE'
       });
-      if (!response.ok) throw new Error('Failed to delete mix');
       await fetchMixes();
     } catch (err) {
       alert(err instanceof Error ? err.message : 'Failed to delete mix');

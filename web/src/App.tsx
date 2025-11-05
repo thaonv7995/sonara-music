@@ -21,6 +21,7 @@ import AudioVisualizer from './components/AudioVisualizer';
 import MixGallery from './components/MixGallery';
 import MixCreator from './components/MixCreator';
 import type { Mix } from './types';
+import { apiRequest } from './utils/api';
 
 // Use production API
 const API_BASE = (import.meta.env.VITE_API_BASE ?? 'https://api-be-music.thaonv.site/api').replace(/\/$/, '');
@@ -238,32 +239,26 @@ function App() {
       const randomParams = new URLSearchParams({ limit: '10', sortBy: 'random' });
 
       try {
-        const [newlyAddedRes, randomRes] = await Promise.all([
-          fetch(apiUrl('/v1/tracks', newlyAddedParams)),
-          fetch(apiUrl('/v1/tracks', randomParams))
+        const [newlyAddedData, randomData] = await Promise.all([
+          apiRequest<TrackListResponse>(`/v1/tracks?${newlyAddedParams.toString()}`),
+          apiRequest<TrackListResponse>(`/v1/tracks?${randomParams.toString()}`)
         ]);
 
-        if (newlyAddedRes.ok) {
-          const data = await newlyAddedRes.json();
-          const readyTracks = data.items.filter((item: Track) => item.status === 'ready');
-          
-          // Filter tracks created within last 10 days
-          const tenDaysAgo = new Date();
-          tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
-          const recentTracks = readyTracks.filter((item: Track) => {
-            if (!item.createdAt) return false;
-            const createdAt = new Date(item.createdAt);
-            return createdAt >= tenDaysAgo;
-          });
-          
-          // Limit to 8 tracks
-          setNewlyAddedTracks(recentTracks.slice(0, 8));
-        }
+        const readyTracks = newlyAddedData.items.filter((item: Track) => item.status === 'ready');
 
-        if (randomRes.ok) {
-          const data = await randomRes.json();
-          setRandomTracks(data.items.filter((item: Track) => item.status === 'ready'));
-        }
+        // Filter tracks created within last 10 days
+        const tenDaysAgo = new Date();
+        tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
+        const recentTracks = readyTracks.filter((item: Track) => {
+          if (!item.createdAt) return false;
+          const createdAt = new Date(item.createdAt);
+          return createdAt >= tenDaysAgo;
+        });
+
+        // Limit to 8 tracks
+        setNewlyAddedTracks(recentTracks.slice(0, 8));
+
+        setRandomTracks(randomData.items.filter((item: Track) => item.status === 'ready'));
       } catch (error) {
         console.error("Failed to fetch discovery tracks", error);
       }
@@ -358,10 +353,10 @@ function App() {
       if (query) params.set('query', query);
 
       try {
-        const response = await fetch(apiUrl('/v1/tracks', params), { signal: controller.signal });
-        if (!response.ok) throw new Error(`API ${response.status}`);
-        const data = (await response.json()) as TrackListResponse;
-        
+        const data = await apiRequest<TrackListResponse>(`/v1/tracks?${params.toString()}`, {
+          signal: controller.signal
+        });
+
         const readyOnly = data.items.filter((item) => item.status === 'ready');
 
         setTracks(prev => page === 1 ? readyOnly : [...prev, ...readyOnly]);
@@ -503,11 +498,9 @@ function App() {
       setJobsLoading(true);
       setJobsError(null);
       try {
-        const response = await fetch(apiUrl('/v1/ingest/jobs', new URLSearchParams({ limit: '20' })));
-        if (!response.ok) throw new Error(`Jobs API ${response.status}`);
-        const data = await response.json();
+        const data = await apiRequest<{ items: IngestionJobItem[] }>('/v1/ingest/jobs?limit=20');
         if (!cancelled) {
-          setJobs(data.items as IngestionJobItem[]);
+          setJobs(data.items);
           setJobsPage(1);
         }
       } catch (err) {
@@ -680,12 +673,8 @@ function App() {
 
   const handleReloadRandomPicks = useCallback(async () => {
     try {
-      const randomParams = new URLSearchParams({ limit: '20', sortBy: 'random' });
-      const response = await fetch(apiUrl('/v1/tracks', randomParams));
-      if (response.ok) {
-        const data = await response.json();
-        setRandomTracks(data.items.filter((item: Track) => item.status === 'ready'));
-      }
+      const data = await apiRequest<TrackListResponse>('/v1/tracks?limit=20&sortBy=random');
+      setRandomTracks(data.items.filter((item: Track) => item.status === 'ready'));
     } catch (error) {
       console.error("Failed to reload random tracks", error);
     }
@@ -697,19 +686,12 @@ function App() {
       setEditingTrack(null);
       return;
     }
-    
+
     try {
-      const response = await fetch(apiUrl(`/v1/tracks/${trackId}/metadata`), {
+      const updatedTrack = await apiRequest<Track>(`/v1/tracks/${trackId}/metadata`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: editingTitle }),
       });
-
-      if (!response.ok) {
-        throw new Error(`API Error: ${response.status}`);
-      }
-
-      const updatedTrack = await response.json();
 
       const updateTrackInList = (list: Track[]) => list.map(t => t.id === trackId ? updatedTrack : t);
 
@@ -732,17 +714,16 @@ function App() {
 
   const handleDeleteTrack = async (track: Track) => {
     try {
-      const response = await fetch(apiUrl(`/v1/tracks/${track.id}`), { method: 'DELETE' });
-      if (!response.ok) throw new Error(`Delete failed (${response.status})`);
+      await apiRequest(`/v1/tracks/${track.id}`, { method: 'DELETE' });
       setInfoMessage('Track deleted');
-      
+
       // Remove from all lists
       setTracks((prev) => prev.filter((item) => item.id !== track.id));
       setNewlyAddedTracks((prev) => prev.filter((item) => item.id !== track.id));
       setRandomTracks((prev) => prev.filter((item) => item.id !== track.id));
       setQueue((prev) => prev.filter((item) => item.id !== track.id));
       setHistory((prev) => prev.filter((item) => item.id !== track.id));
-      
+
       if (current?.id === track.id) {
         setCurrent(null);
       }
@@ -1072,14 +1053,10 @@ function App() {
 
     setUploadState({ status: 'pending', message: 'Uploading…' });
     try {
-      const response = await fetch(apiUrl('/v1/ingest/upload'), {
+      const data = await apiRequest<{ status?: string; jobId?: number }>('/v1/ingest/upload', {
         method: 'POST',
         body: formData
       });
-      if (!response.ok) {
-        throw new Error(`Upload failed (${response.status})`);
-      }
-      const data = await response.json();
       const status = typeof data?.status === 'string' ? data.status : undefined;
       let message = 'Upload queued for processing.';
       if (status === 'already_queued' && data?.jobId) {
@@ -1144,19 +1121,14 @@ function App() {
 
     setLinkState({ status: 'pending', message: 'Submitting link…' });
     try {
-      const response = await fetch(apiUrl('/v1/ingest/link'), {
+      const data = await apiRequest<{ status?: string; jobId?: number }>('/v1/ingest/link', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           url: trimmedUrl,
           note: autoNote,
           provider
         })
       });
-      if (!response.ok) {
-        throw new Error(`Link ingestion failed (${response.status})`);
-      }
-      const data = await response.json();
       const status = typeof data?.status === 'string' ? data.status : undefined;
       const jobId = typeof data?.jobId === 'number' ? data.jobId : undefined;
       let message = `${providerLabel} link queued successfully.`;
