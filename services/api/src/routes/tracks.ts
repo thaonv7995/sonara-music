@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import path from 'node:path';
 import { Router } from 'express';
 import multer from 'multer';
+import { requireAuth, optionalAuth } from '../middleware/auth.js';
 import { uploadLimiter } from '../middleware/rateLimit.js';
 import { enqueueIngestionJob, findActiveJobForTrack, listRecentJobs } from '../services/ingestionService.js';
 import { getObject, putObject, removeObject, removePrefix } from '../utils/storage.js';
@@ -96,6 +97,18 @@ const ensureTrackExists = async (trackId: number) => {
   return track;
 };
 
+const ensureTrackOwnership = async (trackId: number, userId: number) => {
+  const track = await ensureTrackExists(trackId);
+  // @ts-expect-error track may have userId from database
+  if (track.userId && track.userId !== userId) {
+    const error = new Error('Forbidden: You do not own this track');
+    // @ts-expect-error attach status for express handler
+    error.status = 403;
+    throw error;
+  }
+  return track;
+};
+
 const buildMasterKey = (trackId: number, originalName: string) => {
   const ext = path.extname(originalName) || '.bin';
   const safeExt = ext.replace(/[^a-zA-Z0-9.]/g, '') || '.bin';
@@ -123,9 +136,9 @@ const determineContentType = (key: string) => {
 
 export const tracksRouter = Router();
 
-tracksRouter.get('/tracks', validateQuery(listTracksQuerySchema), async (req, res, next) => {
+tracksRouter.get('/tracks', optionalAuth, validateQuery(listTracksQuerySchema), async (req, res, next) => {
   try {
-    const { query, genre, artist, year, minBPM, maxBPM, keySignature, minEnergy, maxEnergy, sortBy, sortOrder, page, limit } = req.query as any;
+    const { query, genre, artist, year, minBPM, maxBPM, keySignature, minEnergy, maxEnergy, sortBy, sortOrder, page, limit, userId } = req.query as any;
 
     const response = await listTracks({
       query: query,
@@ -137,6 +150,7 @@ tracksRouter.get('/tracks', validateQuery(listTracksQuerySchema), async (req, re
       keySignature: keySignature,
       minEnergy: minEnergy,
       maxEnergy: maxEnergy,
+      userId: userId !== undefined ? Number(userId) : undefined,
       limit: limit,
       page: page,
       sortBy: sortBy,
@@ -183,12 +197,14 @@ tracksRouter.get('/tracks/source', async (req, res, next) => {
   }
 });
 
-tracksRouter.post('/tracks', async (req, res, next) => {
+tracksRouter.post('/tracks', requireAuth, async (req, res, next) => {
   try {
     const { title, sourceType, sourceRef, albumId, primaryArtistId, releaseYear, durationSec, artistRoles, genreIds } = req.body;
     if (!title || !sourceType) {
       return res.status(400).json({ message: 'title and sourceType are required' });
     }
+    // @ts-expect-error req.user added by auth middleware
+    const userId = req.user?.id as number;
     const trackId = await createTrackShell({
       title,
       sourceType,
@@ -198,7 +214,8 @@ tracksRouter.post('/tracks', async (req, res, next) => {
       releaseYear: releaseYear ? Number(releaseYear) : undefined,
       durationSec: durationSec ? Number(durationSec) : undefined,
       artistRoles: Array.isArray(artistRoles) ? artistRoles : undefined,
-      genreIds: Array.isArray(genreIds) ? genreIds.map((g: unknown) => Number(g)) : undefined
+      genreIds: Array.isArray(genreIds) ? genreIds.map((g: unknown) => Number(g)) : undefined,
+      userId
     });
     res.status(201).json({ id: trackId });
   } catch (error) {
@@ -206,9 +223,13 @@ tracksRouter.post('/tracks', async (req, res, next) => {
   }
 });
 
-tracksRouter.post('/tracks/:id/metadata', validateNumericParam('id'), validateBody(updateTrackMetadataSchema), async (req, res, next) => {
+tracksRouter.post('/tracks/:id/metadata', requireAuth, validateNumericParam('id'), validateBody(updateTrackMetadataSchema), async (req, res, next) => {
   try {
     const id = Number(req.params.id);
+    // @ts-expect-error req.user added by auth middleware
+    const userId = req.user?.id as number;
+    await ensureTrackOwnership(id, userId);
+
     const metadataPayload: Parameters<typeof updateTrackMetadata>[1] = {
       title: typeof req.body.title === 'string' ? req.body.title : undefined,
       albumId: req.body.albumId !== undefined ? Number(req.body.albumId) : undefined,
@@ -235,11 +256,12 @@ tracksRouter.post('/tracks/:id/metadata', validateNumericParam('id'), validateBo
   }
 });
 
-tracksRouter.delete('/tracks/:id', validateNumericParam('id'), async (req, res, next) => {
+tracksRouter.delete('/tracks/:id', requireAuth, validateNumericParam('id'), async (req, res, next) => {
   try {
     const id = Number(req.params.id);
-    const track = await getTrackById(id);
-    if (!track) return res.status(404).json({ message: 'Not found' });
+    // @ts-expect-error req.user added by auth middleware
+    const userId = req.user?.id as number;
+    const track = await ensureTrackOwnership(id, userId);
     if (track.masterKey) {
       await removeObject(track.masterKey).catch((error) => {
         logger.warn({ error, trackId: id }, 'failed to remove master object');
@@ -258,10 +280,12 @@ tracksRouter.delete('/tracks/:id', validateNumericParam('id'), async (req, res, 
   }
 });
 
-tracksRouter.post('/tracks/:id/upload', validateNumericParam('id'), uploadLimiter, upload.single('file'), async (req, res, next) => {
+tracksRouter.post('/tracks/:id/upload', requireAuth, validateNumericParam('id'), uploadLimiter, upload.single('file'), async (req, res, next) => {
   try {
     const trackId = Number(req.params.id);
-    await ensureTrackExists(trackId);
+    // @ts-expect-error req.user added by auth middleware
+    const userId = req.user?.id as number;
+    await ensureTrackOwnership(trackId, userId);
     if (!req.file) return res.status(400).json({ message: 'file is required' });
 
     const masterKey = buildMasterKey(trackId, req.file.originalname);
@@ -274,11 +298,13 @@ tracksRouter.post('/tracks/:id/upload', validateNumericParam('id'), uploadLimite
   }
 });
 
-tracksRouter.post('/ingest/upload', uploadLimiter, upload.single('file'), async (req, res, next) => {
+tracksRouter.post('/ingest/upload', requireAuth, uploadLimiter, upload.single('file'), async (req, res, next) => {
   try {
     if (!req.file) return res.status(400).json({ message: 'file is required' });
     const title = typeof req.body?.title === 'string' ? req.body.title : req.file.originalname;
-    const trackId = await createTrackShell({ title, sourceType: 'upload', sourceRef: null });
+    // @ts-expect-error req.user added by auth middleware
+    const userId = req.user?.id as number;
+    const trackId = await createTrackShell({ title, sourceType: 'upload', sourceRef: null, userId });
     const masterKey = buildMasterKey(trackId, req.file.originalname);
     await putObject(masterKey, req.file.buffer, req.file.size, { 'Content-Type': req.file.mimetype });
     await setTrackMasterKey(trackId, masterKey);
@@ -289,10 +315,12 @@ tracksRouter.post('/ingest/upload', uploadLimiter, upload.single('file'), async 
   }
 });
 
-tracksRouter.post('/ingest/link', validateBody(ingestEmbedSchema), async (req, res, next) => {
+tracksRouter.post('/ingest/link', requireAuth, validateBody(ingestEmbedSchema), async (req, res, next) => {
   try {
     const { url, note, license } = req.body;
     if (!url) return res.status(400).json({ message: 'url is required' });
+    // @ts-expect-error req.user added by auth middleware
+    const userId = req.user?.id as number;
     const requestProviderRaw = typeof req.body.provider === 'string' ? String(req.body.provider).toLowerCase() : undefined;
     const requestProvider =
       requestProviderRaw === 'youtube' || requestProviderRaw === 'soundcloud' ? requestProviderRaw : undefined;
@@ -332,7 +360,8 @@ tracksRouter.post('/ingest/link', validateBody(ingestEmbedSchema), async (req, r
     const trackId = await createTrackShell({
       title: typeof req.body?.title === 'string' ? req.body.title : url,
       sourceType: 'embed',
-      sourceRef: refInfo.sourceRef
+      sourceRef: refInfo.sourceRef,
+      userId
     });
     const jobId = await enqueueIngestionJob('embed_only', {
       trackId,
