@@ -24,7 +24,7 @@ import type { Mix } from './types';
 import { apiRequest } from './utils/api';
 
 // Use production API
-const API_BASE = (import.meta.env.VITE_API_BASE ?? 'https://api-be-music.thaonv.site/api').replace(/\/$/, '');
+const API_BASE = (import.meta.env.VITE_API_BASE ?? 'https://api-be-music.thaonv.site/api/v1').replace(/\/$/, '');
 const MEDIA_BASE = (import.meta.env.VITE_MEDIA_BASE ?? 'https://api-be-music.thaonv.site').replace(/\/$/, '');
 const PAGE_SIZE = 50;
 const JOBS_PER_PAGE = 5;
