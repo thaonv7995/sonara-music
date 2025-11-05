@@ -267,3 +267,119 @@ export async function removeFavorite(trackId: number): Promise<void> {
     method: 'DELETE',
   });
 }
+
+// ============================================================================
+// Playlist API Methods
+// ============================================================================
+
+export interface Playlist {
+  id: number;
+  title: string;
+  description?: string;
+  coverKey?: string;
+  isPublic: boolean;
+  trackCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatePlaylistInput {
+  title: string;
+  description?: string;
+  isPublic?: boolean;
+}
+
+export interface UpdatePlaylistInput {
+  title?: string;
+  description?: string;
+  coverKey?: string;
+  isPublic?: boolean;
+}
+
+/**
+ * Get all playlists
+ */
+export async function getPlaylists(params?: {
+  isPublic?: boolean;
+  page?: number;
+  limit?: number;
+}): Promise<{ items: Playlist[]; total: number; page: number; totalPages: number }> {
+  const query = new URLSearchParams();
+  if (params?.isPublic !== undefined) query.append('isPublic', String(params.isPublic));
+  if (params?.page) query.append('page', String(params.page));
+  if (params?.limit) query.append('limit', String(params.limit));
+
+  return apiRequest(`/playlists?${query.toString()}`);
+}
+
+/**
+ * Get playlist by ID
+ */
+export async function getPlaylistById(id: number): Promise<Playlist> {
+  return apiRequest(`/playlists/${id}`);
+}
+
+/**
+ * Create new playlist
+ */
+export async function createPlaylist(data: CreatePlaylistInput): Promise<Playlist> {
+  return apiRequest('/playlists', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+/**
+ * Update playlist
+ */
+export async function updatePlaylist(id: number, data: UpdatePlaylistInput): Promise<Playlist> {
+  return apiRequest(`/playlists/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
+}
+
+/**
+ * Delete playlist
+ */
+export async function deletePlaylist(id: number): Promise<void> {
+  await apiRequest(`/playlists/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+/**
+ * Get tracks in playlist
+ */
+export async function getPlaylistTracks(id: number): Promise<{ playlist: Playlist; tracks: any[] }> {
+  return apiRequest(`/playlists/${id}/tracks`);
+}
+
+/**
+ * Add track to playlist
+ */
+export async function addTrackToPlaylist(playlistId: number, trackId: number): Promise<void> {
+  await apiRequest(`/playlists/${playlistId}/tracks`, {
+    method: 'POST',
+    body: JSON.stringify({ trackId }),
+  });
+}
+
+/**
+ * Remove track from playlist
+ */
+export async function removeTrackFromPlaylist(playlistId: number, trackId: number): Promise<void> {
+  await apiRequest(`/playlists/${playlistId}/tracks/${trackId}`, {
+    method: 'DELETE',
+  });
+}
+
+/**
+ * Reorder tracks in playlist
+ */
+export async function reorderPlaylistTracks(playlistId: number, trackIds: number[]): Promise<void> {
+  await apiRequest(`/playlists/${playlistId}/tracks/reorder`, {
+    method: 'PUT',
+    body: JSON.stringify({ trackIds }),
+  });
+}

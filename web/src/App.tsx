@@ -20,8 +20,11 @@ import Settings from './components/Settings';
 import AudioVisualizer from './components/AudioVisualizer';
 import MixGallery from './components/MixGallery';
 import MixCreator from './components/MixCreator';
+import Playlists from './components/Playlists';
+import AddToPlaylistModal from './components/AddToPlaylistModal';
 import type { Mix } from './types';
 import { apiRequest } from './utils/api';
+import { usePlaylists } from './hooks/usePlaylists';
 
 // Use production API
 const API_BASE = (import.meta.env.VITE_API_BASE ?? 'https://api-be-music.thaonv.site/api/v1').replace(/\/$/, '');
@@ -276,6 +279,11 @@ function App() {
   const linkInputRef = useRef<HTMLInputElement | null>(null);
 
   const { favorites, isFavorite, toggleFavorite } = useFavorites();
+  const { playlists, addTrackToPlaylist } = usePlaylists();
+
+  // AddToPlaylist modal state
+  const [showAddToPlaylistModal, setShowAddToPlaylistModal] = useState(false);
+  const [trackToAdd, setTrackToAdd] = useState<Track | null>(null);
 
   const observer = useRef<IntersectionObserver>();
   const loader = useRef<HTMLDivElement>(null);
@@ -1366,6 +1374,11 @@ function App() {
               playMix={playMix}
               onCreateMix={() => setShowMixCreator(true)}
             />
+          ) : currentView === 'playlists' ? (
+            <Playlists
+              onPlay={playTrack}
+              currentTrack={current}
+            />
           ) : (
             <Home
               tracks={tracks}
@@ -1401,6 +1414,22 @@ function App() {
           }}
         />
       )}
+
+      {/* Add to Playlist Modal */}
+      <AddToPlaylistModal
+        isOpen={showAddToPlaylistModal}
+        onClose={() => {
+          setShowAddToPlaylistModal(false);
+          setTrackToAdd(null);
+        }}
+        track={trackToAdd}
+        playlists={playlists}
+        onAddToPlaylist={addTrackToPlaylist}
+        onCreateNewPlaylist={() => {
+          setShowAddToPlaylistModal(false);
+          setCurrentView('playlists');
+        }}
+      />
 
       <footer className="app__player player">
         <div className="player__primary">
