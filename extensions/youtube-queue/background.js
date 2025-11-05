@@ -3,8 +3,12 @@
  */
 
 import ApiClient from './shared/api-client.js';
+import AuthManager from './shared/auth-manager.js';
 
 console.log('[Background] Service worker initialized');
+
+// Token refresh interval (check every 5 minutes)
+const TOKEN_REFRESH_INTERVAL = 5 * 60 * 1000;
 
 // Listen for settings updates
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -67,6 +71,40 @@ ApiClient.init().then(() => {
   console.error('[Background] Failed to initialize API client:', error);
 });
 
+/**
+ * Auto-refresh access token if needed
+ * Checks every 5 minutes if token will expire soon and refreshes it
+ */
+async function autoRefreshToken() {
+  try {
+    await AuthManager.init();
+
+    if (AuthManager.needsRefresh()) {
+      console.log('[Background] Token needs refresh, refreshing now...');
+
+      try {
+        await ApiClient.refreshAccessToken();
+        console.log('[Background] Token refreshed successfully');
+      } catch (error) {
+        console.error('[Background] Failed to refresh token:', error);
+        // If refresh fails, user will need to login again next time they use the extension
+      }
+    } else if (AuthManager.isLoggedIn()) {
+      const timeLeft = AuthManager.getTimeUntilExpiry();
+      const minutesLeft = Math.floor(timeLeft / 1000 / 60);
+      console.log(`[Background] Token still valid, ${minutesLeft} minutes remaining`);
+    }
+  } catch (error) {
+    console.error('[Background] Error in autoRefreshToken:', error);
+  }
+}
+
+// Start token refresh interval
+setInterval(autoRefreshToken, TOKEN_REFRESH_INTERVAL);
+
+// Also run once on startup (after a short delay)
+setTimeout(autoRefreshToken, 10000);
+
 // Listen for extension installation
 chrome.runtime.onInstalled.addListener((details) => {
   if (details.reason === 'install') {
@@ -74,5 +112,49 @@ chrome.runtime.onInstalled.addListener((details) => {
     chrome.runtime.openOptionsPage();
   } else if (details.reason === 'update') {
     console.log('[Background] Extension updated to version', chrome.runtime.getManifest().version);
+  }
+
+  // Create context menu for YouTube and SoundCloud
+  chrome.contextMenus.create({
+    id: 'queue-to-personal-music',
+    title: 'Queue to Personal Music',
+    contexts: ['page', 'link'],
+    documentUrlPatterns: [
+      'https://www.youtube.com/watch*',
+      'https://youtube.com/watch*',
+      'https://m.youtube.com/watch*',
+      'https://soundcloud.com/*/*',
+      'https://www.soundcloud.com/*/*',
+      'https://m.soundcloud.com/*/*'
+    ]
+  });
+  console.log('[Background] Context menu created for YouTube and SoundCloud');
+});
+
+/**
+ * Handle keyboard shortcut command
+ */
+chrome.commands.onCommand.addListener((command) => {
+  if (command === 'queue-current-video') {
+    console.log('[Background] Keyboard shortcut triggered');
+    // Send message to active tab to queue current video
+    chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+      if (tabs[0]?.id) {
+        chrome.tabs.sendMessage(tabs[0].id, { type: 'QUEUE_CURRENT_VIDEO' });
+      }
+    });
+  }
+});
+
+/**
+ * Handle context menu click
+ */
+chrome.contextMenus.onClicked.addListener((info, tab) => {
+  if (info.menuItemId === 'queue-to-personal-music') {
+    console.log('[Background] Context menu clicked');
+    // Send message to the tab to queue current video
+    if (tab?.id) {
+      chrome.tabs.sendMessage(tab.id, { type: 'QUEUE_CURRENT_VIDEO' });
+    }
   }
 });

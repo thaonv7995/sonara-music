@@ -1,32 +1,44 @@
 /**
  * Content script for Personal Music Extension
  * Orchestrates button injection, API calls, and user interactions
+ * Supports multiple platforms (YouTube, SoundCloud) and batch queueing
  */
 
 // Use dynamic imports to work around Chrome Extension ES module limitations
-let YouTubePlatform, StateManager, UIManager, AVAILABILITY_STATE;
+let Platform, PlatformDetector, StateManager, UIManager, AVAILABILITY_STATE, HistoryManager;
 
 (async function() {
   try {
     const [
-      youtubeModule,
+      platformDetectorModule,
       stateModule,
       uiModule,
-      constantsModule
+      constantsModule,
+      historyModule
     ] = await Promise.all([
-      import(chrome.runtime.getURL('content/platforms/youtube.js')),
+      import(chrome.runtime.getURL('content/platforms/platform-detector.js')),
       import(chrome.runtime.getURL('content/state.js')),
       import(chrome.runtime.getURL('content/ui.js')),
-      import(chrome.runtime.getURL('shared/constants.js'))
+      import(chrome.runtime.getURL('shared/constants.js')),
+      import(chrome.runtime.getURL('shared/history-manager.js'))
     ]);
 
-    YouTubePlatform = youtubeModule.default;
+    PlatformDetector = platformDetectorModule.default;
     StateManager = stateModule.default;
     UIManager = uiModule.default;
     AVAILABILITY_STATE = constantsModule.AVAILABILITY_STATE;
+    HistoryManager = historyModule.default;
 
-    console.log('[Personal Music Extension] Content script loaded on', window.location.href);
-    
+    // Detect current platform
+    Platform = PlatformDetector.detect();
+
+    if (!Platform) {
+      console.log('[Personal Music Extension] Unsupported platform:', window.location.hostname);
+      return;
+    }
+
+    console.log(`[Personal Music Extension] Content script loaded on ${Platform.name}:`, window.location.href);
+
     // Initialize after modules are loaded
     initialize();
   } catch (error) {
@@ -43,7 +55,7 @@ function initialize() {
    * Check if track exists in Personal Music
    */
   async function checkExistingTrack(force = false) {
-    if (!YouTubePlatform.isEligiblePage()) {
+    if (!Platform.isEligiblePage()) {
       StateManager.reset();
       return;
     }
@@ -104,19 +116,9 @@ function initialize() {
   }
 
   /**
-   * Queue the current video
+   * Queue a single track
    */
-  async function queueCurrentVideo(button) {
-    if (button.dataset.loading === 'true') return;
-
-    const payload = YouTubePlatform.buildPayload();
-    if (!payload) {
-      UIManager.showToast('Video URL not detected.', false);
-      return;
-    }
-
-    UIManager.setButtonLoading(button, true);
-
+  async function queueTrack(payload, saveToHistory = true) {
     try {
       // Use background script for API call
       const response = await chrome.runtime.sendMessage({
@@ -129,6 +131,67 @@ function initialize() {
       }
 
       const { data } = response;
+
+      // Save to history
+      if (saveToHistory) {
+        let thumbnail = null;
+        let videoId = '';
+
+        if (Platform.getThumbnail) {
+          thumbnail = Platform.getThumbnail();
+        }
+        if (Platform.getVideoId) {
+          videoId = Platform.getVideoId() || '';
+        } else if (Platform.getTrackId) {
+          videoId = Platform.getTrackId() || '';
+        }
+
+        await HistoryManager.addEntry({
+          url: payload.url,
+          title: payload.title,
+          videoId: videoId,
+          thumbnail: thumbnail,
+          status: data.status || 'queued',
+        });
+      }
+
+      // Increment session queue counter
+      if (data.status !== 'already_queued') {
+        chrome.storage.sync.get({ 'personalMusicSessionQueues': 0 }, (result) => {
+          const newCount = (result.personalMusicSessionQueues || 0) + 1;
+          chrome.storage.sync.set({ 'personalMusicSessionQueues': newCount });
+        });
+      }
+
+      return { success: true, data };
+    } catch (error) {
+      console.error('[Personal Music Extension] Failed to queue track', error);
+      return { success: false, error: error.message };
+    }
+  }
+
+  /**
+   * Queue the current video/track
+   */
+  async function queueCurrentVideo(button) {
+    if (button.dataset.loading === 'true') return;
+
+    const payload = Platform.buildPayload();
+    if (!payload) {
+      UIManager.showToast('Track URL not detected.', false);
+      return;
+    }
+
+    UIManager.setButtonLoading(button, true);
+
+    try {
+      const result = await queueTrack(payload, true);
+
+      if (!result.success) {
+        throw new Error(result.error || 'Queue failed');
+      }
+
+      const { data } = result;
       const statusLabel = data.status === 'already_queued'
         ? 'Already queued'
         : data.status === 'requeued'
@@ -140,26 +203,99 @@ function initialize() {
       // Recheck track status
       await checkExistingTrack(true);
     } catch (error) {
-      console.error('[Personal Music Extension] Failed to queue video', error);
+      console.error('[Personal Music Extension] Failed to queue track', error);
       StateManager.setAvailabilityState(AVAILABILITY_STATE.ERROR);
-      UIManager.showToast('Failed to queue video. Check console for details.', false);
+      UIManager.showToast('Failed to queue track. Check console for details.', false);
     } finally {
       UIManager.setButtonLoading(button, false);
     }
   }
 
   /**
-   * Ensure button is injected
+   * Batch queue multiple tracks
    */
-  function ensureButton() {
-    if (!YouTubePlatform.isEligiblePage()) {
-      StateManager.reset();
-      UIManager.removeButton();
-      UIManager.removeFallbackButton();
+  async function batchQueueTracks(tracks) {
+    let successCount = 0;
+    let failCount = 0;
+
+    for (let i = 0; i < tracks.length; i++) {
+      const track = tracks[i];
+
+      // Build payload for each track
+      const payload = {
+        url: track.url,
+        title: track.title,
+        note: `Batch queued from ${Platform.name} playlist via browser extension at ${new Date().toISOString()}`,
+        license: 'personal',
+      };
+
+      // Show progress
+      UIManager.showBatchProgress(i + 1, tracks.length);
+
+      const result = await queueTrack(payload, true);
+
+      if (result.success) {
+        successCount++;
+      } else {
+        failCount++;
+      }
+
+      // Small delay between requests to avoid overwhelming the API
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+
+    // Show final result
+    if (failCount === 0) {
+      UIManager.showToast(`✓ Queued all ${successCount} tracks successfully`, true);
+    } else {
+      UIManager.showToast(`Queued ${successCount} tracks, ${failCount} failed`, successCount > 0);
+    }
+
+    // Recheck after batch
+    await checkExistingTrack(true);
+  }
+
+  /**
+   * Handle batch queue button click
+   */
+  function handleBatchQueue() {
+    if (!Platform.getPlaylistTracks) {
+      UIManager.showToast('Batch queueing not supported on this platform', false);
       return;
     }
 
-    const container = YouTubePlatform.findButtonContainer();
+    const tracks = Platform.getPlaylistTracks();
+
+    if (tracks.length === 0) {
+      UIManager.showToast('No playlist tracks found', false);
+      return;
+    }
+
+    // Show modal for track selection
+    UIManager.createBatchModal(
+      tracks,
+      async (selectedTracks) => {
+        await batchQueueTracks(selectedTracks);
+      },
+      () => {
+        console.log('[Personal Music Extension] Batch queue cancelled');
+      }
+    );
+  }
+
+  /**
+   * Ensure buttons are injected (single queue + batch queue if playlist)
+   */
+  function ensureButton() {
+    if (!Platform.isEligiblePage()) {
+      StateManager.reset();
+      UIManager.removeButton();
+      UIManager.removeFallbackButton();
+      UIManager.removeBatchButton();
+      return;
+    }
+
+    const container = Platform.findButtonContainer();
 
     if (!container) {
       // Use fallback floating button
@@ -184,6 +320,19 @@ function initialize() {
       UIManager.removeFallbackButton();
       checkExistingTrack();
     }
+
+    // Add batch button if on playlist page
+    if (Platform.isPlaylistPage && Platform.isPlaylistPage() && Platform.getPlaylistTracks) {
+      if (!document.getElementById('personal-music-batch-queue-button')) {
+        const tracks = Platform.getPlaylistTracks();
+        if (tracks.length > 0) {
+          UIManager.removeBatchButton();
+          UIManager.createBatchButton(container, handleBatchQueue, tracks.length);
+        }
+      }
+    } else {
+      UIManager.removeBatchButton();
+    }
   }
 
   /**
@@ -206,7 +355,7 @@ function initialize() {
   });
 
   // Setup platform-specific event listeners
-  YouTubePlatform.setupEventListeners(handleNavigation);
+  Platform.setupEventListeners(handleNavigation);
 
   // Observe DOM changes
   const observer = new MutationObserver(() => {
@@ -226,6 +375,39 @@ function initialize() {
       clearInterval(intervalId);
     }
   }, 400);
+
+  // Listen for messages from background script (keyboard shortcut, context menu)
+  chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+    if (message.type === 'QUEUE_CURRENT_VIDEO') {
+      console.log('[Personal Music Extension] Queue command received');
+
+      if (!Platform.isEligiblePage()) {
+        UIManager.showToast('Not on a track page', false);
+        return;
+      }
+
+      // Find existing button or queue directly
+      const buttons = UIManager.getAllButtons();
+      if (buttons.length > 0) {
+        queueCurrentVideo(buttons[0]);
+      } else {
+        // No button exists, queue directly without UI
+        const payload = Platform.buildPayload();
+        if (payload) {
+          queueTrack(payload, true).then(async result => {
+            if (result.success) {
+              UIManager.showToast('Queued for ingestion', true);
+              checkExistingTrack(true);
+            } else {
+              UIManager.showToast('Failed to queue track', false);
+            }
+          });
+        } else {
+          UIManager.showToast('Track URL not detected', false);
+        }
+      }
+    }
+  });
 
   // Initial setup
   ensureButton();

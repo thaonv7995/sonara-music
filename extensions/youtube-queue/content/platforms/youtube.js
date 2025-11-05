@@ -93,6 +93,77 @@ export class YouTubePlatform {
   }
 
   /**
+   * Get thumbnail URL
+   * @returns {string|null}
+   */
+  static getThumbnail() {
+    const videoId = this.getVideoId();
+    return videoId ? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` : null;
+  }
+
+  /**
+   * Check if current page is a playlist page
+   * @returns {boolean}
+   */
+  static isPlaylistPage() {
+    const urlParams = new URLSearchParams(window.location.search);
+    return urlParams.has('list');
+  }
+
+  /**
+   * Get playlist ID from URL
+   * @returns {string|null}
+   */
+  static getPlaylistId() {
+    const urlParams = new URLSearchParams(window.location.search);
+    return urlParams.get('list');
+  }
+
+  /**
+   * Detect playlist tracks from YouTube playlist
+   * @returns {Array<{url: string, title: string, videoId: string, thumbnail: string}>}
+   */
+  static getPlaylistTracks() {
+    if (!this.isPlaylistPage()) return [];
+
+    const tracks = [];
+    const playlistId = this.getPlaylistId();
+
+    // Find playlist items in the DOM
+    const playlistItems = document.querySelectorAll('ytd-playlist-panel-video-renderer, ytd-playlist-video-renderer');
+
+    playlistItems.forEach(item => {
+      try {
+        // Get video ID
+        const videoIdMatch = item.querySelector('a')?.href?.match(/[?&]v=([^&]+)/);
+        const videoId = videoIdMatch ? videoIdMatch[1] : null;
+
+        if (!videoId) return;
+
+        // Get title
+        const title = item.querySelector('#video-title')?.textContent?.trim()
+          || item.querySelector('.title')?.textContent?.trim()
+          || 'Unknown Title';
+
+        // Build URL
+        const url = `https://www.youtube.com/watch?v=${videoId}`;
+        const thumbnail = `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+
+        tracks.push({
+          url,
+          title,
+          videoId,
+          thumbnail,
+        });
+      } catch (error) {
+        console.warn('[YouTube Platform] Failed to parse playlist item:', error);
+      }
+    });
+
+    return tracks;
+  }
+
+  /**
    * Setup YouTube-specific event listeners
    * @param {Function} onNavigate - Navigation callback
    */

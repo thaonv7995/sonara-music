@@ -7,13 +7,15 @@ import {
   INGEST_ENDPOINT_PATH,
   SOURCE_ENDPOINT_PATH,
   STORAGE_KEYS,
+  AUTH_ENDPOINTS,
 } from './constants.js';
 import { getStorageValue, retryWithBackoff } from './utils.js';
+import AuthManager from './auth-manager.js';
 
 class ApiClient {
   constructor() {
     this.apiBase = API_BASE_DEFAULT;
-    this.authToken = '';
+    this.authToken = ''; // Deprecated - kept for backward compatibility
     this.initialized = false;
   }
 
@@ -25,12 +27,15 @@ class ApiClient {
 
     const result = await getStorageValue({
       [STORAGE_KEYS.API_BASE]: API_BASE_DEFAULT,
-      [STORAGE_KEYS.AUTH_TOKEN]: '',
+      [STORAGE_KEYS.AUTH_TOKEN]: '', // Deprecated - kept for backward compatibility
     });
 
     this.apiBase = result[STORAGE_KEYS.API_BASE] || API_BASE_DEFAULT;
-    this.authToken = result[STORAGE_KEYS.AUTH_TOKEN] || '';
+    this.authToken = result[STORAGE_KEYS.AUTH_TOKEN] || ''; // Deprecated
     this.initialized = true;
+
+    // Initialize AuthManager
+    await AuthManager.init();
 
     console.log('[API Client] Initialized with base:', this.apiBase);
   }
@@ -46,11 +51,34 @@ class ApiClient {
       ...additionalHeaders,
     };
 
-    if (this.authToken) {
-      headers['Authorization'] = `Bearer ${this.authToken}`;
+    // Use new token system if available, fallback to old token
+    const accessToken = AuthManager.getAccessToken() || this.authToken;
+    if (accessToken) {
+      headers['Authorization'] = `Bearer ${accessToken}`;
     }
 
     return headers;
+  }
+
+  /**
+   * Ensure access token is fresh before making API calls
+   * Auto-refreshes if token is expired or expiring soon
+   */
+  async ensureFreshToken() {
+    await this.init();
+
+    // Check if token needs refresh
+    if (AuthManager.needsRefresh()) {
+      console.log('[API Client] Token expired or expiring soon, refreshing...');
+      try {
+        await this.refreshAccessToken();
+      } catch (error) {
+        console.error('[API Client] Failed to refresh token:', error);
+        // Token refresh failed - user needs to login again
+        await AuthManager.clearTokens();
+        throw new Error('Session expired. Please login again.');
+      }
+    }
   }
 
   /**
@@ -59,7 +87,7 @@ class ApiClient {
    * @returns {Promise<Response>}
    */
   async checkExistingTrack(url) {
-    await this.init();
+    await this.ensureFreshToken();
 
     const sourceEndpoint = `${this.apiBase}${SOURCE_ENDPOINT_PATH}`;
     const queryUrl = `${sourceEndpoint}?type=embed&ref=${encodeURIComponent(url)}`;
@@ -93,7 +121,7 @@ class ApiClient {
    * @returns {Promise<Object>} Response data
    */
   async queueVideo(payload) {
-    await this.init();
+    await this.ensureFreshToken();
 
     const ingestEndpoint = `${this.apiBase}${INGEST_ENDPOINT_PATH}`;
 
@@ -143,6 +171,199 @@ class ApiClient {
   async reload() {
     this.initialized = false;
     await this.init();
+  }
+
+  // ========================================
+  // Authentication Methods
+  // ========================================
+
+  /**
+   * Login with username/email and password
+   * @param {string} emailOrUsername - Email or username
+   * @param {string} password - Password
+   * @returns {Promise<Object>} Login response with user and tokens
+   */
+  async login(emailOrUsername, password) {
+    await this.init();
+
+    const loginEndpoint = `${this.apiBase}${AUTH_ENDPOINTS.LOGIN}`;
+
+    const response = await fetch(loginEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        emailOrUsername,
+        password,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({ message: 'Login failed' }));
+      throw new Error(errorData.message || `Login failed: ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    // Save tokens to AuthManager
+    if (data.success && data.data) {
+      const { accessToken, refreshToken, user } = data.data;
+      // Access token typically expires in 15 minutes (900 seconds)
+      await AuthManager.saveTokens(accessToken, refreshToken, 900, user);
+      console.log('[API Client] Login successful:', user.username);
+    }
+
+    return data;
+  }
+
+  /**
+   * Register a new user
+   * @param {string} email - Email address
+   * @param {string} username - Username
+   * @param {string} password - Password
+   * @param {string} displayName - Display name (optional)
+   * @returns {Promise<Object>} Registration response
+   */
+  async register(email, username, password, displayName = '') {
+    await this.init();
+
+    const registerEndpoint = `${this.apiBase}${AUTH_ENDPOINTS.REGISTER}`;
+
+    const response = await fetch(registerEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        email,
+        username,
+        password,
+        displayName: displayName || username,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({ message: 'Registration failed' }));
+      throw new Error(errorData.message || `Registration failed: ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    // Save tokens if registration returns them
+    if (data.success && data.data && data.data.accessToken) {
+      const { accessToken, refreshToken, user } = data.data;
+      await AuthManager.saveTokens(accessToken, refreshToken, 900, user);
+      console.log('[API Client] Registration successful:', user.username);
+    }
+
+    return data;
+  }
+
+  /**
+   * Refresh access token using refresh token
+   * @returns {Promise<Object>} New access token
+   */
+  async refreshAccessToken() {
+    await this.init();
+
+    const refreshToken = AuthManager.getRefreshToken();
+    if (!refreshToken) {
+      throw new Error('No refresh token available');
+    }
+
+    const refreshEndpoint = `${this.apiBase}${AUTH_ENDPOINTS.REFRESH}`;
+
+    const response = await fetch(refreshEndpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify({
+        refreshToken,
+      }),
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({ message: 'Token refresh failed' }));
+      throw new Error(errorData.message || `Token refresh failed: ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    // Update access token
+    if (data.success && data.data && data.data.accessToken) {
+      await AuthManager.updateAccessToken(data.data.accessToken, 900);
+      console.log('[API Client] Token refreshed successfully');
+    }
+
+    return data;
+  }
+
+  /**
+   * Get current user profile
+   * @returns {Promise<Object>} User profile
+   */
+  async getProfile() {
+    await this.ensureFreshToken();
+
+    const profileEndpoint = `${this.apiBase}${AUTH_ENDPOINTS.ME}`;
+
+    const response = await fetch(profileEndpoint, {
+      method: 'GET',
+      headers: this.getHeaders(),
+    });
+
+    if (!response.ok) {
+      throw new Error(`Failed to get profile: ${response.status}`);
+    }
+
+    const data = await response.json();
+
+    // Update user info in AuthManager
+    if (data.success && data.data) {
+      await AuthManager.setUserInfo(data.data);
+    }
+
+    return data;
+  }
+
+  /**
+   * Logout - clear tokens and optionally revoke refresh token on server
+   * @returns {Promise<void>}
+   */
+  async logout() {
+    await this.init();
+
+    const refreshToken = AuthManager.getRefreshToken();
+
+    // Try to revoke token on server (best effort)
+    if (refreshToken) {
+      try {
+        const logoutEndpoint = `${this.apiBase}${AUTH_ENDPOINTS.LOGOUT}`;
+        await fetch(logoutEndpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+          },
+          body: JSON.stringify({
+            refreshToken,
+          }),
+        });
+        console.log('[API Client] Logout successful on server');
+      } catch (error) {
+        console.warn('[API Client] Failed to revoke token on server:', error);
+        // Continue with local logout even if server revocation fails
+      }
+    }
+
+    // Clear local tokens
+    await AuthManager.clearTokens();
+    console.log('[API Client] Logged out locally');
   }
 }
 
