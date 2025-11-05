@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Personal Music Queue for YouTube",
   "description": "Add a Personal Music queue button to YouTube videos to send links to the ingestion API.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "icons": {
     "128": "icons/icon-128.png"
   },

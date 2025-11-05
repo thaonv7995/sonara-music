@@ -7,10 +7,23 @@ export const API_BASE_DEFAULT = 'https://api-be-music.thaonv.site/api/v1';
 export const INGEST_ENDPOINT_PATH = '/ingest/link';
 export const SOURCE_ENDPOINT_PATH = '/tracks/source';
 
+// Auth endpoints
+export const AUTH_ENDPOINTS = {
+  LOGIN: '/auth/login',
+  REGISTER: '/auth/register',
+  REFRESH: '/auth/refresh',
+  LOGOUT: '/auth/logout',
+  ME: '/auth/me',
+};
+
 // Storage keys
 export const STORAGE_KEYS = {
   API_BASE: 'personalMusicApiBase',
-  AUTH_TOKEN: 'personalMusicAuthToken',
+  AUTH_TOKEN: 'personalMusicAuthToken', // Deprecated - kept for backward compatibility
+  ACCESS_TOKEN: 'personalMusicAccessToken',
+  REFRESH_TOKEN: 'personalMusicRefreshToken',
+  TOKEN_EXPIRES_AT: 'personalMusicTokenExpiresAt',
+  USER_INFO: 'personalMusicUserInfo',
 };
 
 // UI constants

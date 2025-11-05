@@ -6,8 +6,10 @@ Chrome extension that adds a "Queue to Personal Music" button on YouTube video p
 
 - ✅ **One-click queueing** from YouTube to your Personal Music library
 - ✅ **Smart duplicate detection** - checks if video already exists before queueing
+- ✅ **Login authentication** - secure login with username/password (no manual token entry!)
+- ✅ **Auto-refresh tokens** - access token automatically refreshed every 15 minutes
+- ✅ **Persistent sessions** - stay logged in for 7 days with refresh tokens
 - ✅ **Configurable API endpoint** - works with your own API instance
-- ✅ **Optional authentication** - supports bearer token authentication
 - ✅ **Visual feedback** - toast notifications and button states
 - ✅ **Retry logic** - automatic retry with exponential backoff
 - ✅ **Fallback button** - floating button when YouTube DOM changes
@@ -18,11 +20,12 @@ Chrome extension that adds a "Queue to Personal Music" button on YouTube video p
 ```
 youtube-queue/
 ├── manifest.json                 # Extension manifest (v3)
-├── background.js                 # Service worker
+├── background.js                 # Service worker with token refresh
 ├── options.html                  # Settings page UI
 ├── options.js                    # Settings page logic
 ├── shared/                       # Shared modules
-│   ├── api-client.js            # API client with retry logic
+│   ├── api-client.js            # API client with retry logic and auth
+│   ├── auth-manager.js          # Token and session management
 │   ├── constants.js             # Shared constants
 │   └── utils.js                 # Utility functions
 ├── content/                      # Content scripts
@@ -48,8 +51,9 @@ youtube-queue/
 ### First Time Setup
 
 On first install, the extension will automatically open the settings page where you can:
-- Configure your API endpoint (default: `https://api-be-music.thaonv.site/api/v1`)
-- Add authentication token if required (optional)
+1. **Login with your credentials** - Enter your username/email and password
+2. **Configure your API endpoint** (default: `https://api-be-music.thaonv.site/api/v1`)
+3. That's it! Your session will remain active for 7 days
 
 ## ⚙️ Configuration
 
@@ -59,34 +63,74 @@ Access via:
 - Right-click extension icon → **Options**
 - Or visit `chrome://extensions` → Personal Music → **Details** → **Extension options**
 
-**Available settings:**
-- **API Base URL**: Your Personal Music API endpoint
-- **Authentication Token**: Bearer token for authenticated requests (optional)
+**Authentication Section:**
+- **Login**: Enter username/email and password to authenticate
+- **User Profile**: View your username, email, and token expiry
+- **Logout**: Clear your session and tokens
+- **Register**: Opens registration page in new tab
+
+**API Configuration:**
+- **API Base URL**: Your Personal Music API endpoint (default: `https://api-be-music.thaonv.site/api/v1`)
 
 ### How It Works
 
-1. **Button Injection**: Extension finds YouTube's action buttons container and injects a custom button
-2. **Duplicate Check**: Before showing "ready" state, checks if video already exists via `GET /tracks/source`
-3. **Queue Request**: On click, sends video data to `POST /ingest/link`
-4. **Visual Feedback**: Shows toast notification and updates button state
+1. **Authentication**: User logs in via settings page, tokens stored securely in browser storage
+2. **Auto-refresh**: Background service worker automatically refreshes access token every 5 minutes (if needed)
+3. **Button Injection**: Extension finds YouTube's action buttons container and injects a custom button
+4. **Duplicate Check**: Before showing "ready" state, checks if video already exists via `GET /tracks/source`
+5. **Queue Request**: On click, sends video data to `POST /ingest/link` with auth token
+6. **Visual Feedback**: Shows toast notification and updates button state
 
 ## 📡 API Integration
 
 ### Endpoints Used
 
 ```javascript
+// Login
+POST {baseUrl}/auth/login
+Headers: {
+  Content-Type: 'application/json'
+}
+Body: {
+  emailOrUsername: string,
+  password: string
+}
+Response: {
+  success: true,
+  data: {
+    user: { id, username, email, ... },
+    accessToken: string,  // Valid for 15 minutes
+    refreshToken: string  // Valid for 7 days
+  }
+}
+
+// Refresh access token
+POST {baseUrl}/auth/refresh
+Headers: {
+  Content-Type: 'application/json'
+}
+Body: {
+  refreshToken: string
+}
+Response: {
+  success: true,
+  data: {
+    accessToken: string  // New access token
+  }
+}
+
 // Check if track exists
 GET {baseUrl}/tracks/source?type=embed&ref={videoUrl}
 Headers: {
   Accept: 'application/json',
-  Authorization: 'Bearer {token}' // if configured
+  Authorization: 'Bearer {accessToken}'
 }
 
 // Queue video for ingestion
 POST {baseUrl}/ingest/link
 Headers: {
   Content-Type: 'application/json',
-  Authorization: 'Bearer {token}' // if configured
+  Authorization: 'Bearer {accessToken}'
 }
 Body: {
   url: string,
@@ -94,13 +138,30 @@ Body: {
   note: string,
   license: 'personal'
 }
+
+// Logout
+POST {baseUrl}/auth/logout
+Headers: {
+  Content-Type: 'application/json'
+}
+Body: {
+  refreshToken: string
+}
 ```
 
 ### Response Handling
 
-- **200 OK**: Track queued successfully
+- **200 OK**: Request successful
+- **401 Unauthorized**: Token expired or invalid → auto-refresh token and retry
 - **404 Not Found**: Track doesn't exist (ready to queue)
 - **Other errors**: Retry with exponential backoff (up to 3 attempts)
+
+### Token Management
+
+- **Access Token**: Valid for 15 minutes, stored in `chrome.storage.sync`
+- **Refresh Token**: Valid for 7 days, used to get new access tokens
+- **Auto-refresh**: Background worker checks every 5 minutes and refreshes if token expires in < 2 minutes
+- **Security**: Tokens encrypted by Chrome, never exposed in console logs
 
 ## 🔧 Architecture
 
@@ -109,7 +170,8 @@ Body: {
 The extension uses ES6 modules for clean separation of concerns:
 
 - **`shared/`**: Reusable code across content and background scripts
-  - `api-client.js`: Centralized API calls with retry logic
+  - `api-client.js`: Centralized API calls with retry logic and authentication
+  - `auth-manager.js`: Token storage, refresh logic, and session management
   - `constants.js`: Configuration and constants
   - `utils.js`: Helper functions (storage, retry, formatting)
 
@@ -121,6 +183,7 @@ The extension uses ES6 modules for clean separation of concerns:
 
 - **Background**: Service worker for:
   - API call proxying (avoid CORS)
+  - Token auto-refresh (every 5 minutes)
   - Settings management
   - Extension lifecycle events
 
@@ -163,10 +226,11 @@ cd extensions/youtube-queue
 
 1. Visit YouTube video page
 2. Check button appears in action bar
-3. Click to queue video
-4. Verify toast notification appears
-5. Check API request in Network tab
-6. Reload page - button should show "Already queued"
+3. Login via extension settings
+4. Click to queue video
+5. Verify toast notification appears
+6. Check API request in Network tab
+7. Reload page - button should show "Already queued"
 
 ### Debugging
 
@@ -174,19 +238,25 @@ cd extensions/youtube-queue
 // Enable verbose logging
 console.log('[Personal Music Extension] ...');
 
+// Check auth status
+chrome.storage.sync.get(null, console.log)
+
+// Test login
+ApiClient.login('username', 'password')
+
 // Check API client status
 chrome.runtime.sendMessage({ type: 'CHECK_TRACK', url: '...' })
-
-// View stored settings
-chrome.storage.sync.get(null, console.log)
 ```
 
 ## 🔒 Security
 
-- **Token Storage**: Auth tokens stored in `chrome.storage.sync` (encrypted by browser)
+- **Secure Login**: Username/password only sent once during login, not stored locally
+- **Token Storage**: Access and refresh tokens stored in `chrome.storage.sync` (encrypted by Chrome)
+- **Token Expiry**: Access tokens expire after 15 minutes, refresh tokens after 7 days
+- **Auto-logout**: User must re-login after 7 days
 - **CORS Handling**: API calls proxied through background script
-- **Input Validation**: URL validation before API calls
-- **No Sensitive Data**: No passwords or sensitive data in extension code
+- **Input Validation**: URL and credential validation before API calls
+- **No Plaintext Passwords**: Passwords never stored, only tokens
 
 ## 🐛 Known Limitations
 
@@ -194,6 +264,7 @@ chrome.storage.sync.get(null, console.log)
 - **No Offline Support**: Requires active internet connection
 - **Chrome/Edge Only**: Manifest V3 only (Firefox requires V2 version)
 - **API Availability**: Assumes API endpoint is available
+- **Session Expiry**: Must re-login after 7 days
 
 ## 🚧 Future Enhancements
 
@@ -204,13 +275,26 @@ chrome.storage.sync.get(null, console.log)
 - [ ] Batch queueing from playlists
 - [ ] Queue history viewer
 - [ ] Firefox support (Manifest V2)
+- [ ] Remember me checkbox (extend session beyond 7 days)
 
 ## 📝 Changelog
+
+### v0.3.0 (2024-11-05)
+- ✨ **MAJOR**: Added full login authentication system
+- ✨ Login with username/password (no more manual token entry!)
+- ✨ Auto-refresh access tokens every 15 minutes
+- ✨ Persistent sessions with refresh tokens (7 days)
+- ✨ User profile display in settings
+- ✨ Token management with AuthManager
+- ✨ Background token refresh scheduler
+- ✨ Logout functionality
+- 🔐 Enhanced security with token-based auth
+- 📖 Updated documentation
 
 ### v0.2.0 (2024-11-01)
 - ✨ Complete refactor with modular architecture
 - ✨ Added settings/options page
-- ✨ Added authentication support
+- ✨ Added authentication support (bearer token)
 - ✨ Added background service worker
 - ✨ Added retry logic with exponential backoff
 - ✨ Platform abstraction for future multi-platform support

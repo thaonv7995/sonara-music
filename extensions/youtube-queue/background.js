@@ -3,8 +3,12 @@
  */
 
 import ApiClient from './shared/api-client.js';
+import AuthManager from './shared/auth-manager.js';
 
 console.log('[Background] Service worker initialized');
+
+// Token refresh interval (check every 5 minutes)
+const TOKEN_REFRESH_INTERVAL = 5 * 60 * 1000;
 
 // Listen for settings updates
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -66,6 +70,40 @@ ApiClient.init().then(() => {
 }).catch(error => {
   console.error('[Background] Failed to initialize API client:', error);
 });
+
+/**
+ * Auto-refresh access token if needed
+ * Checks every 5 minutes if token will expire soon and refreshes it
+ */
+async function autoRefreshToken() {
+  try {
+    await AuthManager.init();
+
+    if (AuthManager.needsRefresh()) {
+      console.log('[Background] Token needs refresh, refreshing now...');
+
+      try {
+        await ApiClient.refreshAccessToken();
+        console.log('[Background] Token refreshed successfully');
+      } catch (error) {
+        console.error('[Background] Failed to refresh token:', error);
+        // If refresh fails, user will need to login again next time they use the extension
+      }
+    } else if (AuthManager.isLoggedIn()) {
+      const timeLeft = AuthManager.getTimeUntilExpiry();
+      const minutesLeft = Math.floor(timeLeft / 1000 / 60);
+      console.log(`[Background] Token still valid, ${minutesLeft} minutes remaining`);
+    }
+  } catch (error) {
+    console.error('[Background] Error in autoRefreshToken:', error);
+  }
+}
+
+// Start token refresh interval
+setInterval(autoRefreshToken, TOKEN_REFRESH_INTERVAL);
+
+// Also run once on startup (after a short delay)
+setTimeout(autoRefreshToken, 10000);
 
 // Listen for extension installation
 chrome.runtime.onInstalled.addListener((details) => {
