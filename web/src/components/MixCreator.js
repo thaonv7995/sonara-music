@@ -1,6 +1,6 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { useState } from 'react';
-const API_BASE = (import.meta.env.VITE_API_BASE ?? 'https://api-be-music.thaonv.site/api').replace(/\/$/, '');
+const API_BASE = (import.meta.env.VITE_API_BASE ?? 'https://api-be-music.thaonv.site/api/v1').replace(/\/$/, '');
 const MixCreator = ({ tracks, onClose, onSuccess }) => {
     const [mode, setMode] = useState('manual');
     const [loading, setLoading] = useState(false);

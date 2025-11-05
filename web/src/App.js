@@ -14,7 +14,7 @@ import AudioVisualizer from './components/AudioVisualizer';
 import MixGallery from './components/MixGallery';
 import MixCreator from './components/MixCreator';
 // Use production API
-const API_BASE = (import.meta.env.VITE_API_BASE ?? 'https://api-be-music.thaonv.site/api').replace(/\/$/, '');
+const API_BASE = (import.meta.env.VITE_API_BASE ?? 'https://api-be-music.thaonv.site/api/v1').replace(/\/$/, '');
 const MEDIA_BASE = (import.meta.env.VITE_MEDIA_BASE ?? 'https://api-be-music.thaonv.site').replace(/\/$/, '');
 const PAGE_SIZE = 50;
 const JOBS_PER_PAGE = 5;
@@ -197,8 +197,8 @@ function App() {
             const randomParams = new URLSearchParams({ limit: '10', sortBy: 'random' });
             try {
                 const [newlyAddedRes, randomRes] = await Promise.all([
-                    fetch(apiUrl('/v1/tracks', newlyAddedParams)),
-                    fetch(apiUrl('/v1/tracks', randomParams))
+                    fetch(apiUrl('/tracks', newlyAddedParams)),
+                    fetch(apiUrl('/tracks', randomParams))
                 ]);
                 if (newlyAddedRes.ok) {
                     const data = await newlyAddedRes.json();
@@ -297,7 +297,7 @@ function App() {
             if (query)
                 params.set('query', query);
             try {
-                const response = await fetch(apiUrl('/v1/tracks', params), { signal: controller.signal });
+                const response = await fetch(apiUrl('/tracks', params), { signal: controller.signal });
                 if (!response.ok)
                     throw new Error(`API ${response.status}`);
                 const data = (await response.json());
@@ -432,7 +432,7 @@ function App() {
             setJobsLoading(true);
             setJobsError(null);
             try {
-                const response = await fetch(apiUrl('/v1/ingest/jobs', new URLSearchParams({ limit: '20' })));
+                const response = await fetch(apiUrl('/ingest/jobs', new URLSearchParams({ limit: '20' })));
                 if (!response.ok)
                     throw new Error(`Jobs API ${response.status}`);
                 const data = await response.json();
@@ -582,7 +582,7 @@ function App() {
     const handleReloadRandomPicks = useCallback(async () => {
         try {
             const randomParams = new URLSearchParams({ limit: '20', sortBy: 'random' });
-            const response = await fetch(apiUrl('/v1/tracks', randomParams));
+            const response = await fetch(apiUrl('/tracks', randomParams));
             if (response.ok) {
                 const data = await response.json();
                 setRandomTracks(data.items.filter((item) => item.status === 'ready'));
@@ -599,7 +599,7 @@ function App() {
             return;
         }
         try {
-            const response = await fetch(apiUrl(`/v1/tracks/${trackId}/metadata`), {
+            const response = await fetch(apiUrl(`/tracks/${trackId}/metadata`), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ title: editingTitle }),
@@ -628,7 +628,7 @@ function App() {
     };
     const handleDeleteTrack = async (track) => {
         try {
-            const response = await fetch(apiUrl(`/v1/tracks/${track.id}`), { method: 'DELETE' });
+            const response = await fetch(apiUrl(`/tracks/${track.id}`), { method: 'DELETE' });
             if (!response.ok)
                 throw new Error(`Delete failed (${response.status})`);
             setInfoMessage('Track deleted');
@@ -933,7 +933,7 @@ function App() {
         }
         setUploadState({ status: 'pending', message: 'Uploading…' });
         try {
-            const response = await fetch(apiUrl('/v1/ingest/upload'), {
+            const response = await fetch(apiUrl('/ingest/upload'), {
                 method: 'POST',
                 body: formData
             });
@@ -1006,7 +1006,7 @@ function App() {
         const autoNote = provider !== 'other' ? `[${providerLabel}]` : undefined;
         setLinkState({ status: 'pending', message: 'Submitting link…' });
         try {
-            const response = await fetch(apiUrl('/v1/ingest/link'), {
+            const response = await fetch(apiUrl('/ingest/link'), {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

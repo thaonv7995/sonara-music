@@ -244,8 +244,8 @@ function App() {
 
       try {
         const [newlyAddedData, randomData] = await Promise.all([
-          apiRequest<TrackListResponse>(`/v1/tracks?${newlyAddedParams.toString()}`),
-          apiRequest<TrackListResponse>(`/v1/tracks?${randomParams.toString()}`)
+          apiRequest<TrackListResponse>(`/tracks?${newlyAddedParams.toString()}`),
+          apiRequest<TrackListResponse>(`/tracks?${randomParams.toString()}`)
         ]);
 
         const readyTracks = newlyAddedData.items.filter((item: Track) => item.status === 'ready');
@@ -507,7 +507,7 @@ function App() {
       setJobsLoading(true);
       setJobsError(null);
       try {
-        const data = await apiRequest<{ items: IngestionJobItem[] }>('/v1/ingest/jobs?limit=20');
+        const data = await apiRequest<{ items: IngestionJobItem[] }>('/ingest/jobs?limit=20');
         if (!cancelled) {
           setJobs(data.items);
           setJobsPage(1);
@@ -682,7 +682,7 @@ function App() {
 
   const handleReloadRandomPicks = useCallback(async () => {
     try {
-      const data = await apiRequest<TrackListResponse>('/v1/tracks?limit=20&sortBy=random');
+      const data = await apiRequest<TrackListResponse>('/tracks?limit=20&sortBy=random');
       setRandomTracks(data.items.filter((item: Track) => item.status === 'ready'));
     } catch (error) {
       console.error("Failed to reload random tracks", error);
@@ -1070,7 +1070,7 @@ function App() {
 
     setUploadState({ status: 'pending', message: 'Uploading…' });
     try {
-      const data = await apiRequest<{ status?: string; jobId?: number }>('/v1/ingest/upload', {
+      const data = await apiRequest<{ status?: string; jobId?: number }>('/ingest/upload', {
         method: 'POST',
         body: formData
       });
@@ -1138,7 +1138,7 @@ function App() {
 
     setLinkState({ status: 'pending', message: 'Submitting link…' });
     try {
-      const data = await apiRequest<{ status?: string; jobId?: number }>('/v1/ingest/link', {
+      const data = await apiRequest<{ status?: string; jobId?: number }>('/ingest/link', {
         method: 'POST',
         body: JSON.stringify({
           url: trimmedUrl,
