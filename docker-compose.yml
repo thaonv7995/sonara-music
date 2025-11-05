@@ -13,6 +13,12 @@ services:
       - ./database/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
     ports:
       - "3307:3306"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
 
   api:
     build:
@@ -29,7 +35,8 @@ services:
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
       BUCKET_NAME: ${BUCKET_NAME}
     depends_on:
-      - mariadb
+      mariadb:
+        condition: service_healthy
     ports:
       - "${API_EXTERNAL_PORT:-31880}:8080"
 
@@ -48,7 +55,8 @@ services:
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
       BUCKET_NAME: ${BUCKET_NAME}
     depends_on:
-      - mariadb
+      mariadb:
+        condition: service_healthy
 
   web:
     build:

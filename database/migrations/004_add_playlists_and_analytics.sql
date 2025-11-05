@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS playlists (
 CREATE TABLE IF NOT EXISTS playlist_tracks (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   playlist_id INT UNSIGNED NOT NULL,
-  track_id INT UNSIGNED NOT NULL,
+  track_id BIGINT NOT NULL,
   position INT UNSIGNED NOT NULL COMMENT 'Order in playlist (0-based)',
   added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS playlist_tracks (
 -- Track play history
 CREATE TABLE IF NOT EXISTS play_history (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  track_id INT UNSIGNED NOT NULL,
+  track_id BIGINT NOT NULL,
   played_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
   duration_played INT UNSIGNED NULL COMMENT 'Seconds of track played',
   completed BOOLEAN DEFAULT FALSE COMMENT 'Did user listen to completion',
@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS play_history (
 
 -- Track statistics (aggregated for performance)
 CREATE TABLE IF NOT EXISTS track_stats (
-  track_id INT UNSIGNED PRIMARY KEY,
+  track_id BIGINT PRIMARY KEY,
   play_count INT UNSIGNED DEFAULT 0,
   last_played_at TIMESTAMP NULL,
   first_played_at TIMESTAMP NULL,
@@ -68,7 +68,7 @@ CREATE TABLE IF NOT EXISTS track_stats (
 -- Favorites/likes
 CREATE TABLE IF NOT EXISTS favorites (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  track_id INT UNSIGNED NOT NULL,
+  track_id BIGINT NOT NULL,
   favorited_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
 
   FOREIGN KEY (track_id) REFERENCES tracks(id) ON DELETE CASCADE,
@@ -79,40 +79,38 @@ CREATE TABLE IF NOT EXISTS favorites (
 -- ============================================
 -- TRIGGERS FOR ANALYTICS
 -- ============================================
+-- NOTE: Triggers commented out due to migration runner limitations
+-- Create manually via MySQL CLI if needed
 
--- Trigger to update track_stats when play_history is inserted
-DELIMITER $$
-
-CREATE TRIGGER after_play_history_insert
-AFTER INSERT ON play_history
-FOR EACH ROW
-BEGIN
-  -- Insert or update track_stats
-  INSERT INTO track_stats (
-    track_id,
-    play_count,
-    last_played_at,
-    first_played_at,
-    total_play_duration,
-    completion_rate
-  ) VALUES (
-    NEW.track_id,
-    1,
-    NEW.played_at,
-    NEW.played_at,
-    COALESCE(NEW.duration_played, 0),
-    IF(NEW.completed, 100, 0)
-  )
-  ON DUPLICATE KEY UPDATE
-    play_count = play_count + 1,
-    last_played_at = NEW.played_at,
-    total_play_duration = total_play_duration + COALESCE(NEW.duration_played, 0),
-    completion_rate = (
-      SELECT
-        ROUND((SUM(IF(completed, 1, 0)) / COUNT(*)) * 100, 2)
-      FROM play_history
-      WHERE track_id = NEW.track_id
-    );
-END$$
-
-DELIMITER ;
+-- -- Trigger to update track_stats when play_history is inserted
+-- CREATE TRIGGER after_play_history_insert
+-- AFTER INSERT ON play_history
+-- FOR EACH ROW
+-- BEGIN
+--   -- Insert or update track_stats
+--   INSERT INTO track_stats (
+--     track_id,
+--     play_count,
+--     last_played_at,
+--     first_played_at,
+--     total_play_duration,
+--     completion_rate
+--   ) VALUES (
+--     NEW.track_id,
+--     1,
+--     NEW.played_at,
+--     NEW.played_at,
+--     COALESCE(NEW.duration_played, 0),
+--     IF(NEW.completed, 100, 0)
+--   )
+--   ON DUPLICATE KEY UPDATE
+--     play_count = play_count + 1,
+--     last_played_at = NEW.played_at,
+--     total_play_duration = total_play_duration + COALESCE(NEW.duration_played, 0),
+--     completion_rate = (
+--       SELECT
+--         ROUND((SUM(IF(completed, 1, 0)) / COUNT(*)) * 100, 2)
+--       FROM play_history
+--       WHERE track_id = NEW.track_id
+--     );
+-- END;

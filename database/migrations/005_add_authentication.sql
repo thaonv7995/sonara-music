@@ -69,21 +69,27 @@ VALUES (
   TRUE
 ) ON DUPLICATE KEY UPDATE email = email;
 
--- Trigger to automatically revoke old refresh tokens
-DELIMITER //
-CREATE TRIGGER after_refresh_token_insert
-AFTER INSERT ON refresh_tokens
-FOR EACH ROW
-BEGIN
-  -- Revoke tokens older than 30 days for this user
-  UPDATE refresh_tokens
-  SET revoked = TRUE, revoked_at = NOW()
-  WHERE user_id = NEW.user_id
-    AND id != NEW.id
-    AND created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)
-    AND revoked = FALSE;
-END//
-DELIMITER ;
+-- ============================================
+-- TRIGGER FOR TOKEN CLEANUP
+-- ============================================
+-- NOTE: Trigger commented out due to migration runner limitations
+-- Create manually via MySQL CLI if needed
+
+-- -- Trigger to automatically revoke old refresh tokens
+-- DELIMITER //
+-- CREATE TRIGGER after_refresh_token_insert
+-- AFTER INSERT ON refresh_tokens
+-- FOR EACH ROW
+-- BEGIN
+--   -- Revoke tokens older than 30 days for this user
+--   UPDATE refresh_tokens
+--   SET revoked = TRUE, revoked_at = NOW()
+--   WHERE user_id = NEW.user_id
+--     AND id != NEW.id
+--     AND created_at < DATE_SUB(NOW(), INTERVAL 30 DAY)
+--     AND revoked = FALSE;
+-- END//
+-- DELIMITER ;
 
 -- Comments
 ALTER TABLE users COMMENT = 'User accounts with authentication credentials';

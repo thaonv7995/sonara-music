@@ -126,3 +126,45 @@ export interface AutoMixInput {
     maxBPM?: number;
   };
 }
+
+// ============================================================================
+// Auth Types
+// ============================================================================
+
+export interface User {
+  id: number;
+  email: string;
+  username: string;
+  displayName: string | null;
+  avatarKey: string | null;
+  role: 'user' | 'admin';
+  isActive: boolean;
+  emailVerified: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AuthTokens {
+  accessToken: string;
+  refreshToken: string;
+}
+
+export interface LoginCredentials {
+  emailOrUsername: string;
+  password: string;
+}
+
+export interface RegisterCredentials {
+  email: string;
+  password: string;
+  username: string;
+  displayName?: string;
+}
+
+export interface AuthState {
+  user: User | null;
+  tokens: AuthTokens | null;
+  isAuthenticated: boolean;
+  isLoading: boolean;
+}

@@ -2,12 +2,14 @@ import Hls from 'hls.js';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useFavorites } from './hooks/useFavorites';
 import type { IngestionJobItem, Track, TrackListResponse } from './types';
-import { 
-  scoreAndSortTracks, 
-  type TrackWithTimestamp, 
-  type ScoringContext 
+import {
+  scoreAndSortTracks,
+  type TrackWithTimestamp,
+  type ScoringContext
 } from './utils/trackScoring';
 
+import { useAuth } from './contexts/AuthContext';
+import { AuthPage } from './components/AuthPage';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
 import Home from './components/Home';
@@ -172,8 +174,9 @@ const getGreeting = () => {
 
 
 function App() {
+  const { isAuthenticated, isLoading } = useAuth();
   const [tracks, setTracks] = useState<Track[]>([]);
-  
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
@@ -1275,6 +1278,26 @@ function App() {
     playTrack(head, feedTracks.slice(1));
   };
 
+  // Show loading screen while checking auth
+  if (isLoading) {
+    return (
+      <div className="loading-screen">
+        <div className="loading-spinner">
+          <div className="spinner-ring"></div>
+          <div className="spinner-ring"></div>
+          <div className="spinner-ring"></div>
+        </div>
+        <p>Loading Personal Music...</p>
+      </div>
+    );
+  }
+
+  // Show auth page if not authenticated
+  if (!isAuthenticated) {
+    return <AuthPage />;
+  }
+
+  // Main app (authenticated users only)
   return (
     <div className="app">
       <div className="app__sidebar">

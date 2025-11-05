@@ -38,11 +38,14 @@ export interface StructureAnalysis {
     end: number;
     energy: number;
     type: string;
+    quality_score?: number;
   }>;
   energy_profile?: {
     times: number[];
     energy: number[];
   };
+  total_quality_segments?: number;
+  quality_threshold?: number;
 }
 
 export interface CompatibilityMatrix {

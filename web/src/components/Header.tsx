@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { UserProfile } from './UserProfile';
 
 interface HeaderProps {
   search: string;
@@ -20,6 +21,9 @@ const Header: React.FC<HeaderProps> = ({ search, setSearch, handleSearchSubmit }
           />
           <button type="submit">Search</button>
         </form>
+      </div>
+      <div className="header__actions">
+        <UserProfile />
       </div>
     </header>
   );
