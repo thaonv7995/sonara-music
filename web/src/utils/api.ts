@@ -383,3 +383,76 @@ export async function reorderPlaylistTracks(playlistId: number, trackIds: number
     body: JSON.stringify({ trackIds }),
   });
 }
+
+// ============================================================================
+// Analytics API Methods
+// ============================================================================
+
+export interface PlayEvent {
+  trackId: number;
+  durationPlayed?: number;
+  completed?: boolean;
+  source?: 'web' | 'mobile' | 'api';
+}
+
+export interface TrackStats {
+  trackId: number;
+  playCount: number;
+  lastPlayedAt: string | null;
+  firstPlayedAt: string | null;
+  totalPlayDuration: number;
+  completionRate: number;
+  isFavorite: boolean;
+}
+
+export interface ListeningStats {
+  totalPlays: number;
+  totalListeningTime: number;
+  uniqueTracks: number;
+  averageSessionDuration: number;
+  topGenres: Array<{ genre: string; count: number }>;
+}
+
+/**
+ * Record a play event
+ */
+export async function recordPlay(event: PlayEvent): Promise<void> {
+  try {
+    await apiRequest('/analytics/play', {
+      method: 'POST',
+      body: JSON.stringify(event),
+    });
+  } catch (error) {
+    // Silent fail - don't disrupt user experience
+    console.warn('Failed to record play event:', error);
+  }
+}
+
+/**
+ * Get track statistics
+ */
+export async function getTrackStats(trackId: number): Promise<TrackStats> {
+  return apiRequest(`/analytics/tracks/${trackId}/stats`);
+}
+
+/**
+ * Get popular tracks
+ */
+export async function getPopularTracks(limit = 20): Promise<{ tracks: any[] }> {
+  return apiRequest(`/analytics/popular?limit=${limit}`);
+}
+
+/**
+ * Get recently played tracks
+ */
+export async function getRecentlyPlayed(limit = 20): Promise<{ history: any[] }> {
+  return apiRequest(`/analytics/recent?limit=${limit}`);
+}
+
+/**
+ * Get overall listening statistics
+ */
+export async function getListeningStats(): Promise<ListeningStats> {
+  return apiRequest('/analytics/stats');
+}
+

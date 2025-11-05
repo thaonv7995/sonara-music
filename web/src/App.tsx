@@ -21,9 +21,10 @@ import AudioVisualizer from './components/AudioVisualizer';
 import MixGallery from './components/MixGallery';
 import MixCreator from './components/MixCreator';
 import Playlists from './components/Playlists';
+import Analytics from './components/Analytics';
 import AddToPlaylistModal from './components/AddToPlaylistModal';
 import type { Mix } from './types';
-import { apiRequest } from './utils/api';
+import { apiRequest, recordPlay } from './utils/api';
 import { usePlaylists } from './hooks/usePlaylists';
 
 // Use production API
@@ -796,6 +797,12 @@ function App() {
     });
     setQuickPickSeed(Date.now());
     setCurrent(track);
+
+    // Record play event to analytics
+    recordPlay({
+      trackId: track.id,
+      source: 'web'
+    });
   };
 
   const enqueueTrack = (track: Track) => {
@@ -1376,6 +1383,11 @@ function App() {
             />
           ) : currentView === 'playlists' ? (
             <Playlists
+              onPlay={playTrack}
+              currentTrack={current}
+            />
+          ) : currentView === 'analytics' ? (
+            <Analytics
               onPlay={playTrack}
               currentTrack={current}
             />
