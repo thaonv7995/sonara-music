@@ -53,7 +53,7 @@ const MixCreator: React.FC<MixCreatorProps> = ({ tracks, onClose, onSuccess }) =
         mixType: 'manual'
       };
 
-      const data = await apiRequest<{ mixId: number }>('/v1/mixes', {
+      const data = await apiRequest<{ mixId: number }>('/mixes', {
         method: 'POST',
         body: JSON.stringify(input)
       });
@@ -85,7 +85,7 @@ const MixCreator: React.FC<MixCreatorProps> = ({ tracks, onClose, onSuccess }) =
         }
       };
 
-      const data = await apiRequest<{ mixId: number }>('/v1/mixes/auto', {
+      const data = await apiRequest<{ mixId: number }>('/mixes/auto', {
         method: 'POST',
         body: JSON.stringify(input)
       });
