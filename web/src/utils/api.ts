@@ -238,3 +238,221 @@ export async function changePassword(data: {
     body: JSON.stringify(data),
   });
 }
+
+// ============================================================================
+// Favorites API Methods
+// ============================================================================
+
+/**
+ * Get all favorite tracks
+ */
+export async function getFavorites(limit = 100, offset = 0): Promise<{ tracks: any[]; total: number }> {
+  return apiRequest(`/analytics/favorites?limit=${limit}&offset=${offset}`);
+}
+
+/**
+ * Add track to favorites
+ */
+export async function addFavorite(trackId: number): Promise<void> {
+  await apiRequest(`/analytics/favorites/${trackId}`, {
+    method: 'POST',
+  });
+}
+
+/**
+ * Remove track from favorites
+ */
+export async function removeFavorite(trackId: number): Promise<void> {
+  await apiRequest(`/analytics/favorites/${trackId}`, {
+    method: 'DELETE',
+  });
+}
+
+// ============================================================================
+// Playlist API Methods
+// ============================================================================
+
+export interface Playlist {
+  id: number;
+  title: string;
+  description?: string;
+  coverKey?: string;
+  isPublic: boolean;
+  trackCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatePlaylistInput {
+  title: string;
+  description?: string;
+  isPublic?: boolean;
+}
+
+export interface UpdatePlaylistInput {
+  title?: string;
+  description?: string;
+  coverKey?: string;
+  isPublic?: boolean;
+}
+
+/**
+ * Get all playlists
+ */
+export async function getPlaylists(params?: {
+  isPublic?: boolean;
+  page?: number;
+  limit?: number;
+}): Promise<{ items: Playlist[]; total: number; page: number; totalPages: number }> {
+  const query = new URLSearchParams();
+  if (params?.isPublic !== undefined) query.append('isPublic', String(params.isPublic));
+  if (params?.page) query.append('page', String(params.page));
+  if (params?.limit) query.append('limit', String(params.limit));
+
+  return apiRequest(`/playlists?${query.toString()}`);
+}
+
+/**
+ * Get playlist by ID
+ */
+export async function getPlaylistById(id: number): Promise<Playlist> {
+  return apiRequest(`/playlists/${id}`);
+}
+
+/**
+ * Create new playlist
+ */
+export async function createPlaylist(data: CreatePlaylistInput): Promise<Playlist> {
+  return apiRequest('/playlists', {
+    method: 'POST',
+    body: JSON.stringify(data),
+  });
+}
+
+/**
+ * Update playlist
+ */
+export async function updatePlaylist(id: number, data: UpdatePlaylistInput): Promise<Playlist> {
+  return apiRequest(`/playlists/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
+}
+
+/**
+ * Delete playlist
+ */
+export async function deletePlaylist(id: number): Promise<void> {
+  await apiRequest(`/playlists/${id}`, {
+    method: 'DELETE',
+  });
+}
+
+/**
+ * Get tracks in playlist
+ */
+export async function getPlaylistTracks(id: number): Promise<{ playlist: Playlist; tracks: any[] }> {
+  return apiRequest(`/playlists/${id}/tracks`);
+}
+
+/**
+ * Add track to playlist
+ */
+export async function addTrackToPlaylist(playlistId: number, trackId: number): Promise<void> {
+  await apiRequest(`/playlists/${playlistId}/tracks`, {
+    method: 'POST',
+    body: JSON.stringify({ trackId }),
+  });
+}
+
+/**
+ * Remove track from playlist
+ */
+export async function removeTrackFromPlaylist(playlistId: number, trackId: number): Promise<void> {
+  await apiRequest(`/playlists/${playlistId}/tracks/${trackId}`, {
+    method: 'DELETE',
+  });
+}
+
+/**
+ * Reorder tracks in playlist
+ */
+export async function reorderPlaylistTracks(playlistId: number, trackIds: number[]): Promise<void> {
+  await apiRequest(`/playlists/${playlistId}/tracks/reorder`, {
+    method: 'PUT',
+    body: JSON.stringify({ trackIds }),
+  });
+}
+
+// ============================================================================
+// Analytics API Methods
+// ============================================================================
+
+export interface PlayEvent {
+  trackId: number;
+  durationPlayed?: number;
+  completed?: boolean;
+  source?: 'web' | 'mobile' | 'api';
+}
+
+export interface TrackStats {
+  trackId: number;
+  playCount: number;
+  lastPlayedAt: string | null;
+  firstPlayedAt: string | null;
+  totalPlayDuration: number;
+  completionRate: number;
+  isFavorite: boolean;
+}
+
+export interface ListeningStats {
+  totalPlays: number;
+  totalListeningTime: number;
+  uniqueTracks: number;
+  averageSessionDuration: number;
+  topGenres: Array<{ genre: string; count: number }>;
+}
+
+/**
+ * Record a play event
+ */
+export async function recordPlay(event: PlayEvent): Promise<void> {
+  try {
+    await apiRequest('/analytics/play', {
+      method: 'POST',
+      body: JSON.stringify(event),
+    });
+  } catch (error) {
+    // Silent fail - don't disrupt user experience
+    console.warn('Failed to record play event:', error);
+  }
+}
+
+/**
+ * Get track statistics
+ */
+export async function getTrackStats(trackId: number): Promise<TrackStats> {
+  return apiRequest(`/analytics/tracks/${trackId}/stats`);
+}
+
+/**
+ * Get popular tracks
+ */
+export async function getPopularTracks(limit = 20): Promise<{ tracks: any[] }> {
+  return apiRequest(`/analytics/popular?limit=${limit}`);
+}
+
+/**
+ * Get recently played tracks
+ */
+export async function getRecentlyPlayed(limit = 20): Promise<{ history: any[] }> {
+  return apiRequest(`/analytics/recent?limit=${limit}`);
+}
+
+/**
+ * Get overall listening statistics
+ */
+export async function getListeningStats(): Promise<ListeningStats> {
+  return apiRequest('/analytics/stats');
+}
+

@@ -112,9 +112,43 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView = 'home', onNavigate }) =
             </a>
           </li>
           <li className="sidebar__playlist-item">
-            <a 
-              href="#" 
-              className="sidebar__playlist-link" 
+            <a
+              href="#"
+              className={`sidebar__playlist-link ${currentView === 'playlists' ? 'sidebar__playlist-link--active' : ''}`}
+              onClick={handleNavClick('playlists')}
+            >
+              <span className="sidebar__nav-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
+                  <path d="M21 15V6"/>
+                  <path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/>
+                  <path d="M12 12H3"/>
+                  <path d="M16 6H3"/>
+                  <path d="M12 18H3"/>
+                </svg>
+              </span>
+              <span>My Playlists</span>
+            </a>
+          </li>
+          <li className="sidebar__playlist-item">
+            <a
+              href="#"
+              className={`sidebar__playlist-link ${currentView === 'analytics' ? 'sidebar__playlist-link--active' : ''}`}
+              onClick={handleNavClick('analytics')}
+            >
+              <span className="sidebar__nav-icon">
+                <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="20" height="20">
+                  <line x1="18" y1="20" x2="18" y2="10"/>
+                  <line x1="12" y1="20" x2="12" y2="4"/>
+                  <line x1="6" y1="20" x2="6" y2="14"/>
+                </svg>
+              </span>
+              <span>Analytics</span>
+            </a>
+          </li>
+          <li className="sidebar__playlist-item">
+            <a
+              href="#"
+              className="sidebar__playlist-link"
               onClick={handleNavClick('mixes')}
             >
               <span className="sidebar__nav-icon">
@@ -130,9 +164,9 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView = 'home', onNavigate }) =
             </a>
           </li>
           <li className="sidebar__playlist-item">
-            <a 
-              href="#" 
-              className="sidebar__playlist-link" 
+            <a
+              href="#"
+              className="sidebar__playlist-link"
               onClick={handleNavClick('upload')}
             >
               <span className="sidebar__nav-icon">
