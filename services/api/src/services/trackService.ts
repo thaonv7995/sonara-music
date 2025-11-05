@@ -32,6 +32,7 @@ export interface TrackPlayback {
 export interface TrackDetail {
   id: number;
   title: string;
+  userId: number | null; // Owner of the track
   album: TrackAlbum;
   artists: TrackArtist[];
   genres: TrackGenre[];
@@ -61,6 +62,7 @@ export interface TrackFilters {
   keySignature?: string;
   minEnergy?: number;
   maxEnergy?: number;
+  userId?: number; // Filter tracks by owner
   limit?: number;
   page?: number;
   sortBy?: 'createdAt' | 'title' | 'random' | 'playCount' | 'energy';
@@ -78,6 +80,7 @@ export interface CreateTrackShellInput {
   bitrateDefault?: number | null;
   artistRoles?: Array<{ id: number; role?: string }>;
   genreIds?: number[];
+  userId?: number | null; // User who owns this track
 }
 
 export interface UpdateTrackMetadataInput {
@@ -98,6 +101,7 @@ const mapTrackRow = (row: RowDataPacket): TrackDetail => {
   return {
     id: row.id as number,
     title: row.title as string,
+    userId: row.user_id ?? null,
     album: {
       id: row.album_id ? (row.album_id as number) : null,
       title: row.album_title ?? null,
@@ -258,6 +262,12 @@ export async function listTracks(filters: TrackFilters) {
     params.push(filters.maxEnergy);
   }
 
+  // Filter by user ownership
+  if (filters.userId !== undefined) {
+    whereClauses.push('t.user_id = ?');
+    params.push(filters.userId);
+  }
+
   const whereSql = whereClauses.length ? `WHERE ${whereClauses.join(' AND ')}` : '';
 
   const [countRows] = await pool.query<RowDataPacket[]>(
@@ -351,9 +361,10 @@ export async function createTrackShell(input: CreateTrackShellInput): Promise<nu
   return withTransaction(async (conn) => {
     const [result] = await conn.query<ResultSetHeader>(
       `INSERT INTO tracks
-        (title, album_id, primary_artist_id, release_year, duration_sec, status, source_type, source_ref, master_key, hls_master_key, bitrate_default)
-       VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, NULL, NULL, ?)`
+        (user_id, title, album_id, primary_artist_id, release_year, duration_sec, status, source_type, source_ref, master_key, hls_master_key, bitrate_default)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, NULL, NULL, ?)`
         , [
+          input.userId ?? null,
           input.title,
           input.albumId ?? unknownIds.albumId,
           input.primaryArtistId ?? unknownIds.artistId,
