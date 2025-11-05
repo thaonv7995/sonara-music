@@ -99,7 +99,6 @@ const ensureTrackExists = async (trackId: number) => {
 
 const ensureTrackOwnership = async (trackId: number, userId: number) => {
   const track = await ensureTrackExists(trackId);
-  // @ts-expect-error track may have userId from database
   if (track.userId && track.userId !== userId) {
     const error = new Error('Forbidden: You do not own this track');
     // @ts-expect-error attach status for express handler
