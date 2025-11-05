@@ -238,6 +238,11 @@ function App() {
   const [quickPickSeed, setQuickPickSeed] = useState(Date.now());
 
   useEffect(() => {
+    // Only load discovery tracks if authenticated
+    if (!isAuthenticated) {
+      return;
+    }
+
     const fetchDiscoveryTracks = async () => {
       const newlyAddedParams = new URLSearchParams({ limit: '20', sortBy: 'createdAt', sortOrder: 'desc' });
       const randomParams = new URLSearchParams({ limit: '10', sortBy: 'random' });
@@ -269,7 +274,7 @@ function App() {
     };
 
     fetchDiscoveryTracks();
-  }, [refreshToken]);
+  }, [refreshToken, isAuthenticated]);
 
   const FILTER_OPTIONS = ['For you', 'Favourites', 'Recently played', 'Queue'] as const;
   const [selectedFilter, setSelectedFilter] = useState<typeof FILTER_OPTIONS[number]>('For you');
@@ -352,6 +357,11 @@ function App() {
   }, [playCounts]);
 
   useEffect(() => {
+    // Only load tracks if authenticated
+    if (!isAuthenticated) {
+      return;
+    }
+
     const controller = new AbortController();
     const loadTracks = async () => {
       setLoading(true);
@@ -382,7 +392,7 @@ function App() {
 
     void loadTracks();
     return () => controller.abort();
-  }, [page, query, refreshToken]);
+  }, [page, query, refreshToken, isAuthenticated]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -500,6 +510,8 @@ function App() {
   }, []);
 
   useEffect(() => {
+    // Only load jobs if authenticated
+    if (!isAuthenticated) return;
     // Load jobs when Settings modal is open OR when Settings view is active
     if (!isSettingsOpen && !isQueueOpen && currentView !== 'settings') return;
     let cancelled = false;
@@ -525,7 +537,7 @@ function App() {
       cancelled = true;
       clearInterval(interval);
     };
-  }, [isSettingsOpen, isQueueOpen, currentView, refreshToken, jobsRefresh]);
+  }, [isSettingsOpen, isQueueOpen, currentView, refreshToken, jobsRefresh, isAuthenticated]);
 
   useEffect(() => {
     setJobsPage((prev) => {
