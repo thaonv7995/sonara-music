@@ -238,3 +238,32 @@ export async function changePassword(data: {
     body: JSON.stringify(data),
   });
 }
+
+// ============================================================================
+// Favorites API Methods
+// ============================================================================
+
+/**
+ * Get all favorite tracks
+ */
+export async function getFavorites(limit = 100, offset = 0): Promise<{ tracks: any[]; total: number }> {
+  return apiRequest(`/analytics/favorites?limit=${limit}&offset=${offset}`);
+}
+
+/**
+ * Add track to favorites
+ */
+export async function addFavorite(trackId: number): Promise<void> {
+  await apiRequest(`/analytics/favorites/${trackId}`, {
+    method: 'POST',
+  });
+}
+
+/**
+ * Remove track from favorites
+ */
+export async function removeFavorite(trackId: number): Promise<void> {
+  await apiRequest(`/analytics/favorites/${trackId}`, {
+    method: 'DELETE',
+  });
+}
