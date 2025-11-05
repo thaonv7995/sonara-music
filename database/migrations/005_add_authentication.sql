@@ -62,7 +62,7 @@ ALTER TABLE play_history
 INSERT INTO users (email, password_hash, username, display_name, role, email_verified)
 VALUES (
   'admin@example.com',
-  '$2b$10$rQ0LhNZ0h5YZ5JZYx5YZ5euK5h5YZ5JZYx5YZ5JZYx5YZ5JZYx5YZ5e',
+  '$2b$10$irn2uQB60BbVFhKGixyrre2t/l.K8CPdZNCtjGWJ2bAvxMibqPFzq',
   'admin',
   'Administrator',
   'admin',
