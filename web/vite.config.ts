@@ -5,7 +5,7 @@ export default defineConfig({
   plugins: [react()],
   define: {
     // Explicitly define env variables for client-side code
-    'import.meta.env.VITE_API_BASE': JSON.stringify(process.env.VITE_API_BASE || '/api'),
+    'import.meta.env.VITE_API_BASE': JSON.stringify(process.env.VITE_API_BASE || '/api/v1'),
   },
   server: {
     port: 5174,
