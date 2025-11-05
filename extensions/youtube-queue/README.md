@@ -279,6 +279,29 @@ chrome.runtime.sendMessage({ type: 'CHECK_TRACK', url: '...' })
 
 ## 📝 Changelog
 
+### v1.0.0 (2024-11-05) 🎉 **PRODUCTION RELEASE**
+
+**First stable production release!** The extension is now production-ready with a complete, secure authentication system.
+
+#### What's Ready for Production:
+- ✅ **Full-featured authentication** - Complete login/logout system with token management
+- ✅ **Auto token refresh** - Seamless 15-minute access token refresh
+- ✅ **7-day persistent sessions** - Stay logged in with secure refresh tokens
+- ✅ **Production-grade security** - Encrypted token storage, no password persistence
+- ✅ **Robust error handling** - Retry logic with exponential backoff
+- ✅ **Clean architecture** - Modular, maintainable, well-documented codebase
+- ✅ **User-friendly UI** - Modern settings page with profile display
+- ✅ **Smart duplicate detection** - Prevents re-queueing existing tracks
+- ✅ **Visual feedback** - Toast notifications and button states
+
+#### Why v1.0.0:
+This release marks the extension as **production-ready** and **feature-complete** for its core functionality. All major features have been implemented, tested, and documented. The codebase is stable, secure, and ready for daily use.
+
+#### Upgrade from v0.3.0:
+No breaking changes. Simply reload the extension in Chrome.
+
+---
+
 ### v0.3.0 (2024-11-05)
 - ✨ **MAJOR**: Added full login authentication system
 - ✨ Login with username/password (no more manual token entry!)
