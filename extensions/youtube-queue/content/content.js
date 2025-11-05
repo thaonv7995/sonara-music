@@ -4,7 +4,7 @@
  */
 
 // Use dynamic imports to work around Chrome Extension ES module limitations
-let YouTubePlatform, StateManager, UIManager, AVAILABILITY_STATE;
+let YouTubePlatform, StateManager, UIManager, AVAILABILITY_STATE, HistoryManager;
 
 (async function() {
   try {
@@ -12,18 +12,21 @@ let YouTubePlatform, StateManager, UIManager, AVAILABILITY_STATE;
       youtubeModule,
       stateModule,
       uiModule,
-      constantsModule
+      constantsModule,
+      historyModule
     ] = await Promise.all([
       import(chrome.runtime.getURL('content/platforms/youtube.js')),
       import(chrome.runtime.getURL('content/state.js')),
       import(chrome.runtime.getURL('content/ui.js')),
-      import(chrome.runtime.getURL('shared/constants.js'))
+      import(chrome.runtime.getURL('shared/constants.js')),
+      import(chrome.runtime.getURL('shared/history-manager.js'))
     ]);
 
     YouTubePlatform = youtubeModule.default;
     StateManager = stateModule.default;
     UIManager = uiModule.default;
     AVAILABILITY_STATE = constantsModule.AVAILABILITY_STATE;
+    HistoryManager = historyModule.default;
 
     console.log('[Personal Music Extension] Content script loaded on', window.location.href);
     
@@ -136,6 +139,17 @@ function initialize() {
           : 'Queued';
 
       UIManager.showToast(`${statusLabel} for ingestion`, true);
+
+      // Save to history
+      const videoId = YouTubePlatform.getVideoId();
+      const thumbnail = videoId ? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` : null;
+      await HistoryManager.addEntry({
+        url: payload.url,
+        title: payload.title,
+        videoId: videoId || '',
+        thumbnail: thumbnail,
+        status: data.status || 'queued',
+      });
 
       // Increment session queue counter
       if (data.status !== 'already_queued') {
@@ -256,9 +270,21 @@ function initialize() {
           chrome.runtime.sendMessage({
             type: 'QUEUE_VIDEO',
             payload: payload,
-          }).then(response => {
+          }).then(async response => {
             if (response.success) {
               UIManager.showToast('Queued for ingestion', true);
+
+              // Save to history
+              const videoId = YouTubePlatform.getVideoId();
+              const thumbnail = videoId ? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg` : null;
+              await HistoryManager.addEntry({
+                url: payload.url,
+                title: payload.title,
+                videoId: videoId || '',
+                thumbnail: thumbnail,
+                status: response.data?.status || 'queued',
+              });
+
               checkExistingTrack(true);
             } else {
               UIManager.showToast('Failed to queue video', false);

@@ -12,7 +12,8 @@
     }
 
     body {
-      width: 320px;
+      width: 400px;
+      max-height: 600px;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
       background: linear-gradient(135deg, #0B0D17 0%, #1a1d2e 100%);
       color: #e8e9ed;
@@ -27,7 +28,7 @@
     .logo {
       display: flex;
       align-items: center;
-      gap: 8px;
+      justify-content: space-between;
       margin-bottom: 12px;
     }
 
@@ -85,8 +86,63 @@
       font-weight: 500;
     }
 
-    .content {
+    /* Tabs */
+    .tabs {
+      display: flex;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(26, 29, 46, 0.6);
+    }
+
+    .tab {
+      flex: 1;
+      padding: 12px;
+      text-align: center;
+      font-size: 13px;
+      font-weight: 600;
+      color: #a0a3bd;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      border-bottom: 2px solid transparent;
+    }
+
+    .tab:hover {
+      background: rgba(255, 255, 255, 0.05);
+      color: #e8e9ed;
+    }
+
+    .tab.active {
+      color: #67BBFF;
+      border-bottom-color: #67BBFF;
+      background: rgba(103, 187, 255, 0.05);
+    }
+
+    .tab-content {
+      display: none;
       padding: 16px;
+      max-height: 450px;
+      overflow-y: auto;
+    }
+
+    .tab-content.active {
+      display: block;
+    }
+
+    /* Custom scrollbar */
+    .tab-content::-webkit-scrollbar {
+      width: 6px;
+    }
+
+    .tab-content::-webkit-scrollbar-track {
+      background: rgba(11, 13, 23, 0.6);
+    }
+
+    .tab-content::-webkit-scrollbar-thumb {
+      background: rgba(103, 187, 255, 0.3);
+      border-radius: 3px;
+    }
+
+    .tab-content::-webkit-scrollbar-thumb:hover {
+      background: rgba(103, 187, 255, 0.5);
     }
 
     .section {
@@ -145,10 +201,21 @@
       background: rgba(255, 255, 255, 0.1);
     }
 
-    .stats {
+    .btn-danger {
+      background: rgba(235, 87, 87, 0.2);
+      color: #eb5757;
+      border: 1px solid rgba(235, 87, 87, 0.3);
+    }
+
+    .btn-danger:hover {
+      background: rgba(235, 87, 87, 0.3);
+    }
+
+    .stats-grid {
       display: grid;
       grid-template-columns: 1fr 1fr;
       gap: 8px;
+      margin-bottom: 12px;
     }
 
     .stat-card {
@@ -160,7 +227,7 @@
     }
 
     .stat-value {
-      font-size: 20px;
+      font-size: 24px;
       font-weight: 700;
       color: #67BBFF;
       margin-bottom: 4px;
@@ -206,9 +273,101 @@
       font-weight: 600;
     }
 
+    /* History List */
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .history-item {
+      background: rgba(11, 13, 23, 0.6);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      gap: 10px;
+      transition: all 0.2s ease;
+    }
+
+    .history-item:hover {
+      background: rgba(11, 13, 23, 0.8);
+      border-color: rgba(103, 187, 255, 0.3);
+    }
+
+    .history-thumbnail {
+      width: 80px;
+      height: 45px;
+      border-radius: 4px;
+      object-fit: cover;
+      background: rgba(26, 29, 46, 0.8);
+      flex-shrink: 0;
+    }
+
+    .history-details {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .history-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: #e8e9ed;
+      margin-bottom: 4px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .history-meta {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      font-size: 11px;
+      color: #a0a3bd;
+    }
+
+    .history-status {
+      padding: 2px 6px;
+      border-radius: 4px;
+      font-size: 10px;
+      font-weight: 600;
+    }
+
+    .history-status.queued {
+      background: rgba(58, 199, 138, 0.2);
+      color: #3ac78a;
+    }
+
+    .history-status.already_queued {
+      background: rgba(235, 87, 87, 0.2);
+      color: #eb5757;
+    }
+
+    .history-status.requeued {
+      background: rgba(255, 184, 0, 0.2);
+      color: #ffb800;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 40px 20px;
+      color: #a0a3bd;
+    }
+
+    .empty-state-icon {
+      font-size: 48px;
+      margin-bottom: 12px;
+      opacity: 0.5;
+    }
+
+    .empty-state-text {
+      font-size: 13px;
+    }
+
     .login-prompt {
       text-align: center;
-      padding: 20px;
+      padding: 40px 20px;
     }
 
     .login-prompt-icon {
@@ -222,15 +381,6 @@
       margin-bottom: 16px;
     }
 
-    .footer {
-      padding: 12px 16px;
-      background: rgba(26, 29, 46, 0.8);
-      border-top: 1px solid rgba(255, 255, 255, 0.1);
-      font-size: 11px;
-      color: #a0a3bd;
-      text-align: center;
-    }
-
     .hidden {
       display: none !important;
     }
@@ -241,8 +391,8 @@
   <div class="header">
     <div class="logo">
       <span class="logo-text">Personal Music</span>
+      <span id="authStatusBadge" class="status-badge logged-out">Not Logged In</span>
     </div>
-    <div id="authStatusBadge" class="status-badge logged-out">Not Logged In</div>
 
     <!-- User Info (shown when logged in) -->
     <div id="userInfoSection" class="user-info hidden">
@@ -257,61 +407,116 @@
     </div>
   </div>
 
-  <!-- Content -->
-  <div class="content">
-    <!-- Login Prompt (shown when not logged in) -->
-    <div id="loginPrompt" class="login-prompt hidden">
-      <div class="login-prompt-icon">🔐</div>
-      <div class="login-prompt-text">Please login to start queueing videos</div>
-      <button id="openSettingsBtn" class="btn btn-primary">Open Settings</button>
+  <!-- Tabs -->
+  <div class="tabs">
+    <div class="tab active" data-tab="overview">Overview</div>
+    <div class="tab" data-tab="history">History</div>
+    <div class="tab" data-tab="stats">Stats</div>
+  </div>
+
+  <!-- Login Prompt (shown when not logged in) -->
+  <div id="loginPrompt" class="login-prompt hidden">
+    <div class="login-prompt-icon">🔐</div>
+    <div class="login-prompt-text">Please login to start queueing videos</div>
+    <button id="openSettingsBtn" class="btn btn-primary">Open Settings</button>
+  </div>
+
+  <!-- Tab: Overview -->
+  <div id="tab-overview" class="tab-content active">
+    <!-- Quick Stats -->
+    <div class="section">
+      <div class="section-title">Quick Stats</div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value" id="sessionQueues">0</div>
+          <div class="stat-label">This Session</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value">v1.2.0</div>
+          <div class="stat-label">Version</div>
+        </div>
+      </div>
     </div>
 
-    <!-- Main Content (shown when logged in) -->
-    <div id="mainContent" class="hidden">
-      <!-- Stats Section -->
-      <div class="section">
-        <div class="section-title">Quick Stats</div>
-        <div class="stats">
-          <div class="stat-card">
-            <div class="stat-value" id="sessionQueues">0</div>
-            <div class="stat-label">This Session</div>
-          </div>
-          <div class="stat-card">
-            <div class="stat-value">v1.1.0</div>
-            <div class="stat-label">Version</div>
-          </div>
+    <!-- Keyboard Shortcuts -->
+    <div class="section">
+      <div class="section-title">Shortcuts</div>
+      <div class="shortcuts">
+        <div class="shortcut-item">
+          <span class="shortcut-label">Queue current video</span>
+          <span class="shortcut-key">Ctrl+Shift+Q</span>
+        </div>
+        <div class="shortcut-item">
+          <span class="shortcut-label">Context menu</span>
+          <span class="shortcut-key">Right-click</span>
         </div>
       </div>
+    </div>
 
-      <!-- Keyboard Shortcuts -->
-      <div class="section">
-        <div class="section-title">Shortcuts</div>
-        <div class="shortcuts">
-          <div class="shortcut-item">
-            <span class="shortcut-label">Queue current video</span>
-            <span class="shortcut-key">Ctrl+Shift+Q</span>
-          </div>
-          <div class="shortcut-item">
-            <span class="shortcut-label">Context menu</span>
-            <span class="shortcut-key">Right-click</span>
-          </div>
-        </div>
-      </div>
-
-      <!-- Quick Actions -->
-      <div class="section">
-        <div class="section-title">Quick Actions</div>
-        <div class="quick-actions">
-          <button id="openSettingsBtn2" class="btn btn-secondary">⚙️ Settings</button>
-          <button id="logoutBtn" class="btn btn-secondary">🚪 Logout</button>
-        </div>
+    <!-- Quick Actions -->
+    <div class="section">
+      <div class="section-title">Quick Actions</div>
+      <div class="quick-actions">
+        <button id="openSettingsBtn2" class="btn btn-secondary">⚙️ Settings</button>
+        <button id="logoutBtn" class="btn btn-secondary">🚪 Logout</button>
       </div>
     </div>
   </div>
 
-  <!-- Footer -->
-  <div class="footer">
-    Personal Music Extension
+  <!-- Tab: History -->
+  <div id="tab-history" class="tab-content">
+    <div class="section">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <div class="section-title" style="margin-bottom: 0;">Recent Queues</div>
+        <button id="clearHistoryBtn" class="btn btn-danger" style="padding: 6px 12px; font-size: 11px;">Clear</button>
+      </div>
+      <div id="historyList" class="history-list">
+        <!-- History items will be inserted here -->
+      </div>
+      <div id="historyEmpty" class="empty-state hidden">
+        <div class="empty-state-icon">📜</div>
+        <div class="empty-state-text">No queue history yet<br>Start queueing videos to see them here</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Tab: Stats -->
+  <div id="tab-stats" class="tab-content">
+    <div class="section">
+      <div class="section-title">All-Time Statistics</div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value" id="statsTotal">0</div>
+          <div class="stat-label">Total Queued</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="statsLast24h">0</div>
+          <div class="stat-label">Last 24h</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="statsLast7days">0</div>
+          <div class="stat-label">Last 7 Days</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" id="statsLast30days">0</div>
+          <div class="stat-label">Last 30 Days</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="section">
+      <div class="section-title">Status Breakdown</div>
+      <div class="stats-grid">
+        <div class="stat-card">
+          <div class="stat-value" style="color: #3ac78a;" id="statsSuccess">0</div>
+          <div class="stat-label">Queued</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-value" style="color: #eb5757;" id="statsAlreadyQueued">0</div>
+          <div class="stat-label">Already Queued</div>
+        </div>
+      </div>
+    </div>
   </div>
 
   <script src="popup.js" type="module"></script>
