@@ -27,17 +27,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === 'CHECK_TRACK') {
     console.log('[Background] Checking track:', message.url);
     ApiClient.checkExistingTrack(message.url)
-      .then(response => {
-        if (response.ok) {
-          return response.json().then(data => ({
+      .then(data => {
+        if (data) {
+          return {
             exists: true,
             status: data.status,
             sourceRef: data.sourceRef,
-          }));
-        } else if (response.status === 404) {
-          return { exists: false };
+          };
         } else {
-          throw new Error(`API responded with ${response.status}`);
+          return { exists: false };
         }
       })
       .then(result => {

@@ -100,11 +100,16 @@ class ApiClient {
         });
 
         // 404 is expected when track doesn't exist
-        if (!response.ok && response.status !== 404) {
+        if (response.status === 404) {
+          return null;
+        }
+
+        if (!response.ok) {
           throw new Error(`API responded with ${response.status}`);
         }
 
-        return response;
+        const json = await response.json();
+        return json.data || json;
       },
       {
         maxAttempts: 2, // Only retry once for checks
@@ -138,7 +143,8 @@ class ApiClient {
           throw new Error(`API responded with ${response.status}: ${errorText}`);
         }
 
-        return response.json().catch(() => ({}));
+        const json = await response.json().catch(() => ({}));
+        return json.data || json;
       },
       {
         maxAttempts: 3,
