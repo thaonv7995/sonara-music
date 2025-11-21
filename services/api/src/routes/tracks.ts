@@ -26,6 +26,7 @@ import {
   findTrackByYoutubeVideoId,
   resetTrackForIngestion
 } from '../services/trackService.js';
+import { formatSuccessResponse } from '../utils/errors.js';
 import type { TrackDetail, TrackSourceType } from '../services/trackService.js';
 import { buildSourceRef } from '../utils/sourceRef.js';
 import type { SourceRefInfo } from '../utils/sourceRef.js';
@@ -155,7 +156,7 @@ tracksRouter.get('/tracks', optionalAuth, validateQuery(listTracksQuerySchema), 
       sortBy: sortBy,
       sortOrder: sortOrder
     });
-    res.json(response);
+    res.json(formatSuccessResponse(response));
   } catch (error) {
     next(error);
   }
@@ -166,7 +167,7 @@ tracksRouter.get('/tracks/:id', validateNumericParam('id'), async (req, res, nex
     const id = Number(req.params.id);
     const track = await getTrackById(id);
     if (!track) return res.status(404).json({ message: 'Not found' });
-    res.json(track);
+    res.json(formatSuccessResponse(track));
   } catch (error) {
     next(error);
   }
@@ -190,7 +191,7 @@ tracksRouter.get('/tracks/source', async (req, res, next) => {
     let track = await findTrackBySourceFlexible(sourceType, refInfo);
     if (!track) return res.status(404).json({ message: 'Not found' });
     track = await ensureNormalizedSourceRef(track, refInfo.sourceRef);
-    res.json({ ...track, provider: refInfo.provider });
+    res.json(formatSuccessResponse({ ...track, provider: refInfo.provider }));
   } catch (error) {
     next(error);
   }
@@ -216,7 +217,7 @@ tracksRouter.post('/tracks', requireAuth, async (req, res, next) => {
       genreIds: Array.isArray(genreIds) ? genreIds.map((g: unknown) => Number(g)) : undefined,
       userId
     });
-    res.status(201).json({ id: trackId });
+    res.status(201).json(formatSuccessResponse({ id: trackId }));
   } catch (error) {
     next(error);
   }
@@ -249,7 +250,7 @@ tracksRouter.post('/tracks/:id/metadata', requireAuth, validateNumericParam('id'
 
     const updated = await updateTrackMetadata(id, metadataPayload);
     if (!updated) return res.status(404).json({ message: 'Not found' });
-    res.json(updated);
+    res.json(formatSuccessResponse(updated));
   } catch (error) {
     next(error);
   }
@@ -291,7 +292,7 @@ tracksRouter.post('/tracks/:id/upload', requireAuth, validateNumericParam('id'),
     await putObject(masterKey, req.file.buffer, req.file.size, { 'Content-Type': req.file.mimetype });
     await setTrackMasterKey(trackId, masterKey);
     const jobId = await enqueueIngestionJob('upload', { trackId, masterKey });
-    res.status(202).json({ trackId, jobId, masterKey });
+    res.status(202).json(formatSuccessResponse({ trackId, jobId, masterKey }));
   } catch (error) {
     next(error);
   }
@@ -308,7 +309,7 @@ tracksRouter.post('/ingest/upload', requireAuth, uploadLimiter, upload.single('f
     await putObject(masterKey, req.file.buffer, req.file.size, { 'Content-Type': req.file.mimetype });
     await setTrackMasterKey(trackId, masterKey);
     const jobId = await enqueueIngestionJob('upload', { trackId, masterKey });
-    res.status(201).json({ trackId, jobId, masterKey });
+    res.status(201).json(formatSuccessResponse({ trackId, jobId, masterKey }));
   } catch (error) {
     next(error);
   }
@@ -330,13 +331,13 @@ tracksRouter.post('/ingest/link', requireAuth, validateBody(ingestEmbedSchema), 
       existingTrack = await ensureNormalizedSourceRef(existingTrack, refInfo.sourceRef);
       const activeJob = await findActiveJobForTrack(existingTrack.id);
       if (activeJob) {
-        return res.status(200).json({
+        return res.status(200).json(formatSuccessResponse({
           trackId: existingTrack.id,
           jobId: activeJob.id,
           status: 'already_queued',
           sourceRef: existingTrack.sourceRef,
           provider
-        });
+        }));
       }
       await resetTrackForIngestion(existingTrack.id);
       const jobId = await enqueueIngestionJob('embed_only', {
@@ -347,13 +348,13 @@ tracksRouter.post('/ingest/link', requireAuth, validateBody(ingestEmbedSchema), 
         license,
         provider
       });
-      return res.status(202).json({
+      return res.status(202).json(formatSuccessResponse({
         trackId: existingTrack.id,
         jobId,
         status: 'requeued',
         sourceRef: refInfo.sourceRef,
         provider
-      });
+      }));
     }
 
     const trackId = await createTrackShell({
@@ -370,13 +371,13 @@ tracksRouter.post('/ingest/link', requireAuth, validateBody(ingestEmbedSchema), 
       license,
       provider
     });
-    res.status(201).json({
+    res.status(201).json(formatSuccessResponse({
       trackId,
       jobId,
       status: 'queued',
       sourceRef: refInfo.sourceRef,
       provider
-    });
+    }));
   } catch (error) {
     next(error);
   }
@@ -389,7 +390,7 @@ tracksRouter.get('/ingest/jobs', async (req, res, next) => {
     const safeLimit = Math.min(Math.max(limit, 1), 50);
     const safeOffset = Math.max(offset, 0);
     const jobs = await listRecentJobs(safeLimit, safeOffset);
-    res.json({ items: jobs });
+    res.json(formatSuccessResponse({ items: jobs }));
   } catch (error) {
     next(error);
   }
@@ -400,8 +401,8 @@ tracksRouter.get('/tracks/:id/stream', async (req, res, next) => {
     const id = Number(req.params.id);
     const track = await getTrackById(id);
     if (!track) return res.status(404).json({ message: 'Not found' });
-    if (!track.playback) return res.json({ status: track.status });
-    res.json(track.playback);
+    if (!track.playback) return res.json(formatSuccessResponse({ status: track.status }));
+    res.json(formatSuccessResponse(track.playback));
   } catch (error) {
     next(error);
   }
@@ -461,7 +462,7 @@ tracksRouter.post('/tracks/:id/hls', async (req, res, next) => {
     if (!hlsMasterKey) return res.status(400).json({ message: 'hlsMasterKey is required' });
     await setTrackHlsKey(id, hlsMasterKey, durationSec ? Number(durationSec) : null);
     const track = await getTrackById(id);
-    res.json(track);
+    res.json(formatSuccessResponse(track));
   } catch (error) {
     next(error);
   }

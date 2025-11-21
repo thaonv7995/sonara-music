@@ -11,6 +11,7 @@ import { autoGenerateMix } from '../services/autoMixService.js';
 import { enqueueIngestionJob } from '../services/ingestionService.js';
 import { getObject } from '../utils/storage.js';
 import { logger } from '../utils/logger.js';
+import { formatSuccessResponse } from '../utils/errors.js';
 
 export const mixesRouter = Router();
 
@@ -66,15 +67,15 @@ mixesRouter.post('/',
     try {
       const input = req.body;
       const mixId = await createMix(input);
-      
+
       // Enqueue mix processing job
       const jobId = await enqueueIngestionJob('mix_tracks', { mixId });
-      
-      res.status(201).json({
+
+      res.status(201).json(formatSuccessResponse({
         mixId,
         jobId,
         status: 'queued'
-      });
+      }));
     } catch (error) {
       next(error);
     }
@@ -90,7 +91,7 @@ mixesRouter.post('/auto',
   async (req, res, next) => {
     try {
       const { count, filters } = req.body;
-      
+
       // Auto-generate mix
       const { mixId, trackIds } = await autoGenerateMix({
         count,
@@ -102,17 +103,17 @@ mixesRouter.post('/auto',
         maxEnergy: filters?.maxEnergy,
         energyFlow: filters?.energyFlow
       });
-      
+
       // Enqueue mix processing job
       const jobId = await enqueueIngestionJob('mix_tracks', { mixId });
-      
-      res.status(201).json({
+
+      res.status(201).json(formatSuccessResponse({
         mixId,
         jobId,
         trackIds,
         status: 'queued',
         message: 'Auto-mix created and queued for processing'
-      });
+      }));
     } catch (error) {
       next(error);
     }
@@ -133,9 +134,9 @@ mixesRouter.get('/',
         page: req.query.page ? Number(req.query.page) : undefined,
         limit: req.query.limit ? Number(req.query.limit) : undefined
       };
-      
+
       const result = await listMixes(filters);
-      res.json(result);
+      res.json(formatSuccessResponse(result));
     } catch (error) {
       next(error);
     }
@@ -152,17 +153,17 @@ mixesRouter.get('/:id',
     try {
       const mixId = Number(req.params.id);
       const mix = await getMixById(mixId);
-      
+
       if (!mix) {
         return res.status(404).json({ message: 'Mix not found' });
       }
-      
+
       const mixTracks = await getMixTracks(mixId);
-      
-      res.json({
+
+      res.json(formatSuccessResponse({
         ...mix,
         tracks: mixTracks
-      });
+      }));
     } catch (error) {
       next(error);
     }
@@ -179,15 +180,15 @@ mixesRouter.get('/:id/audio',
     try {
       const mixId = Number(req.params.id);
       const mix = await getMixById(mixId);
-      
+
       if (!mix) {
         return res.status(404).json({ message: 'Mix not found' });
       }
-      
+
       if (mix.status !== 'ready' || !mix.hlsMasterKey) {
         return res.status(400).json({ message: 'Mix is not ready for playback' });
       }
-      
+
       // Similar to track streaming, serve HLS playlist
       const stream = await getObject(mix.hlsMasterKey);
       res.setHeader('Content-Type', 'application/vnd.apple.mpegurl');
@@ -208,11 +209,11 @@ mixesRouter.delete('/:id',
     try {
       const mixId = Number(req.params.id);
       const mix = await getMixById(mixId);
-      
+
       if (!mix) {
         return res.status(404).json({ message: 'Mix not found' });
       }
-      
+
       await deleteMix(mixId);
       res.status(204).send();
     } catch (error) {

@@ -25,6 +25,7 @@ class Track {
     required this.title,
     required this.status,
     this.artists = const [],
+    this.genres = const [],
     this.playback,
     this.durationSec,
     this.albumTitle,
@@ -40,6 +41,9 @@ class Track {
         status: (json['status'] as String?) ?? 'pending',
         artists: (json['artists'] as List<dynamic>? ?? [])
             .map((artist) => TrackArtist.fromJson(artist as Map<String, dynamic>))
+            .toList(),
+        genres: (json['genres'] as List<dynamic>? ?? [])
+            .map((genre) => TrackGenre.fromJson(genre as Map<String, dynamic>))
             .toList(),
         playback: json['playback'] == null
             ? null
@@ -60,6 +64,7 @@ class Track {
   final String title;
   final String status;
   final List<TrackArtist> artists;
+  final List<TrackGenre> genres;
   final TrackPlayback? playback;
   String? get playbackUrl => playback?.url;
   final int? durationSec;
@@ -74,6 +79,7 @@ class Track {
         'title': title,
         'status': status,
         'artists': artists.map((a) => a.toJson()).toList(),
+        'genres': genres.map((g) => g.toJson()).toList(),
         'playback': playback?.toJson(),
         'durationSec': durationSec,
         'album': albumTitle,
@@ -101,6 +107,23 @@ class TrackArtist {
         'id': id,
         'name': name,
         'role': role,
+      };
+}
+
+class TrackGenre {
+  TrackGenre({required this.id, required this.name});
+
+  factory TrackGenre.fromJson(Map<String, dynamic> json) => TrackGenre(
+        id: json['id'] as int? ?? -1,
+        name: (json['name'] as String?) ?? 'Unknown Genre',
+      );
+
+  final int id;
+  final String name;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
       };
 }
 

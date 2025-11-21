@@ -247,7 +247,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _init() async {
     print('🚀 AppState: _init() called');
-    // KHÔNG set _loading = true ở đây vì loadTracks() có guard
+    await _apiService.init();
     final session = await AudioSession.instance;
     await session.configure(const AudioSessionConfiguration.music());
 
@@ -403,6 +403,31 @@ class AppState extends ChangeNotifier {
       _jobsLoading = false;
       notifyListeners();
     }
+  }
+
+  Future<void> login(String username, String password) async {
+    try {
+      _loading = true;
+      notifyListeners();
+      await _apiService.login(username, password);
+      await loadTracks();
+      await loadJobs();
+    } catch (e) {
+      _error = e.toString();
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> logout() async {
+    await _apiService.logout();
+    _tracks.clear();
+    _queue.clear();
+    _history.clear();
+    _favorites.clear();
+    _jobs.clear();
+    notifyListeners();
   }
 
   Future<String?> uploadLocalTrack({

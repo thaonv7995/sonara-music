@@ -222,7 +222,7 @@ function App() {
   const [editingTitle, setEditingTitle] = useState('');
   const [actionMenu, setActionMenu] = useState<{ track: Track; x: number; y: number } | null>(null);
   const [showMixCreator, setShowMixCreator] = useState(false);
-  
+
   const [totalTracks, setTotalTracks] = useState(0);
   const [playCounts, setPlayCounts] = useState<Record<number, number>>(() => {
     if (typeof window === 'undefined') return {};
@@ -314,11 +314,11 @@ function App() {
   useEffect(() => {
     if (loading) return;
     if (tracks.length >= totalTracks) {
-        observer.current?.disconnect();
+      observer.current?.disconnect();
     } else {
-        if (loader.current) {
-            observer.current?.observe(loader.current);
-        }
+      if (loader.current) {
+        observer.current?.observe(loader.current);
+      }
     }
   }, [loading, tracks.length, totalTracks]);
 
@@ -400,7 +400,7 @@ function App() {
 
     // Check if current is a Mix or Track
     const isMix = currentMix !== null;
-    const playback = isMix 
+    const playback = isMix
       ? (currentMix.hlsMasterKey ? { type: 'hls' as const, url: currentMix.hlsMasterKey } : null)
       : (current && 'playback' in current ? current.playback : null);
 
@@ -554,7 +554,7 @@ function App() {
 
   const jobErrorMap = useMemo(() => {
     const map = new Map<number, string>();
-    jobs.forEach((job:any) => {
+    jobs.forEach((job: any) => {
       if (job.trackId && job.errMsg) {
         map.set(job.trackId, job.errMsg);
       }
@@ -565,7 +565,7 @@ function App() {
   const buildPrioritizedList = useCallback(
     (source: Track[], seed: number) => {
       if (source.length === 0) return [];
-      
+
       // Convert to tracks with timestamps for scoring
       const sourceWithTimestamps: TrackWithTimestamp[] = source.map(track => {
         const historyEntry = history.find(h => h.id === track.id);
@@ -578,7 +578,7 @@ function App() {
       // Build scoring context
       const recentHistory: TrackWithTimestamp[] = history.slice(-12);
       const favoritesSet = new Set(favorites);
-      
+
       const context: ScoringContext = {
         currentTrack: current && 'artists' in current ? current : null,
         recentHistory,
@@ -588,7 +588,7 @@ function App() {
 
       // Score all tracks
       const scored = scoreAndSortTracks(sourceWithTimestamps, context);
-      
+
       // Apply seed-based shuffling within score ranges to maintain variety
       // Group by score ranges and shuffle within each group
       const scoreGroups = new Map<number, Track[]>();
@@ -604,7 +604,7 @@ function App() {
       // Shuffle within each score group and combine
       const result: Track[] = [];
       const sortedGroups = Array.from(scoreGroups.entries()).sort((a, b) => b[0] - a[0]);
-      
+
       for (const [scoreGroup, tracks] of sortedGroups) {
         const shuffled = shuffleTracksList(tracks, seed + scoreGroup);
         result.push(...shuffled);
@@ -625,18 +625,18 @@ function App() {
 
   // Track previous quick picks to avoid repetition in same session
   const previousQuickPicksRef = useRef<Set<number>>(new Set());
-  
+
   const quickPickTracks = useMemo(() => {
     const prioritized = buildPrioritizedList(quickPickSource, quickPickSeed);
     if (prioritized.length === 0) {
       previousQuickPicksRef.current.clear();
       return [];
     }
-    
+
     // Filter out tracks shown in previous quick picks for better rotation
     const availableForPicks = prioritized.filter(t => !previousQuickPicksRef.current.has(t.id));
     const source = availableForPicks.length >= QUICK_PICK_SIZE ? availableForPicks : prioritized;
-    
+
     // If we filtered everything out, clear the exclusion set
     if (source.length === 0) {
       previousQuickPicksRef.current.clear();
@@ -647,21 +647,21 @@ function App() {
       picks.forEach(t => previousQuickPicksRef.current.add(t.id));
       return picks;
     }
-    
+
     // Rotate based on seed for variety
     const startIndex = quickPickSeed % source.length;
     const rotated = [...source.slice(startIndex), ...source.slice(0, startIndex)];
     const picks = rotated.slice(0, QUICK_PICK_SIZE);
-    
+
     // Update ref to track these picks
     picks.forEach(t => previousQuickPicksRef.current.add(t.id));
-    
+
     // Clean up ref if it gets too large (keep last 20)
     if (previousQuickPicksRef.current.size > 20) {
       const recentIds = new Set(picks.map(t => t.id));
       previousQuickPicksRef.current = recentIds;
     }
-    
+
     return picks;
   }, [buildPrioritizedList, quickPickSeed, quickPickSource]);
 
@@ -845,7 +845,7 @@ function App() {
       // Build scoring context
       const recentHistory: TrackWithTimestamp[] = history.slice(-12);
       const favoritesSet = new Set(favorites);
-      
+
       const context: ScoringContext = {
         currentTrack: current && 'artists' in current ? current : null,
         recentHistory,
@@ -857,7 +857,7 @@ function App() {
       const excludedIds = new Set<number>();
       if (current) excludedIds.add(current.id);
       queueSnapshot.forEach((item) => excludedIds.add(item.id));
-      
+
       const filteredCandidates = candidatesWithTimestamps.filter(
         track => !excludedIds.has(track.id)
       );
@@ -868,14 +868,14 @@ function App() {
           track => !current || track.id !== current.id
         );
         if (minimalCandidates.length === 0) return null;
-        
+
         const scored = scoreAndSortTracks(minimalCandidates, context);
         return scored.length > 0 ? scored[0].track : null;
       }
 
       // Score and sort candidates
       const scored = scoreAndSortTracks(filteredCandidates, context);
-      
+
       // Return top scored track
       return scored.length > 0 ? scored[0].track : null;
     },
@@ -898,7 +898,7 @@ function App() {
       setQueue((prev) => {
         // Don't advance if playing a mix
         if (currentMix) return prev;
-        
+
         const now = Date.now();
         if (prev.length === 0) {
           setHistory((hist) => {
@@ -977,7 +977,7 @@ function App() {
   const handlePrev = () => {
     // Don't handle prev if playing a mix
     if (currentMix) return;
-    
+
     setHistory((prev) => {
       if (prev.length === 0) return prev;
       // History structure: [oldest, ..., newest] where newest is the current track that was just added
@@ -987,7 +987,7 @@ function App() {
       const nextHistory = [...prev];
       nextHistory.pop(); // Remove current track from history
       if (nextHistory.length === 0) return prev; // Can't go back further
-      
+
       const previous = nextHistory[nextHistory.length - 1]; // Get the last element as previous
       if (previous) {
         // Extract just the Track part (without lastPlayedAt)
@@ -1024,7 +1024,7 @@ function App() {
   };
 
   const [uploadMode, setUploadMode] = useState<'link' | 'file'>('link');
-  
+
   const openUploadModal = () => {
     setUploadState({ status: 'idle', message: null });
     setLinkState({ status: 'idle', message: null });
@@ -1239,17 +1239,17 @@ function App() {
       setInfoMessage('Nothing to shuffle');
       return;
     }
-    
+
     // Exclude current track (still exclude this to avoid immediate repeat)
     const excludedIds = new Set<number>();
     if (current) excludedIds.add(current.id);
-    
+
     const availableTracks = base.filter((track) => !excludedIds.has(track.id));
     if (availableTracks.length === 0) {
       setInfoMessage('Nothing to shuffle');
       return;
     }
-    
+
     // Use buildPrioritizedList which now uses scoring system with diversity
     // Scoring system already handles recent history penalties
     const prioritized = buildPrioritizedList(availableTracks, Date.now());
@@ -1257,7 +1257,7 @@ function App() {
       setInfoMessage('Nothing to shuffle');
       return;
     }
-    
+
     // buildPrioritizedList already includes shuffling within score groups
     // but we can add one more layer for final variety
     const shuffled = shuffleTracksList(prioritized, Date.now() + 1);
@@ -1302,7 +1302,7 @@ function App() {
   return (
     <div className="app">
       <div className="app__sidebar">
-        <Sidebar 
+        <Sidebar
           currentView={currentView}
           onNavigate={(view) => {
             setCurrentView(view);
@@ -1349,11 +1349,11 @@ function App() {
       </div>
       <div className="app__main">
         <div className="main-content">
-                <Header 
-                  search={search} 
-                  setSearch={setSearch} 
-                  handleSearchSubmit={handleSearchSubmit}
-                />
+          <Header
+            search={search}
+            setSearch={setSearch}
+            handleSearchSubmit={handleSearchSubmit}
+          />
           {currentView === 'explore' ? (
             <Explore
               newlyAddedTracks={newlyAddedTracks}
@@ -1467,7 +1467,7 @@ function App() {
               <div className="player__meta">
                 <strong>{current ? current.title : 'Nothing playing'}</strong>
                 <small>
-                  {currentMix 
+                  {currentMix
                     ? `${currentMix.mixType === 'auto' ? 'Auto' : 'Manual'} Mix`
                     : current && 'artists' in current && current.artists
                       ? current.artists.map((a) => a.name).join(', ')
@@ -1492,7 +1492,7 @@ function App() {
             <div className="player__timeline-row">
               <div className="player__timeline">
                 <span className="player__time">{formatTimecode(currentTime)}</span>
-                <div 
+                <div
                   className="player__timeline-container"
                   style={{ '--progress': `${timelinePercent}%` } as React.CSSProperties}
                 >
@@ -1557,7 +1557,7 @@ function App() {
             </div>
           </div>
         </div>
-        <audio ref={audioRef} onEnded={handleNext} className="player__audio" />
+        <audio ref={audioRef} onEnded={handleNext} className="player__audio" crossOrigin="anonymous" />
       </footer>
 
       {actionMenu && (
@@ -1565,29 +1565,29 @@ function App() {
           <div className="action-menu-backdrop" onClick={() => setActionMenu(null)} />
           <div className="action-menu" style={{ top: actionMenu.y, left: actionMenu.x }}>
             <button type="button" onClick={() => {
-                setTrackToAdd(actionMenu.track);
-                setShowAddToPlaylistModal(true);
-                setActionMenu(null);
-              }}>
+              setTrackToAdd(actionMenu.track);
+              setShowAddToPlaylistModal(true);
+              setActionMenu(null);
+            }}>
               Add to Playlist
             </button>
             <button type="button" onClick={() => {
-                toggleFavorite(actionMenu.track.id);
-                setActionMenu(null);
-              }}>
+              toggleFavorite(actionMenu.track.id);
+              setActionMenu(null);
+            }}>
               {isFavorite(actionMenu.track.id) ? '❤️ Remove from Favorites' : '🤍 Add to Favorites'}
             </button>
             <button type="button" onClick={() => {
-                setEditingTrack(actionMenu.track);
-                setEditingTitle(actionMenu.track.title);
-                setActionMenu(null);
-              }}>
+              setEditingTrack(actionMenu.track);
+              setEditingTitle(actionMenu.track.title);
+              setActionMenu(null);
+            }}>
               Edit
             </button>
             <button type="button" className="action-menu__delete" onClick={() => {
-                setDeletingTrack(actionMenu.track);
-                setActionMenu(null);
-              }}>
+              setDeletingTrack(actionMenu.track);
+              setActionMenu(null);
+            }}>
               Delete
             </button>
           </div>
@@ -1751,17 +1751,17 @@ function App() {
                     </label>
                     {linkState.message && (
                       <p className={`form-status form-status--${linkState.status}`}>{linkState.message}</p>
-                        )}
-                        <button type="submit" disabled={linkState.status === 'pending'}>
-                          {linkState.status === 'pending' ? 'Queuing…' : 'Queue link'}
-                        </button>
-                      </form>
-                      <footer className="ingest-card__footer">
-                        <p className="muted">
-                          Tip: paste track URLs (playlist imports coming soon). The worker uses yt-dlp under the hood.
-                        </p>
-                      </footer>
-                    </section>
+                    )}
+                    <button type="submit" disabled={linkState.status === 'pending'}>
+                      {linkState.status === 'pending' ? 'Queuing…' : 'Queue link'}
+                    </button>
+                  </form>
+                  <footer className="ingest-card__footer">
+                    <p className="muted">
+                      Tip: paste track URLs (playlist imports coming soon). The worker uses yt-dlp under the hood.
+                    </p>
+                  </footer>
+                </section>
               </div>
               <div className="ingest-activity jobs">
                 <div className="jobs__header">
@@ -1973,7 +1973,7 @@ function App() {
 
               <footer className="ingest-card__footer">
                 <p className="muted">
-                  {uploadMode === 'link' 
+                  {uploadMode === 'link'
                     ? 'Tip: paste track URLs (playlist imports coming soon). The worker uses yt-dlp under the hood.'
                     : 'Supports MP3, FLAC, WAV, AAC. Files are transcoded automatically once queued.'}
                 </p>
