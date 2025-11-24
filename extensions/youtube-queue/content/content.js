@@ -7,7 +7,7 @@
 // Use dynamic imports to work around Chrome Extension ES module limitations
 let Platform, PlatformDetector, StateManager, UIManager, AVAILABILITY_STATE, HistoryManager;
 
-(async function() {
+(async function () {
   try {
     const [
       platformDetectorModule,
@@ -65,7 +65,7 @@ function initialize() {
 
     // Skip if already checked this URL
     if (!force && url === StateManager.getState().lastCheckedUrl &&
-        StateManager.getState().availabilityState !== AVAILABILITY_STATE.CHECKING) {
+      StateManager.getState().availabilityState !== AVAILABILITY_STATE.CHECKING) {
       return;
     }
 
@@ -298,6 +298,7 @@ function initialize() {
     const container = Platform.findButtonContainer();
 
     if (!container) {
+      console.log('[Personal Music Extension] No container found, using fallback');
       // Use fallback floating button
       if (!document.getElementById('personal-music-queue-floating')) {
         UIManager.createFallbackButton(() => {
@@ -310,6 +311,8 @@ function initialize() {
       }
       return;
     }
+
+    console.log('[Personal Music Extension] Container found, injecting button');
 
     // Container found, use normal button
     if (!document.getElementById('personal-music-queue-button')) {

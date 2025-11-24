@@ -20,45 +20,42 @@ export class YouTubePlatform {
    * @returns {HTMLElement|null}
    */
   static findButtonContainer() {
-    const candidates = [
-      // Primary selectors for watch pages
-      document.querySelector('#top-level-buttons-computed'),
-      document.querySelector('ytd-watch-flexy #top-level-buttons-computed'),
-      document.querySelector('ytd-watch-flexy #actions-inner #top-level-buttons-computed'),
-      document.querySelector('ytd-watch-metadata #top-level-buttons-computed'),
-      document.querySelector('ytd-watch-metadata #actions-inner #top-level-buttons-computed'),
-      document.querySelector('ytd-menu-renderer #top-level-buttons-computed'),
+    const selectors = [
+      // Primary selectors for watch pages (Modern UI)
+      '#top-level-buttons-computed',
+      'ytd-watch-metadata #top-level-buttons-computed',
+      'ytd-watch-metadata #actions #top-level-buttons-computed',
+      'ytd-watch-metadata #actions-inner #top-level-buttons-computed',
 
-      // Fallback selectors
-      document.querySelector('ytd-watch-metadata #actions-inner'),
-      document.querySelector('ytd-watch-metadata #flexible-item-buttons'),
-      document.querySelector('#actions-inner'),
-      document.querySelector('div#top-row #actions-inner #top-level-buttons-computed'),
+      // Selectors for Mix/Playlist pages
+      'ytd-playlist-panel-renderer #top-level-buttons-computed',
+      'ytd-playlist-panel-renderer #actions #top-level-buttons-computed',
 
-      // More specific selectors
-      document.querySelector('ytd-watch-flexy #actions #top-level-buttons-computed'),
-      document.querySelector('ytd-watch-flexy #actions-inner'),
-      document.querySelector('ytd-watch-metadata #actions'),
-      document.querySelector('#actions'),
-      document.querySelector('#info #actions'),
+      // Legacy / Alternative layouts
+      'ytd-watch-flexy #top-level-buttons-computed',
+      'ytd-watch-flexy #actions #top-level-buttons-computed',
+      '#menu-container #top-level-buttons-computed',
 
-      // Playlist-specific selectors
-      document.querySelector('ytd-playlist-panel-renderer #top-level-buttons-computed'),
-      document.querySelector('ytd-playlist-panel-renderer #actions-inner'),
-
-      // General fallback selectors
-      document.querySelector('#primary-inner #actions'),
-      document.querySelector('#primary #actions'),
-      document.querySelector('#menu-container #top-level-buttons-computed'),
-      document.querySelector('#menu-container #actions'),
-      document.querySelector('#below #actions'),
-      document.querySelector('#below #menu-container'),
+      // Fallback to broader containers if specific button lists aren't found
+      'ytd-watch-metadata #actions-inner',
+      'ytd-watch-metadata #actions',
+      '#actions-inner',
+      '#actions',
+      '#menu-container #actions',
     ];
 
-    for (const candidate of candidates) {
-      if (candidate) return candidate;
+    for (const selector of selectors) {
+      const elements = document.querySelectorAll(selector);
+      for (const element of elements) {
+        // Check if element is visible (has dimensions and is in the document flow)
+        if (element && element.offsetParent !== null) {
+          console.log(`[YouTube Platform] Found visible container: ${selector}`);
+          return element;
+        }
+      }
     }
 
+    console.log('[YouTube Platform] No visible button container found');
     return null;
   }
 
