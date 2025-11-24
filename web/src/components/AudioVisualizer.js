@@ -12,15 +12,32 @@ const AudioVisualizer = ({ audioElement, type = 'bars', height = 70, barCount = 
             return;
         // Create audio context and analyzer if they don't exist
         if (!audioContextRef.current) {
-            audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
+            // Check if context already exists on the element (to prevent multiple source creation)
+            if (audioElement._audioContext && audioElement._mediaElementSource) {
+                audioContextRef.current = audioElement._audioContext;
+                sourceRef.current = audioElement._mediaElementSource;
+            } else {
+                audioContextRef.current = new (window.AudioContext || window.webkitAudioContext)();
+                sourceRef.current = audioContextRef.current.createMediaElementSource(audioElement);
+
+                // Store on element to reuse across remounts
+                audioElement._audioContext = audioContextRef.current;
+                audioElement._mediaElementSource = sourceRef.current;
+            }
+
             analyserRef.current = audioContextRef.current.createAnalyser();
-            sourceRef.current = audioContextRef.current.createMediaElementSource(audioElement);
             sourceRef.current.connect(analyserRef.current);
             analyserRef.current.connect(audioContextRef.current.destination);
+
             // Configure analyzer
             analyserRef.current.fftSize = 256;
             const bufferLength = analyserRef.current.frequencyBinCount;
             dataArrayRef.current = new Uint8Array(bufferLength);
+        }
+
+        // Resume context if suspended (browser autoplay policy)
+        if (audioContextRef.current.state === 'suspended') {
+            audioContextRef.current.resume();
         }
         const draw = () => {
             if (!canvasRef.current || !analyserRef.current || !dataArrayRef.current)
