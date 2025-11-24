@@ -7,6 +7,7 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '../', '');
 
   const apiTarget = (env.API_BASE_URL || 'http://localhost:31880').replace(/\/api\/?$/, '');
+  const mediaTarget = (env.MEDIA_BASE_URL || 'http://localhost:9000').replace(/\/$/, '');
 
   return {
     plugins: [react()],
@@ -14,6 +15,7 @@ export default defineConfig(({ mode }) => {
       // Explicitly define env variables for client-side code
       // Use relative path to allow proxying
       'import.meta.env.VITE_API_BASE': JSON.stringify('/api/v1'),
+      'import.meta.env.VITE_MEDIA_BASE': JSON.stringify(''),
     },
     server: {
       port: 5175,
@@ -25,6 +27,11 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           secure: false, // Handle self-signed certs if any
         },
+        '/media': {
+          target: mediaTarget,
+          changeOrigin: true,
+          secure: false,
+        }
       }
     }
   };
