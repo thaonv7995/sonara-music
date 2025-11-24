@@ -82,6 +82,38 @@ class ApiClient {
   }
 
   /**
+   * Fetch with automatic token refresh on 401
+   * @param {string} url - URL to fetch
+   * @param {Object} options - Fetch options
+   * @returns {Promise<Response>} Fetch response
+   */
+  async fetchWithAuth(url, options = {}) {
+    // First attempt
+    let response = await fetch(url, options);
+
+    // If unauthorized, try to refresh token and retry
+    if (response.status === 401) {
+      console.log('[API Client] Received 401, attempting token refresh...');
+      try {
+        await this.refreshAccessToken();
+
+        // Update headers with new token
+        const newHeaders = this.getHeaders(options.headers || {});
+        const newOptions = { ...options, headers: newHeaders };
+
+        console.log('[API Client] Retrying request with new token');
+        response = await fetch(url, newOptions);
+      } catch (error) {
+        console.error('[API Client] Token refresh failed during retry:', error);
+        // Throw original 401 response if refresh fails, or the refresh error
+        throw error;
+      }
+    }
+
+    return response;
+  }
+
+  /**
    * Check if a track already exists
    * @param {string} url - Track URL to check
    * @returns {Promise<Response>}
@@ -94,7 +126,7 @@ class ApiClient {
 
     return await retryWithBackoff(
       async () => {
-        const response = await fetch(queryUrl, {
+        const response = await this.fetchWithAuth(queryUrl, {
           method: 'GET',
           headers: this.getHeaders(),
         });
@@ -132,7 +164,7 @@ class ApiClient {
 
     return await retryWithBackoff(
       async () => {
-        const response = await fetch(ingestEndpoint, {
+        const response = await this.fetchWithAuth(ingestEndpoint, {
           method: 'POST',
           headers: this.getHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(payload),
@@ -318,7 +350,7 @@ class ApiClient {
 
     const profileEndpoint = `${this.apiBase}${AUTH_ENDPOINTS.ME}`;
 
-    const response = await fetch(profileEndpoint, {
+    const response = await this.fetchWithAuth(profileEndpoint, {
       method: 'GET',
       headers: this.getHeaders(),
     });
