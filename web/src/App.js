@@ -389,42 +389,25 @@ function App() {
         const audio = audioRef.current;
         if (!audio)
             return;
-        const handlePlay = () => {
-            setIsPlaying(true);
-            setUpdateTrigger(t => t + 1); // Force re-render
-        };
-        const handlePause = () => {
-            setIsPlaying(false);
-            setUpdateTrigger(t => t + 1); // Force re-render
-        };
-        const handleTimeUpdate = () => {
+
+        // Use polling instead of events to avoid closure issues in production builds
+        const pollInterval = setInterval(() => {
             setCurrentTime(audio.currentTime);
+            setIsPlaying(!audio.paused);
             if (Number.isFinite(audio.duration)) {
                 setDuration(audio.duration);
             }
-            setUpdateTrigger(t => t + 1); // Force re-render
-        };
-        const handleLoadedMetadata = () => {
-            if (Number.isFinite(audio.duration)) {
-                setDuration(audio.duration);
-            }
-            setUpdateTrigger(t => t + 1); // Force re-render
-        };
+        }, 100); // Poll every 100ms
+
+        // Still listen to ended event for queue navigation
         const handleEnded = () => {
             setIsPlaying(false);
             setCurrentTime(0);
-            setUpdateTrigger(t => t + 1); // Force re-render
         };
-        audio.addEventListener('play', handlePlay);
-        audio.addEventListener('pause', handlePause);
-        audio.addEventListener('timeupdate', handleTimeUpdate);
-        audio.addEventListener('loadedmetadata', handleLoadedMetadata);
         audio.addEventListener('ended', handleEnded);
+
         return () => {
-            audio.removeEventListener('play', handlePlay);
-            audio.removeEventListener('pause', handlePause);
-            audio.removeEventListener('timeupdate', handleTimeUpdate);
-            audio.removeEventListener('loadedmetadata', handleLoadedMetadata);
+            clearInterval(pollInterval);
             audio.removeEventListener('ended', handleEnded);
         };
     }, []);
