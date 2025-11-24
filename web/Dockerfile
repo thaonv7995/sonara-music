@@ -14,7 +14,12 @@ COPY web/vite.config.ts ./vite.config.ts
 COPY web/index.html ./index.html
 COPY web/src ./src
 COPY web/public ./public
+
+# Copy parent .env for build-time environment variables
+COPY .env ../.env
+
 RUN npm run build
+
 
 FROM nginx:alpine
 COPY --from=build /app/dist /usr/share/nginx/html
