@@ -202,7 +202,8 @@ function App() {
                 ]);
                 if (newlyAddedRes.ok) {
                     const data = await newlyAddedRes.json();
-                    const readyTracks = data.items.filter((item) => item.status === 'ready');
+                    const items = data.data?.items || data.items || [];
+                    const readyTracks = items.filter((item) => item.status === 'ready');
                     // Filter tracks created within last 10 days
                     const tenDaysAgo = new Date();
                     tenDaysAgo.setDate(tenDaysAgo.getDate() - 10);
@@ -217,7 +218,8 @@ function App() {
                 }
                 if (randomRes.ok) {
                     const data = await randomRes.json();
-                    setRandomTracks(data.items.filter((item) => item.status === 'ready'));
+                    const items = data.data?.items || data.items || [];
+                    setRandomTracks(items.filter((item) => item.status === 'ready'));
                 }
             }
             catch (error) {
@@ -301,9 +303,10 @@ function App() {
                 if (!response.ok)
                     throw new Error(`API ${response.status}`);
                 const data = (await response.json());
-                const readyOnly = data.items.filter((item) => item.status === 'ready');
+                const items = data.data?.items || data.items || [];
+                const readyOnly = items.filter((item) => item.status === 'ready');
                 setTracks(prev => page === 1 ? readyOnly : [...prev, ...readyOnly]);
-                setTotalTracks(data.total ?? 0);
+                setTotalTracks(data.data?.total || data.total || 0);
             }
             catch (err) {
                 if (err.name !== 'AbortError') {
@@ -437,7 +440,7 @@ function App() {
                     throw new Error(`Jobs API ${response.status}`);
                 const data = await response.json();
                 if (!cancelled) {
-                    setJobs(data.items);
+                    setJobs(data.data?.items || data.items || []);
                     setJobsPage(1);
                 }
             }
@@ -585,7 +588,8 @@ function App() {
             const response = await fetch(apiUrl('/tracks', randomParams));
             if (response.ok) {
                 const data = await response.json();
-                setRandomTracks(data.items.filter((item) => item.status === 'ready'));
+                const items = data.data?.items || data.items || [];
+                setRandomTracks(items.filter((item) => item.status === 'ready'));
             }
         }
         catch (error) {
@@ -1130,120 +1134,206 @@ function App() {
         const head = feedTracks[0];
         playTrack(head, feedTracks.slice(1));
     };
-    return (_jsxs("div", { className: "app", children: [_jsx("div", { className: "app__sidebar", children: _jsx(Sidebar, { currentView: currentView, onNavigate: (view) => {
-                        setCurrentView(view);
-                        if (view === 'upload') {
-                            openUploadModal();
+    return (_jsxs("div", {
+        className: "app", children: [_jsx("div", {
+            className: "app__sidebar", children: _jsx(Sidebar, {
+                currentView: currentView, onNavigate: (view) => {
+                    setCurrentView(view);
+                    if (view === 'upload') {
+                        openUploadModal();
+                    }
+                    else if (view === 'home') {
+                        setSelectedFilter('For you');
+                        setSearch(''); // Clear search when switching to home
+                    }
+                    else if (view === 'favorites') {
+                        setSelectedFilter('Favourites');
+                        setSearch(''); // Clear search when switching to favorites
+                    }
+                    else if (view === 'recent') {
+                        setSelectedFilter('Recently played');
+                        setSearch(''); // Clear search when switching to recent
+                    }
+                    else if (view === 'search') {
+                        // Focus on search bar - don't clear search
+                        const searchInput = document.querySelector('.header__search-form input');
+                        if (searchInput) {
+                            searchInput.focus();
                         }
-                        else if (view === 'home') {
-                            setSelectedFilter('For you');
-                            setSearch(''); // Clear search when switching to home
-                        }
-                        else if (view === 'favorites') {
-                            setSelectedFilter('Favourites');
-                            setSearch(''); // Clear search when switching to favorites
-                        }
-                        else if (view === 'recent') {
-                            setSelectedFilter('Recently played');
-                            setSearch(''); // Clear search when switching to recent
-                        }
-                        else if (view === 'search') {
-                            // Focus on search bar - don't clear search
-                            const searchInput = document.querySelector('.header__search-form input');
-                            if (searchInput) {
-                                searchInput.focus();
-                            }
-                        }
-                        else if (view === 'library') {
-                            setSelectedFilter('For you');
-                            setSearch(''); // Clear search when switching to library
-                            setQuery(''); // Clear query to show all tracks
-                            setPage(1); // Reset to first page
-                            setTracks([]); // Clear tracks to reload fresh
-                        }
-                        else if (view === 'random') {
-                            setSelectedFilter('For you');
-                            setSearch(''); // Clear search when switching to random
-                        }
-                        else if (view === 'explore') {
-                            setSelectedFilter('For you');
-                            setSearch(''); // Clear search when switching to explore
-                        }
-                        else if (view === 'settings') {
-                            setSelectedFilter('For you');
-                            setSearch(''); // Clear search when switching to settings
-                        }
-                        // Scroll to top of main content
-                        const mainContent = document.querySelector('.main-content');
-                        if (mainContent) {
-                            mainContent.scrollTo({ top: 0, behavior: 'smooth' });
-                        }
-                    } }) }), _jsx("div", { className: "app__main", children: _jsxs("div", { className: "main-content", children: [_jsx(Header, { search: search, setSearch: setSearch, handleSearchSubmit: handleSearchSubmit }), currentView === 'explore' ? (_jsx(Explore, { newlyAddedTracks: newlyAddedTracks, randomTracks: randomTracks, playTrack: playTrack, onActionMenu: handleActionMenu })) : currentView === 'library' ? (_jsx(Library, { tracks: tracks.filter((track) => track.status === 'ready' && track.playback?.type !== 'external'), loading: loading, error: error, playTrack: playTrack, loader: loader, onActionMenu: handleActionMenu, totalTracks: totalTracks })) : currentView === 'random' ? (_jsx(RandomMix, { randomTracks: tracks.filter((track) => track.status === 'ready' && track.playback?.type !== 'external').slice(0, 100), playTrack: playTrack, onShuffle: handleShuffle, onActionMenu: handleActionMenu })) : currentView === 'settings' ? (_jsx(Settings, { jobs: jobs, jobsLoading: jobsLoading, jobsError: jobsError, jobsPage: jobsPage, jobsTotalPages: jobsTotalPages, paginatedJobs: paginatedJobs, onJobsRefresh: () => setJobsRefresh((prev) => prev + 1), onJobsPageChange: setJobsPage, getJobStatusMeta: getJobStatusMeta })) : currentView === 'mixes' ? (_jsx(MixGallery, { playMix: playMix, onCreateMix: () => setShowMixCreator(true) })) : (_jsx(Home, { tracks: tracks, loading: loading, error: error, playTrack: playTrack, selectedFilter: selectedFilter, quickPickTracks: quickPickTracks, readyFavourites: readyFavourites, recentTracks: recentTracks, newlyAddedTracks: newlyAddedTracks, randomTracks: randomTracks, feedTracks: feedTracks, loader: loader, page: page, onActionMenu: handleActionMenu, onReloadQuickPicks: handleReloadQuickPicks, onReloadRandomPicks: handleReloadRandomPicks }))] }) }), showMixCreator && (_jsx(MixCreator, { tracks: tracks.filter(t => t.status === 'ready'), onClose: () => setShowMixCreator(false), onSuccess: (mixId) => {
-                    setShowMixCreator(false);
-                    setCurrentView('mixes');
-                    // Refresh mix gallery could be added here if needed
-                } })), _jsxs("footer", { className: "app__player player", children: [_jsxs("div", { className: "player__primary", children: [_jsx("div", { className: "player__art", "aria-hidden": "true", children: current ? initials(current.title) : '♪' }), _jsxs("div", { className: "player__meta-section", children: [_jsxs("div", { className: "player__meta-row", children: [_jsxs("div", { className: "player__meta", children: [_jsx("strong", { children: current ? current.title : 'Nothing playing' }), _jsx("small", { children: currentMix
-                                                            ? `${currentMix.mixType === 'auto' ? 'Auto' : 'Manual'} Mix`
-                                                            : current && 'artists' in current && current.artists
-                                                                ? current.artists.map((a) => a.name).join(', ')
-                                                                : 'Select a track to begin' })] }), current && (_jsx("div", { className: "player__waveform", children: _jsx(AudioVisualizer, { audioElement: audioRef.current, type: "bars", height: 40, barCount: 48, barWidth: 2, barSpacing: 1, backgroundColor: "transparent", isPlaying: isPlaying }) }))] }), _jsxs("div", { className: "player__timeline-row", children: [_jsxs("div", { className: "player__timeline", children: [_jsx("span", { className: "player__time", children: formatTimecode(currentTime) }), _jsx("div", { className: "player__timeline-container", style: { '--progress': `${timelinePercent}%` }, children: _jsx("input", { type: "range", min: "0", max: "100", step: "0.1", value: timelinePercent, onChange: handleSeekChange, disabled: !current || duration === 0, className: "player__slider", "aria-label": "Seek within track" }) }), _jsx("span", { className: "player__time", children: formatTimecode(duration) })] }), _jsxs("div", { className: "player__controls-row", children: [_jsxs("div", { className: "player__controls", children: [_jsx("button", { type: "button", className: "player__square", onClick: handlePrev, disabled: history.length === 0, "aria-label": "Play previous track", children: "\u23EE" }), _jsx("button", { type: "button", className: `player__play${isPlaying ? ' is-playing' : ''}`, onClick: handleTogglePlay, disabled: !current, "aria-label": isPlaying ? 'Pause playback' : 'Resume playback', children: isPlaying ? '⏸' : '▶' }), _jsx("button", { type: "button", className: "player__square", onClick: handleSkipNext, disabled: queue.length === 0 && tracks.length === 0, "aria-label": "Play next track", children: "\u23ED" }), _jsx("button", { type: "button", className: `player__square${isRepeatOne ? ' is-active' : ''}`, onClick: toggleRepeat, "aria-pressed": isRepeatOne, "aria-label": isRepeatOne ? 'Disable repeat current track' : 'Repeat current track', title: isRepeatOne ? 'Disable repeat current track' : 'Repeat current track', children: "\u27F2" })] }), _jsxs("button", { type: "button", className: "ghost-button", onClick: () => setQueueOpen(true), children: ["Queue (", queue.length, ")"] })] })] })] })] }), _jsx("audio", { ref: audioRef, onEnded: handleNext, className: "player__audio" })] }), actionMenu && (_jsxs(_Fragment, { children: [_jsx("div", { className: "action-menu-backdrop", onClick: () => setActionMenu(null) }), _jsxs("div", { className: "action-menu", style: { top: actionMenu.y, left: actionMenu.x }, children: [_jsx("button", { type: "button", onClick: () => {
-                                    setEditingTrack(actionMenu.track);
-                                    setEditingTitle(actionMenu.track.title);
-                                    setActionMenu(null);
-                                }, children: "Edit" }), _jsx("button", { type: "button", className: "action-menu__delete", onClick: () => {
-                                    setDeletingTrack(actionMenu.track);
-                                    setActionMenu(null);
-                                }, children: "Delete" })] })] })), editingTrack && (_jsxs("div", { className: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Edit track", children: [_jsx("div", { className: "modal__backdrop", onClick: () => setEditingTrack(null) }), _jsxs("div", { className: "modal__panel modal__panel--compact", children: [_jsxs("header", { className: "modal__header", children: [_jsx("h2", { children: "Edit Track" }), _jsx("button", { type: "button", className: "ghost-button", onClick: () => setEditingTrack(null), "aria-label": "Close", children: "\u2715" })] }), _jsx("div", { className: "modal__body", children: _jsxs("form", { className: "form", onSubmit: (e) => { e.preventDefault(); handleUpdateTitle(editingTrack.id); }, children: [_jsxs("label", { className: "form__group", children: [_jsx("span", { children: "Title" }), _jsx("input", { type: "text", value: editingTitle, onChange: (e) => setEditingTitle(e.target.value), autoFocus: true })] }), _jsx("button", { type: "submit", children: "Save Changes" })] }) })] })] })), deletingTrack && (_jsxs("div", { className: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Confirm deletion", children: [_jsx("div", { className: "modal__backdrop", onClick: () => setDeletingTrack(null) }), _jsxs("div", { className: "modal__panel modal__panel--compact", children: [_jsxs("header", { className: "modal__header", children: [_jsx("h2", { children: "Confirm Deletion" }), _jsx("button", { type: "button", className: "ghost-button", onClick: () => setDeletingTrack(null), "aria-label": "Close", children: "\u2715" })] }), _jsxs("div", { className: "modal__body", children: [_jsxs("p", { children: ["Are you sure you want to delete \"", deletingTrack.title, "\"?"] }), _jsxs("div", { className: "upload-modal__actions", children: [_jsx("button", { type: "button", className: "ghost-button", onClick: () => setDeletingTrack(null), children: "Cancel" }), _jsx("button", { type: "button", className: "action-menu__delete", onClick: () => {
-                                                    handleDeleteTrack(deletingTrack);
-                                                    setDeletingTrack(null);
-                                                }, children: "Delete" })] })] })] })] })), isSettingsOpen && (_jsxs("div", { className: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Library settings", children: [_jsx("div", { className: "modal__backdrop", onClick: closeSettings }), _jsxs("div", { className: "modal__panel", children: [_jsxs("header", { className: "modal__header", children: [_jsxs("div", { children: [_jsx("h2", { children: "Library settings" }), _jsx("p", { className: "muted", children: "Import music from the web first; upload local files only when you need to." })] }), _jsx("button", { type: "button", className: "ghost-button", onClick: closeSettings, "aria-label": "Close settings", children: "\u2715" })] }), _jsxs("div", { className: "modal__body", children: [_jsx("div", { className: "ingest-layout", children: _jsxs("section", { className: "ingest-card ingest-card--primary", children: [_jsxs("header", { className: "ingest-card__header", children: [_jsxs("div", { children: [_jsx("h3", { children: "Quick import" }), _jsx("p", { children: "Paste a YouTube or SoundCloud URL and Personal Music will grab the audio for you." })] }), _jsx("span", { className: "ingest-card__badge ingest-card__badge--primary", children: "Recommended" })] }), _jsxs("form", { className: "form ingest-form", onSubmit: handleLinkSubmit, children: [_jsxs("label", { className: "form__group", children: [_jsx("span", { children: "Source" }), _jsx("div", { className: "provider-toggle", role: "group", "aria-label": "Choose import provider", children: LINK_PROVIDER_OPTIONS.map((option) => {
-                                                                        const isSelected = linkProvider === option.value;
-                                                                        const isEffective = (option.value === 'auto' && linkProvider === 'auto') ||
-                                                                            (option.value !== 'auto' && resolvedLinkProvider === option.value);
-                                                                        const isDetected = option.value !== 'auto' && detectedLinkProvider !== 'auto' && detectedLinkProvider === option.value;
-                                                                        const classNames = [
-                                                                            'provider-toggle__button',
-                                                                            isSelected ? 'is-selected' : '',
-                                                                            isEffective ? 'is-active' : '',
-                                                                            isDetected ? 'is-detected' : ''
-                                                                        ]
-                                                                            .filter(Boolean)
-                                                                            .join(' ');
-                                                                        const detectedLabel = option.value === 'auto' && detectedLinkProvider !== 'auto'
-                                                                            ? PROVIDER_LABELS[detectedLinkProvider]
-                                                                            : null;
-                                                                        return (_jsxs("button", { type: "button", className: classNames, onClick: () => setLinkProvider(option.value), children: [option.label, detectedLabel && _jsx("span", { className: "provider-toggle__hint", children: detectedLabel })] }, option.value));
-                                                                    }) }), _jsxs("p", { className: "ingest-hint", children: [detectedProviderLabel
-                                                                            ? `Detected ${detectedProviderLabel} link.`
-                                                                            : 'Auto-detect supports YouTube & SoundCloud.', ' ', "Other links are queued as generic downloads. Need a local file instead? Tap the \uD83D\uDCC1 icon."] })] }), _jsxs("label", { className: "form__group", children: [_jsx("span", { children: "Source URL" }), _jsxs("div", { className: "input-with-action", children: [_jsx("input", { type: "url", required: true, placeholder: linkPlaceholder, value: linkUrl, onChange: (event) => setLinkUrl(event.target.value), ref: linkInputRef }), _jsxs("div", { className: "input-with-action__actions", children: [_jsx("button", { type: "button", className: "input-with-action__button", onClick: handlePasteFromClipboard, "aria-label": "Paste link from clipboard", title: "Paste from clipboard", children: "\uD83D\uDCCB" }), _jsx("button", { type: "button", className: "input-with-action__button", onClick: openUploadModal, "aria-label": "Upload local audio", title: "Open upload dialog", children: "\uD83D\uDCC1" })] })] })] }), linkState.message && (_jsx("p", { className: `form-status form-status--${linkState.status}`, children: linkState.message })), _jsx("button", { type: "submit", disabled: linkState.status === 'pending', children: linkState.status === 'pending' ? 'Queuing…' : 'Queue link' })] }), _jsx("footer", { className: "ingest-card__footer", children: _jsx("p", { className: "muted", children: "Tip: paste track URLs (playlist imports coming soon). The worker uses yt-dlp under the hood." }) })] }) }), _jsxs("div", { className: "ingest-activity jobs", children: [_jsxs("div", { className: "jobs__header", children: [_jsx("h3", { children: "Recent activity" }), _jsx("button", { type: "button", className: "ghost-button", onClick: () => setJobsRefresh((prev) => prev + 1), children: "Refresh" })] }), jobsLoading && _jsx("p", { className: "muted", children: "Loading\u2026" }), jobsError && _jsx("p", { className: "notice notice--error", children: jobsError }), !jobsLoading && jobs.length === 0 && !jobsError && _jsx("p", { className: "muted", children: "No recent jobs." }), _jsx("ul", { className: "jobs__list", children: paginatedJobs.map((job) => {
-                                                    const meta = getJobStatusMeta(job.status);
-                                                    return (_jsxs("li", { children: [_jsxs("div", { className: "jobs__details", children: [_jsx("strong", { children: job.trackTitle ?? `Track #${job.trackId ?? '—'}` }), _jsxs("small", { children: [job.type, " \u00B7 ", new Date(job.updatedAt).toLocaleString()] })] }), _jsxs("div", { className: `jobs__progress jobs__progress--${meta.tone}`, children: [_jsx("div", { className: "jobs__progress-track", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": meta.progress, children: _jsx("div", { className: "jobs__progress-fill", style: { width: `${meta.progress}%` } }) }), _jsxs("div", { className: "jobs__progress-text", children: [_jsx("span", { children: meta.label }), job.errMsg && _jsx("span", { className: "jobs__progress-error", children: job.errMsg })] })] })] }, job.id));
-                                                }) }), jobsTotalPages > 1 && (_jsxs("footer", { className: "jobs__pagination", children: [_jsx("button", { type: "button", onClick: () => setJobsPage((prev) => Math.max(1, prev - 1)), disabled: jobsPage === 1, children: "Previous" }), _jsxs("span", { children: ["Page ", jobsPage, " / ", jobsTotalPages] }), _jsx("button", { type: "button", onClick: () => setJobsPage((prev) => Math.min(jobsTotalPages, prev + 1)), disabled: jobsPage === jobsTotalPages, children: "Next" })] }))] })] })] })] })), showUploadModal && (_jsxs("div", { className: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Add music", children: [_jsx("div", { className: "modal__backdrop", onClick: closeUploadModal }), _jsxs("div", { className: "modal__panel", children: [_jsxs("header", { className: "modal__header", children: [_jsxs("div", { children: [_jsx("h2", { children: "Add music" }), _jsx("p", { className: "muted", children: "Import from URL or upload a local file." })] }), _jsx("button", { type: "button", className: "ghost-button", onClick: closeUploadModal, "aria-label": "Close dialog", children: "\u2715" })] }), _jsxs("div", { className: "modal__body upload-modal__body", children: [_jsxs("div", { className: "upload-modal__tabs", children: [_jsx("button", { type: "button", className: `upload-modal__tab ${uploadMode === 'link' ? 'upload-modal__tab--active' : ''}`, onClick: () => setUploadMode('link'), children: "Paste Link" }), _jsx("button", { type: "button", className: `upload-modal__tab ${uploadMode === 'file' ? 'upload-modal__tab--active' : ''}`, onClick: () => setUploadMode('file'), children: "Upload File" })] }), uploadMode === 'link' && (_jsxs("form", { className: "form ingest-form", onSubmit: handleLinkSubmit, children: [_jsxs("label", { className: "form__group", children: [_jsx("span", { children: "Source" }), _jsx("div", { className: "provider-toggle", role: "group", "aria-label": "Choose import provider", children: LINK_PROVIDER_OPTIONS.map((option) => {
-                                                            const isSelected = linkProvider === option.value;
-                                                            const isEffective = (option.value === 'auto' && linkProvider === 'auto') ||
-                                                                (option.value !== 'auto' && resolvedLinkProvider === option.value);
-                                                            const isDetected = option.value !== 'auto' && detectedLinkProvider !== 'auto' && detectedLinkProvider === option.value;
-                                                            const classNames = [
-                                                                'provider-toggle__button',
-                                                                isSelected ? 'is-selected' : '',
-                                                                isEffective ? 'is-active' : '',
-                                                                isDetected ? 'is-detected' : ''
-                                                            ]
-                                                                .filter(Boolean)
-                                                                .join(' ');
-                                                            const detectedLabel = option.value === 'auto' && detectedLinkProvider !== 'auto'
-                                                                ? PROVIDER_LABELS[detectedLinkProvider]
-                                                                : null;
-                                                            return (_jsxs("button", { type: "button", className: classNames, onClick: () => setLinkProvider(option.value), children: [option.label, detectedLabel && _jsx("span", { className: "provider-toggle__hint", children: detectedLabel })] }, option.value));
-                                                        }) }), _jsxs("p", { className: "ingest-hint", children: [detectedProviderLabel
-                                                                ? `Detected ${detectedProviderLabel} link.`
-                                                                : 'Auto-detect supports YouTube & SoundCloud.', ' ', "Other links are queued as generic downloads."] })] }), _jsxs("label", { className: "form__group", children: [_jsx("span", { children: "Source URL" }), _jsxs("div", { className: "input-with-action", children: [_jsx("input", { type: "url", required: true, placeholder: linkPlaceholder, value: linkUrl, onChange: (event) => setLinkUrl(event.target.value), ref: linkInputRef }), _jsx("div", { className: "input-with-action__actions", children: _jsx("button", { type: "button", className: "input-with-action__button", onClick: handlePasteFromClipboard, "aria-label": "Paste link from clipboard", title: "Paste from clipboard", children: "\uD83D\uDCCB" }) })] })] }), linkState.message && (_jsx("p", { className: `form-status form-status--${linkState.status}`, children: linkState.message })), _jsxs("div", { className: "upload-modal__actions", children: [_jsx("button", { type: "button", className: "ghost-button", onClick: closeUploadModal, children: "Cancel" }), _jsx("button", { type: "submit", disabled: linkState.status === 'pending', children: linkState.status === 'pending' ? 'Queuing…' : 'Queue link' })] })] })), uploadMode === 'file' && (_jsxs("form", { className: "form ingest-form", onSubmit: handleUploadSubmit, children: [_jsxs("label", { className: "form__group", children: [_jsx("span", { children: "Track title (optional)" }), _jsx("input", { type: "text", placeholder: "Auto-detect from tags if blank", value: uploadTitle, onChange: (event) => setUploadTitle(event.target.value) })] }), _jsxs("label", { className: "form__group form__group--file ingest-form__file", children: [_jsx("input", { type: "file", accept: "audio/*", onChange: (event) => setUploadFile(event.target.files?.[0] ?? null) }), _jsx("span", { children: uploadFile ? uploadFile.name : 'Click to choose or drag a file (≤ 200 MB)' })] }), uploadState.message && (_jsx("p", { className: `form-status form-status--${uploadState.status}`, children: uploadState.message })), _jsxs("div", { className: "upload-modal__actions", children: [_jsx("button", { type: "button", className: "ghost-button", onClick: closeUploadModal, children: "Cancel" }), _jsx("button", { type: "submit", disabled: uploadState.status === 'pending', children: uploadState.status === 'pending' ? 'Uploading…' : 'Upload & queue' })] })] })), _jsx("footer", { className: "ingest-card__footer", children: _jsx("p", { className: "muted", children: uploadMode === 'link'
-                                                ? 'Tip: paste track URLs (playlist imports coming soon). The worker uses yt-dlp under the hood.'
-                                                : 'Supports MP3, FLAC, WAV, AAC. Files are transcoded automatically once queued.' }) })] })] })] })), isQueueOpen && (_jsxs("div", { className: "drawer", role: "dialog", "aria-modal": "true", "aria-label": "Playback queue", children: [_jsx("div", { className: "drawer__backdrop", onClick: () => setQueueOpen(false) }), _jsxs("div", { className: "drawer__panel", children: [_jsxs("header", { className: "drawer__header", children: [_jsx("h3", { children: "Playback queue" }), _jsx("button", { type: "button", className: "ghost-button", onClick: () => setQueueOpen(false), "aria-label": "Close queue", children: "Close" })] }), _jsx("div", { className: "drawer__body", children: queue.length === 0 ? (_jsx("p", { className: "muted", children: "Queue is empty \u2014 tap any track to play." })) : (_jsx("ul", { className: "drawer__list", children: queue.map((track) => {
-                                        const errorMessage = jobErrorMap.get(track.id) ??
-                                            (track.status === 'blocked' ? 'This track failed to ingest. Try requeueing from Settings.' : null);
-                                        const itemStyle = errorMessage ? { opacity: 0.7 } : undefined;
-                                        return (_jsxs("li", { style: itemStyle, children: [_jsx("strong", { children: track.title }), _jsx("span", { children: track.artists.map((a) => a.name).join(', ') }), _jsxs("div", { className: "drawer__actions", children: [errorMessage ? (_jsx("button", { type: "button", className: "icon-button", title: errorMessage, onClick: () => window.alert(errorMessage), children: "\u2139" })) : (_jsx("button", { type: "button", className: "icon-button", onClick: () => playTrack(track), title: "Play now", children: "\u25B6" })), _jsx("button", { type: "button", className: "icon-button", onClick: () => setQueue((prev) => prev.filter((item) => item.id !== track.id)), title: "Remove from queue", children: "\u2715" })] })] }, track.id));
-                                    }) })) })] })] }))] }));
+                    }
+                    else if (view === 'library') {
+                        setSelectedFilter('For you');
+                        setSearch(''); // Clear search when switching to library
+                        setQuery(''); // Clear query to show all tracks
+                        setPage(1); // Reset to first page
+                        setTracks([]); // Clear tracks to reload fresh
+                    }
+                    else if (view === 'random') {
+                        setSelectedFilter('For you');
+                        setSearch(''); // Clear search when switching to random
+                    }
+                    else if (view === 'explore') {
+                        setSelectedFilter('For you');
+                        setSearch(''); // Clear search when switching to explore
+                    }
+                    else if (view === 'settings') {
+                        setSelectedFilter('For you');
+                        setSearch(''); // Clear search when switching to settings
+                    }
+                    // Scroll to top of main content
+                    const mainContent = document.querySelector('.main-content');
+                    if (mainContent) {
+                        mainContent.scrollTo({ top: 0, behavior: 'smooth' });
+                    }
+                }
+            })
+        }), _jsx("div", { className: "app__main", children: _jsxs("div", { className: "main-content", children: [_jsx(Header, { search: search, setSearch: setSearch, handleSearchSubmit: handleSearchSubmit }), currentView === 'explore' ? (_jsx(Explore, { newlyAddedTracks: newlyAddedTracks, randomTracks: randomTracks, playTrack: playTrack, onActionMenu: handleActionMenu })) : currentView === 'library' ? (_jsx(Library, { tracks: tracks.filter((track) => track.status === 'ready' && track.playback?.type !== 'external'), loading: loading, error: error, playTrack: playTrack, loader: loader, onActionMenu: handleActionMenu, totalTracks: totalTracks })) : currentView === 'random' ? (_jsx(RandomMix, { randomTracks: tracks.filter((track) => track.status === 'ready' && track.playback?.type !== 'external').slice(0, 100), playTrack: playTrack, onShuffle: handleShuffle, onActionMenu: handleActionMenu })) : currentView === 'settings' ? (_jsx(Settings, { jobs: jobs, jobsLoading: jobsLoading, jobsError: jobsError, jobsPage: jobsPage, jobsTotalPages: jobsTotalPages, paginatedJobs: paginatedJobs, onJobsRefresh: () => setJobsRefresh((prev) => prev + 1), onJobsPageChange: setJobsPage, getJobStatusMeta: getJobStatusMeta })) : currentView === 'mixes' ? (_jsx(MixGallery, { playMix: playMix, onCreateMix: () => setShowMixCreator(true) })) : (_jsx(Home, { tracks: tracks, loading: loading, error: error, playTrack: playTrack, selectedFilter: selectedFilter, quickPickTracks: quickPickTracks, readyFavourites: readyFavourites, recentTracks: recentTracks, newlyAddedTracks: newlyAddedTracks, randomTracks: randomTracks, feedTracks: feedTracks, loader: loader, page: page, onActionMenu: handleActionMenu, onReloadQuickPicks: handleReloadQuickPicks, onReloadRandomPicks: handleReloadRandomPicks }))] }) }), showMixCreator && (_jsx(MixCreator, {
+            tracks: tracks.filter(t => t.status === 'ready'), onClose: () => setShowMixCreator(false), onSuccess: (mixId) => {
+                setShowMixCreator(false);
+                setCurrentView('mixes');
+                // Refresh mix gallery could be added here if needed
+            }
+        })), _jsxs("footer", {
+            className: "app__player player", children: [_jsxs("div", {
+                className: "player__primary", children: [_jsx("div", { className: "player__art", "aria-hidden": "true", children: current ? initials(current.title) : '♪' }), _jsxs("div", {
+                    className: "player__meta-section", children: [_jsxs("div", {
+                        className: "player__meta-row", children: [_jsxs("div", {
+                            className: "player__meta", children: [_jsx("strong", { children: current ? current.title : 'Nothing playing' }), _jsx("small", {
+                                children: currentMix
+                                    ? `${currentMix.mixType === 'auto' ? 'Auto' : 'Manual'} Mix`
+                                    : current && 'artists' in current && current.artists
+                                        ? current.artists.map((a) => a.name).join(', ')
+                                        : 'Select a track to begin'
+                            })]
+                        }), current && (_jsx("div", { className: "player__waveform", children: _jsx(AudioVisualizer, { audioElement: audioRef.current, type: "bars", height: 40, barCount: 48, barWidth: 2, barSpacing: 1, backgroundColor: "transparent", isPlaying: isPlaying }) }))]
+                    }), _jsxs("div", { className: "player__timeline-row", children: [_jsxs("div", { className: "player__timeline", children: [_jsx("span", { className: "player__time", children: formatTimecode(currentTime) }), _jsx("div", { className: "player__timeline-container", style: { '--progress': `${timelinePercent}%` }, children: _jsx("input", { type: "range", min: "0", max: "100", step: "0.1", value: timelinePercent, onChange: handleSeekChange, disabled: !current || duration === 0, className: "player__slider", "aria-label": "Seek within track" }) }), _jsx("span", { className: "player__time", children: formatTimecode(duration) })] }), _jsxs("div", { className: "player__controls-row", children: [_jsxs("div", { className: "player__controls", children: [_jsx("button", { type: "button", className: "player__square", onClick: handlePrev, disabled: history.length === 0, "aria-label": "Play previous track", children: "\u23EE" }), _jsx("button", { type: "button", className: `player__play${isPlaying ? ' is-playing' : ''}`, onClick: handleTogglePlay, disabled: !current, "aria-label": isPlaying ? 'Pause playback' : 'Resume playback', children: isPlaying ? '⏸' : '▶' }), _jsx("button", { type: "button", className: "player__square", onClick: handleSkipNext, disabled: queue.length === 0 && tracks.length === 0, "aria-label": "Play next track", children: "\u23ED" }), _jsx("button", { type: "button", className: `player__square${isRepeatOne ? ' is-active' : ''}`, onClick: toggleRepeat, "aria-pressed": isRepeatOne, "aria-label": isRepeatOne ? 'Disable repeat current track' : 'Repeat current track', title: isRepeatOne ? 'Disable repeat current track' : 'Repeat current track', children: "\u27F2" })] }), _jsxs("button", { type: "button", className: "ghost-button", onClick: () => setQueueOpen(true), children: ["Queue (", queue.length, ")"] })] })] })]
+                })]
+            }), _jsx("audio", { ref: audioRef, onEnded: handleNext, className: "player__audio" })]
+        }), actionMenu && (_jsxs(_Fragment, {
+            children: [_jsx("div", { className: "action-menu-backdrop", onClick: () => setActionMenu(null) }), _jsxs("div", {
+                className: "action-menu", style: { top: actionMenu.y, left: actionMenu.x }, children: [_jsx("button", {
+                    type: "button", onClick: () => {
+                        setEditingTrack(actionMenu.track);
+                        setEditingTitle(actionMenu.track.title);
+                        setActionMenu(null);
+                    }, children: "Edit"
+                }), _jsx("button", {
+                    type: "button", className: "action-menu__delete", onClick: () => {
+                        setDeletingTrack(actionMenu.track);
+                        setActionMenu(null);
+                    }, children: "Delete"
+                })]
+            })]
+        })), editingTrack && (_jsxs("div", { className: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Edit track", children: [_jsx("div", { className: "modal__backdrop", onClick: () => setEditingTrack(null) }), _jsxs("div", { className: "modal__panel modal__panel--compact", children: [_jsxs("header", { className: "modal__header", children: [_jsx("h2", { children: "Edit Track" }), _jsx("button", { type: "button", className: "ghost-button", onClick: () => setEditingTrack(null), "aria-label": "Close", children: "\u2715" })] }), _jsx("div", { className: "modal__body", children: _jsxs("form", { className: "form", onSubmit: (e) => { e.preventDefault(); handleUpdateTitle(editingTrack.id); }, children: [_jsxs("label", { className: "form__group", children: [_jsx("span", { children: "Title" }), _jsx("input", { type: "text", value: editingTitle, onChange: (e) => setEditingTitle(e.target.value), autoFocus: true })] }), _jsx("button", { type: "submit", children: "Save Changes" })] }) })] })] })), deletingTrack && (_jsxs("div", {
+            className: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Confirm deletion", children: [_jsx("div", { className: "modal__backdrop", onClick: () => setDeletingTrack(null) }), _jsxs("div", {
+                className: "modal__panel modal__panel--compact", children: [_jsxs("header", { className: "modal__header", children: [_jsx("h2", { children: "Confirm Deletion" }), _jsx("button", { type: "button", className: "ghost-button", onClick: () => setDeletingTrack(null), "aria-label": "Close", children: "\u2715" })] }), _jsxs("div", {
+                    className: "modal__body", children: [_jsxs("p", { children: ["Are you sure you want to delete \"", deletingTrack.title, "\"?"] }), _jsxs("div", {
+                        className: "upload-modal__actions", children: [_jsx("button", { type: "button", className: "ghost-button", onClick: () => setDeletingTrack(null), children: "Cancel" }), _jsx("button", {
+                            type: "button", className: "action-menu__delete", onClick: () => {
+                                handleDeleteTrack(deletingTrack);
+                                setDeletingTrack(null);
+                            }, children: "Delete"
+                        })]
+                    })]
+                })]
+            })]
+        })), isSettingsOpen && (_jsxs("div", {
+            className: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Library settings", children: [_jsx("div", { className: "modal__backdrop", onClick: closeSettings }), _jsxs("div", {
+                className: "modal__panel", children: [_jsxs("header", { className: "modal__header", children: [_jsxs("div", { children: [_jsx("h2", { children: "Library settings" }), _jsx("p", { className: "muted", children: "Import music from the web first; upload local files only when you need to." })] }), _jsx("button", { type: "button", className: "ghost-button", onClick: closeSettings, "aria-label": "Close settings", children: "\u2715" })] }), _jsxs("div", {
+                    className: "modal__body", children: [_jsx("div", {
+                        className: "ingest-layout", children: _jsxs("section", {
+                            className: "ingest-card ingest-card--primary", children: [_jsxs("header", { className: "ingest-card__header", children: [_jsxs("div", { children: [_jsx("h3", { children: "Quick import" }), _jsx("p", { children: "Paste a YouTube or SoundCloud URL and Personal Music will grab the audio for you." })] }), _jsx("span", { className: "ingest-card__badge ingest-card__badge--primary", children: "Recommended" })] }), _jsxs("form", {
+                                className: "form ingest-form", onSubmit: handleLinkSubmit, children: [_jsxs("label", {
+                                    className: "form__group", children: [_jsx("span", { children: "Source" }), _jsx("div", {
+                                        className: "provider-toggle", role: "group", "aria-label": "Choose import provider", children: LINK_PROVIDER_OPTIONS.map((option) => {
+                                            const isSelected = linkProvider === option.value;
+                                            const isEffective = (option.value === 'auto' && linkProvider === 'auto') ||
+                                                (option.value !== 'auto' && resolvedLinkProvider === option.value);
+                                            const isDetected = option.value !== 'auto' && detectedLinkProvider !== 'auto' && detectedLinkProvider === option.value;
+                                            const classNames = [
+                                                'provider-toggle__button',
+                                                isSelected ? 'is-selected' : '',
+                                                isEffective ? 'is-active' : '',
+                                                isDetected ? 'is-detected' : ''
+                                            ]
+                                                .filter(Boolean)
+                                                .join(' ');
+                                            const detectedLabel = option.value === 'auto' && detectedLinkProvider !== 'auto'
+                                                ? PROVIDER_LABELS[detectedLinkProvider]
+                                                : null;
+                                            return (_jsxs("button", { type: "button", className: classNames, onClick: () => setLinkProvider(option.value), children: [option.label, detectedLabel && _jsx("span", { className: "provider-toggle__hint", children: detectedLabel })] }, option.value));
+                                        })
+                                    }), _jsxs("p", {
+                                        className: "ingest-hint", children: [detectedProviderLabel
+                                            ? `Detected ${detectedProviderLabel} link.`
+                                            : 'Auto-detect supports YouTube & SoundCloud.', ' ', "Other links are queued as generic downloads. Need a local file instead? Tap the \uD83D\uDCC1 icon."]
+                                    })]
+                                }), _jsxs("label", { className: "form__group", children: [_jsx("span", { children: "Source URL" }), _jsxs("div", { className: "input-with-action", children: [_jsx("input", { type: "url", required: true, placeholder: linkPlaceholder, value: linkUrl, onChange: (event) => setLinkUrl(event.target.value), ref: linkInputRef }), _jsxs("div", { className: "input-with-action__actions", children: [_jsx("button", { type: "button", className: "input-with-action__button", onClick: handlePasteFromClipboard, "aria-label": "Paste link from clipboard", title: "Paste from clipboard", children: "\uD83D\uDCCB" }), _jsx("button", { type: "button", className: "input-with-action__button", onClick: openUploadModal, "aria-label": "Upload local audio", title: "Open upload dialog", children: "\uD83D\uDCC1" })] })] })] }), linkState.message && (_jsx("p", { className: `form-status form-status--${linkState.status}`, children: linkState.message })), _jsx("button", { type: "submit", disabled: linkState.status === 'pending', children: linkState.status === 'pending' ? 'Queuing…' : 'Queue link' })]
+                            }), _jsx("footer", { className: "ingest-card__footer", children: _jsx("p", { className: "muted", children: "Tip: paste track URLs (playlist imports coming soon). The worker uses yt-dlp under the hood." }) })]
+                        })
+                    }), _jsxs("div", {
+                        className: "ingest-activity jobs", children: [_jsxs("div", { className: "jobs__header", children: [_jsx("h3", { children: "Recent activity" }), _jsx("button", { type: "button", className: "ghost-button", onClick: () => setJobsRefresh((prev) => prev + 1), children: "Refresh" })] }), jobsLoading && _jsx("p", { className: "muted", children: "Loading\u2026" }), jobsError && _jsx("p", { className: "notice notice--error", children: jobsError }), !jobsLoading && jobs.length === 0 && !jobsError && _jsx("p", { className: "muted", children: "No recent jobs." }), _jsx("ul", {
+                            className: "jobs__list", children: paginatedJobs.map((job) => {
+                                const meta = getJobStatusMeta(job.status);
+                                return (_jsxs("li", { children: [_jsxs("div", { className: "jobs__details", children: [_jsx("strong", { children: job.trackTitle ?? `Track #${job.trackId ?? '—'}` }), _jsxs("small", { children: [job.type, " \u00B7 ", new Date(job.updatedAt).toLocaleString()] })] }), _jsxs("div", { className: `jobs__progress jobs__progress--${meta.tone}`, children: [_jsx("div", { className: "jobs__progress-track", role: "progressbar", "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": meta.progress, children: _jsx("div", { className: "jobs__progress-fill", style: { width: `${meta.progress}%` } }) }), _jsxs("div", { className: "jobs__progress-text", children: [_jsx("span", { children: meta.label }), job.errMsg && _jsx("span", { className: "jobs__progress-error", children: job.errMsg })] })] })] }, job.id));
+                            })
+                        }), jobsTotalPages > 1 && (_jsxs("footer", { className: "jobs__pagination", children: [_jsx("button", { type: "button", onClick: () => setJobsPage((prev) => Math.max(1, prev - 1)), disabled: jobsPage === 1, children: "Previous" }), _jsxs("span", { children: ["Page ", jobsPage, " / ", jobsTotalPages] }), _jsx("button", { type: "button", onClick: () => setJobsPage((prev) => Math.min(jobsTotalPages, prev + 1)), disabled: jobsPage === jobsTotalPages, children: "Next" })] }))]
+                    })]
+                })]
+            })]
+        })), showUploadModal && (_jsxs("div", {
+            className: "modal", role: "dialog", "aria-modal": "true", "aria-label": "Add music", children: [_jsx("div", { className: "modal__backdrop", onClick: closeUploadModal }), _jsxs("div", {
+                className: "modal__panel", children: [_jsxs("header", { className: "modal__header", children: [_jsxs("div", { children: [_jsx("h2", { children: "Add music" }), _jsx("p", { className: "muted", children: "Import from URL or upload a local file." })] }), _jsx("button", { type: "button", className: "ghost-button", onClick: closeUploadModal, "aria-label": "Close dialog", children: "\u2715" })] }), _jsxs("div", {
+                    className: "modal__body upload-modal__body", children: [_jsxs("div", { className: "upload-modal__tabs", children: [_jsx("button", { type: "button", className: `upload-modal__tab ${uploadMode === 'link' ? 'upload-modal__tab--active' : ''}`, onClick: () => setUploadMode('link'), children: "Paste Link" }), _jsx("button", { type: "button", className: `upload-modal__tab ${uploadMode === 'file' ? 'upload-modal__tab--active' : ''}`, onClick: () => setUploadMode('file'), children: "Upload File" })] }), uploadMode === 'link' && (_jsxs("form", {
+                        className: "form ingest-form", onSubmit: handleLinkSubmit, children: [_jsxs("label", {
+                            className: "form__group", children: [_jsx("span", { children: "Source" }), _jsx("div", {
+                                className: "provider-toggle", role: "group", "aria-label": "Choose import provider", children: LINK_PROVIDER_OPTIONS.map((option) => {
+                                    const isSelected = linkProvider === option.value;
+                                    const isEffective = (option.value === 'auto' && linkProvider === 'auto') ||
+                                        (option.value !== 'auto' && resolvedLinkProvider === option.value);
+                                    const isDetected = option.value !== 'auto' && detectedLinkProvider !== 'auto' && detectedLinkProvider === option.value;
+                                    const classNames = [
+                                        'provider-toggle__button',
+                                        isSelected ? 'is-selected' : '',
+                                        isEffective ? 'is-active' : '',
+                                        isDetected ? 'is-detected' : ''
+                                    ]
+                                        .filter(Boolean)
+                                        .join(' ');
+                                    const detectedLabel = option.value === 'auto' && detectedLinkProvider !== 'auto'
+                                        ? PROVIDER_LABELS[detectedLinkProvider]
+                                        : null;
+                                    return (_jsxs("button", { type: "button", className: classNames, onClick: () => setLinkProvider(option.value), children: [option.label, detectedLabel && _jsx("span", { className: "provider-toggle__hint", children: detectedLabel })] }, option.value));
+                                })
+                            }), _jsxs("p", {
+                                className: "ingest-hint", children: [detectedProviderLabel
+                                    ? `Detected ${detectedProviderLabel} link.`
+                                    : 'Auto-detect supports YouTube & SoundCloud.', ' ', "Other links are queued as generic downloads."]
+                            })]
+                        }), _jsxs("label", { className: "form__group", children: [_jsx("span", { children: "Source URL" }), _jsxs("div", { className: "input-with-action", children: [_jsx("input", { type: "url", required: true, placeholder: linkPlaceholder, value: linkUrl, onChange: (event) => setLinkUrl(event.target.value), ref: linkInputRef }), _jsx("div", { className: "input-with-action__actions", children: _jsx("button", { type: "button", className: "input-with-action__button", onClick: handlePasteFromClipboard, "aria-label": "Paste link from clipboard", title: "Paste from clipboard", children: "\uD83D\uDCCB" }) })] })] }), linkState.message && (_jsx("p", { className: `form-status form-status--${linkState.status}`, children: linkState.message })), _jsxs("div", { className: "upload-modal__actions", children: [_jsx("button", { type: "button", className: "ghost-button", onClick: closeUploadModal, children: "Cancel" }), _jsx("button", { type: "submit", disabled: linkState.status === 'pending', children: linkState.status === 'pending' ? 'Queuing…' : 'Queue link' })] })]
+                    })), uploadMode === 'file' && (_jsxs("form", { className: "form ingest-form", onSubmit: handleUploadSubmit, children: [_jsxs("label", { className: "form__group", children: [_jsx("span", { children: "Track title (optional)" }), _jsx("input", { type: "text", placeholder: "Auto-detect from tags if blank", value: uploadTitle, onChange: (event) => setUploadTitle(event.target.value) })] }), _jsxs("label", { className: "form__group form__group--file ingest-form__file", children: [_jsx("input", { type: "file", accept: "audio/*", onChange: (event) => setUploadFile(event.target.files?.[0] ?? null) }), _jsx("span", { children: uploadFile ? uploadFile.name : 'Click to choose or drag a file (≤ 200 MB)' })] }), uploadState.message && (_jsx("p", { className: `form-status form-status--${uploadState.status}`, children: uploadState.message })), _jsxs("div", { className: "upload-modal__actions", children: [_jsx("button", { type: "button", className: "ghost-button", onClick: closeUploadModal, children: "Cancel" }), _jsx("button", { type: "submit", disabled: uploadState.status === 'pending', children: uploadState.status === 'pending' ? 'Uploading…' : 'Upload & queue' })] })] })), _jsx("footer", {
+                        className: "ingest-card__footer", children: _jsx("p", {
+                            className: "muted", children: uploadMode === 'link'
+                                ? 'Tip: paste track URLs (playlist imports coming soon). The worker uses yt-dlp under the hood.'
+                                : 'Supports MP3, FLAC, WAV, AAC. Files are transcoded automatically once queued.'
+                        })
+                    })]
+                })]
+            })]
+        })), isQueueOpen && (_jsxs("div", {
+            className: "drawer", role: "dialog", "aria-modal": "true", "aria-label": "Playback queue", children: [_jsx("div", { className: "drawer__backdrop", onClick: () => setQueueOpen(false) }), _jsxs("div", {
+                className: "drawer__panel", children: [_jsxs("header", { className: "drawer__header", children: [_jsx("h3", { children: "Playback queue" }), _jsx("button", { type: "button", className: "ghost-button", onClick: () => setQueueOpen(false), "aria-label": "Close queue", children: "Close" })] }), _jsx("div", {
+                    className: "drawer__body", children: queue.length === 0 ? (_jsx("p", { className: "muted", children: "Queue is empty \u2014 tap any track to play." })) : (_jsx("ul", {
+                        className: "drawer__list", children: queue.map((track) => {
+                            const errorMessage = jobErrorMap.get(track.id) ??
+                                (track.status === 'blocked' ? 'This track failed to ingest. Try requeueing from Settings.' : null);
+                            const itemStyle = errorMessage ? { opacity: 0.7 } : undefined;
+                            return (_jsxs("li", { style: itemStyle, children: [_jsx("strong", { children: track.title }), _jsx("span", { children: track.artists.map((a) => a.name).join(', ') }), _jsxs("div", { className: "drawer__actions", children: [errorMessage ? (_jsx("button", { type: "button", className: "icon-button", title: errorMessage, onClick: () => window.alert(errorMessage), children: "\u2139" })) : (_jsx("button", { type: "button", className: "icon-button", onClick: () => playTrack(track), title: "Play now", children: "\u25B6" })), _jsx("button", { type: "button", className: "icon-button", onClick: () => setQueue((prev) => prev.filter((item) => item.id !== track.id)), title: "Remove from queue", children: "\u2715" })] })] }, track.id));
+                        })
+                    }))
+                })]
+            })]
+        }))]
+    }));
 }
 export default App;
