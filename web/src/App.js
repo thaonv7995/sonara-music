@@ -163,6 +163,7 @@ function App() {
     const [isPlaying, setIsPlaying] = useState(false);
     const [currentTime, setCurrentTime] = useState(0);
     const [duration, setDuration] = useState(0);
+    const [updateTrigger, setUpdateTrigger] = useState(0); // Force re-render in production
     const [isSettingsOpen, setSettingsOpen] = useState(false);
     const [isQueueOpen, setQueueOpen] = useState(false);
     const [jobs, setJobs] = useState([]);
@@ -388,22 +389,31 @@ function App() {
         const audio = audioRef.current;
         if (!audio)
             return;
-        const handlePlay = () => setIsPlaying(true);
-        const handlePause = () => setIsPlaying(false);
+        const handlePlay = () => {
+            setIsPlaying(true);
+            setUpdateTrigger(t => t + 1); // Force re-render
+        };
+        const handlePause = () => {
+            setIsPlaying(false);
+            setUpdateTrigger(t => t + 1); // Force re-render
+        };
         const handleTimeUpdate = () => {
             setCurrentTime(audio.currentTime);
             if (Number.isFinite(audio.duration)) {
                 setDuration(audio.duration);
             }
+            setUpdateTrigger(t => t + 1); // Force re-render
         };
         const handleLoadedMetadata = () => {
             if (Number.isFinite(audio.duration)) {
                 setDuration(audio.duration);
             }
+            setUpdateTrigger(t => t + 1); // Force re-render
         };
         const handleEnded = () => {
             setIsPlaying(false);
             setCurrentTime(0);
+            setUpdateTrigger(t => t + 1); // Force re-render
         };
         audio.addEventListener('play', handlePlay);
         audio.addEventListener('pause', handlePause);
