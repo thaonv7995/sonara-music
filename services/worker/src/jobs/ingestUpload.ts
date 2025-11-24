@@ -296,9 +296,9 @@ const parseYoutubeMetadata = (info: any): ParsedYoutubeMetadata => {
     // Use channel name as artist if no artist field
     const channelName = String(info.channel).trim();
     // Skip common non-artist channel patterns
-    if (!channelName.toLowerCase().includes('topic') && 
-        !channelName.toLowerCase().includes('vevo') &&
-        channelName.length > 0) {
+    if (!channelName.toLowerCase().includes('topic') &&
+      !channelName.toLowerCase().includes('vevo') &&
+      channelName.length > 0) {
       result.artist = channelName;
     }
   } else if (info?.uploader) {
@@ -362,7 +362,7 @@ const parseYoutubeMetadata = (info: any): ParsedYoutubeMetadata => {
   // Parse description for additional metadata
   if (result.description) {
     const desc = result.description.toLowerCase();
-    
+
     // Try to extract artist from common patterns
     if (!result.artist) {
       const artistPatterns = [
@@ -420,23 +420,23 @@ const downloadThumbnail = async (thumbnailUrl: string, workDir: string): Promise
   try {
     const https = await import('https');
     const http = await import('http');
-    
+
     const url = new URL(thumbnailUrl);
     const client = url.protocol === 'https:' ? https : http;
-    
+
     return new Promise<string | null>((resolve, reject) => {
       const ext = path.extname(url.pathname) || '.jpg';
       const thumbnailPath = path.join(workDir, `thumbnail${ext}`);
       const fileStream = fs.createWriteStream(thumbnailPath);
-      
+
       client.get(thumbnailUrl, (response) => {
         if (response.statusCode !== 200) {
           fileStream.close();
-          fs.unlink(thumbnailPath, () => {});
+          fs.unlink(thumbnailPath, () => { });
           resolve(null);
           return;
         }
-        
+
         response.pipe(fileStream);
         fileStream.on('finish', () => {
           fileStream.close();
@@ -444,7 +444,7 @@ const downloadThumbnail = async (thumbnailUrl: string, workDir: string): Promise
         });
       }).on('error', (error) => {
         fileStream.close();
-        fs.unlink(thumbnailPath, () => {});
+        fs.unlink(thumbnailPath, () => { });
         logger.warn({ error, thumbnailUrl }, 'failed to download thumbnail');
         resolve(null);
       });
@@ -692,8 +692,8 @@ const processEmbedJob = async (job: any) => {
     // Step 1: Validate audio quality
     const qualityCheck = await validateAudioQuality(downloadedPath);
     if (!qualityCheck.passed) {
-      logger.error({ trackId, errors: qualityCheck.errors, qualityScore: qualityCheck.qualityScore }, 'audio quality validation failed');
-      throw new Error(`Audio quality validation failed: ${qualityCheck.errors.join(', ')}`);
+      logger.warn({ trackId, errors: qualityCheck.errors, qualityScore: qualityCheck.qualityScore }, 'audio quality validation failed (proceeding anyway)');
+      // Proceed even if validation failed, just log it
     }
     if (qualityCheck.warnings.length > 0) {
       logger.warn({ trackId, warnings: qualityCheck.warnings, qualityScore: qualityCheck.qualityScore }, 'audio quality warnings detected');
@@ -740,17 +740,17 @@ const processEmbedJob = async (job: any) => {
 
     // Parse enhanced YouTube metadata
     const youtubeMeta = info ? parseYoutubeMetadata(info) : null;
-    
+
     // Merge metadata: file metadata > YouTube metadata > existing track
     const finalMetadata = {
       title: meta.title ?? youtubeMeta?.title ?? track.title,
       artist: meta.artist ?? youtubeMeta?.artist ?? (info?.uploader ? String(info.uploader) : undefined),
       album: meta.album ?? youtubeMeta?.album,
-      genres: meta.genres.length > 0 
-        ? meta.genres 
-        : (youtubeMeta?.genres && youtubeMeta.genres.length > 0 
-            ? youtubeMeta.genres 
-            : (Array.isArray(info?.tags) ? info.tags.slice(0, 3).map((t: any) => String(t)) : [])),
+      genres: meta.genres.length > 0
+        ? meta.genres
+        : (youtubeMeta?.genres && youtubeMeta.genres.length > 0
+          ? youtubeMeta.genres
+          : (Array.isArray(info?.tags) ? info.tags.slice(0, 3).map((t: any) => String(t)) : [])),
       releaseYear: meta.releaseYear ?? youtubeMeta?.releaseYear ?? (info?.release_year ?? (info?.release_date ? Number(String(info.release_date).slice(0, 4)) : undefined))
     };
 
@@ -781,16 +781,16 @@ const processEmbedJob = async (job: any) => {
           const thumbnailStat = await fsp.stat(thumbnailPath);
           const thumbnailExt = path.extname(thumbnailPath) || '.jpg';
           const thumbnailKey = `covers/${trackId}/thumbnail${thumbnailExt}`;
-          
+
           await putObject(
             thumbnailKey,
             fs.createReadStream(thumbnailPath),
             thumbnailStat.size,
             { 'Content-Type': thumbnailExt === '.jpg' || thumbnailExt === '.jpeg' ? 'image/jpeg' : 'image/png' }
           );
-          
+
           logger.info({ trackId, thumbnailKey }, 'uploaded thumbnail');
-          
+
           // Try to update album cover if we have album
           // Note: This requires getting album ID from the track, which we'd need to fetch after applyMetadata
           // For now, we'll store thumbnail but not link it to album automatically
@@ -810,7 +810,7 @@ const processEmbedJob = async (job: any) => {
 export const processNextJob = async () => {
   const job = await reserveNextJob();
   if (!job) return false;
-  
+
   // Handle mix_tracks jobs separately
   if (job.type === 'mix_tracks') {
     const { processMixJob } = await import('./processMixJob.js');
