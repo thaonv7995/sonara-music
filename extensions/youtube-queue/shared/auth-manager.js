@@ -21,26 +21,59 @@ class AuthManager {
   async init() {
     if (this.initialized) return;
 
-    const result = await getStorageValue({
+    // Try to get from local storage first
+    let result = await getStorageValue({
       [STORAGE_KEYS.ACCESS_TOKEN]: null,
       [STORAGE_KEYS.REFRESH_TOKEN]: null,
       [STORAGE_KEYS.TOKEN_EXPIRES_AT]: null,
       [STORAGE_KEYS.USER_INFO]: null,
-      // Migrate old token if exists
-      [STORAGE_KEYS.AUTH_TOKEN]: null,
     });
 
-    // Migrate old token to new structure if needed
-    if (result[STORAGE_KEYS.AUTH_TOKEN] && !result[STORAGE_KEYS.ACCESS_TOKEN]) {
-      this.accessToken = result[STORAGE_KEYS.AUTH_TOKEN];
-      await this.saveTokens(result[STORAGE_KEYS.AUTH_TOKEN], null, null);
-      console.log('[Auth Manager] Migrated old token to new structure');
-    } else {
-      this.accessToken = result[STORAGE_KEYS.ACCESS_TOKEN];
-      this.refreshToken = result[STORAGE_KEYS.REFRESH_TOKEN];
-      this.tokenExpiresAt = result[STORAGE_KEYS.TOKEN_EXPIRES_AT];
-      this.userInfo = result[STORAGE_KEYS.USER_INFO];
+    // Migration logic: Check sync storage if local is empty
+    if (!result[STORAGE_KEYS.ACCESS_TOKEN]) {
+      console.log('[Auth Manager] Checking sync storage for migration...');
+      const syncResult = await new Promise(resolve => {
+        chrome.storage.sync.get({
+          [STORAGE_KEYS.ACCESS_TOKEN]: null,
+          [STORAGE_KEYS.REFRESH_TOKEN]: null,
+          [STORAGE_KEYS.TOKEN_EXPIRES_AT]: null,
+          [STORAGE_KEYS.USER_INFO]: null,
+          [STORAGE_KEYS.AUTH_TOKEN]: null,
+        }, resolve);
+      });
+
+      if (syncResult[STORAGE_KEYS.ACCESS_TOKEN] || syncResult[STORAGE_KEYS.AUTH_TOKEN]) {
+        console.log('[Auth Manager] Migrating tokens from sync to local');
+        const accessToken = syncResult[STORAGE_KEYS.ACCESS_TOKEN] || syncResult[STORAGE_KEYS.AUTH_TOKEN];
+        const refreshToken = syncResult[STORAGE_KEYS.REFRESH_TOKEN];
+        const tokenExpiresAt = syncResult[STORAGE_KEYS.TOKEN_EXPIRES_AT];
+        const userInfo = syncResult[STORAGE_KEYS.USER_INFO];
+
+        await this.saveTokens(accessToken, refreshToken, 0, userInfo); // 0 expiry to force refresh check
+
+        // Clear sync storage
+        chrome.storage.sync.remove([
+          STORAGE_KEYS.ACCESS_TOKEN,
+          STORAGE_KEYS.REFRESH_TOKEN,
+          STORAGE_KEYS.TOKEN_EXPIRES_AT,
+          STORAGE_KEYS.USER_INFO,
+          STORAGE_KEYS.AUTH_TOKEN
+        ]);
+
+        // Reload from local
+        result = await getStorageValue({
+          [STORAGE_KEYS.ACCESS_TOKEN]: null,
+          [STORAGE_KEYS.REFRESH_TOKEN]: null,
+          [STORAGE_KEYS.TOKEN_EXPIRES_AT]: null,
+          [STORAGE_KEYS.USER_INFO]: null,
+        });
+      }
     }
+
+    this.accessToken = result[STORAGE_KEYS.ACCESS_TOKEN];
+    this.refreshToken = result[STORAGE_KEYS.REFRESH_TOKEN];
+    this.tokenExpiresAt = result[STORAGE_KEYS.TOKEN_EXPIRES_AT];
+    this.userInfo = result[STORAGE_KEYS.USER_INFO];
 
     this.initialized = true;
     console.log('[Auth Manager] Initialized', {
@@ -61,7 +94,13 @@ class AuthManager {
   async saveTokens(accessToken, refreshToken, expiresIn = 900, userInfo = null) {
     this.accessToken = accessToken;
     this.refreshToken = refreshToken;
-    this.tokenExpiresAt = Date.now() + (expiresIn * 1000);
+    // If expiresIn is 0, keep existing expiry or set to now if null
+    if (expiresIn > 0) {
+      this.tokenExpiresAt = Date.now() + (expiresIn * 1000);
+    } else if (!this.tokenExpiresAt) {
+      this.tokenExpiresAt = Date.now();
+    }
+
     this.userInfo = userInfo;
 
     await setStorageValue({
@@ -135,7 +174,14 @@ class AuthManager {
    * @returns {boolean}
    */
   needsRefresh() {
-    return this.isLoggedIn() && this.isTokenExpired() && !!this.refreshToken;
+    // If we have a refresh token, we can try to refresh even if access token is missing but we have expiration data
+    // But generally we need at least a refresh token
+    if (!this.refreshToken) return false;
+
+    // If no access token but we have refresh token, definitely refresh
+    if (!this.accessToken) return true;
+
+    return this.isTokenExpired();
   }
 
   /**

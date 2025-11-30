@@ -82,7 +82,7 @@ export function debounce(fn, delay) {
  */
 export async function getStorageValue(keys) {
   return new Promise((resolve) => {
-    chrome.storage.sync.get(keys, resolve);
+    chrome.storage.local.get(keys, resolve);
   });
 }
 
@@ -93,6 +93,6 @@ export async function getStorageValue(keys) {
  */
 export async function setStorageValue(items) {
   return new Promise((resolve) => {
-    chrome.storage.sync.set(items, resolve);
+    chrome.storage.local.set(items, resolve);
   });
 }

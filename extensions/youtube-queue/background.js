@@ -85,12 +85,17 @@ async function autoRefreshToken() {
         console.log('[Background] Token refreshed successfully');
       } catch (error) {
         console.error('[Background] Failed to refresh token:', error);
-        // If refresh fails, user will need to login again next time they use the extension
+        // Do NOT logout here. Let the user try to use the extension.
+        // If they open the popup, they will see the login prompt if the token is truly dead.
+        // Retrying later is better than clearing everything immediately.
       }
     } else if (AuthManager.isLoggedIn()) {
       const timeLeft = AuthManager.getTimeUntilExpiry();
       const minutesLeft = Math.floor(timeLeft / 1000 / 60);
-      console.log(`[Background] Token still valid, ${minutesLeft} minutes remaining`);
+      // Only log if < 30 mins to reduce noise
+      if (minutesLeft < 30) {
+        console.log(`[Background] Token still valid, ${minutesLeft} minutes remaining`);
+      }
     }
   } catch (error) {
     console.error('[Background] Error in autoRefreshToken:', error);

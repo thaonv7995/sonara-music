@@ -74,9 +74,8 @@ class ApiClient {
         await this.refreshAccessToken();
       } catch (error) {
         console.error('[API Client] Failed to refresh token:', error);
-        // Token refresh failed - user needs to login again
-        await AuthManager.clearTokens();
-        throw new Error('Session expired. Please login again.');
+        // Don't throw here, let the actual request fail if the token is truly invalid
+        // This prevents logout loops on transient network errors
       }
     }
   }
@@ -105,8 +104,8 @@ class ApiClient {
         response = await fetch(url, newOptions);
       } catch (error) {
         console.error('[API Client] Token refresh failed during retry:', error);
-        // Throw original 401 response if refresh fails, or the refresh error
-        throw error;
+        // If refresh fails, we return the original 401 response
+        // The caller will handle the error
       }
     }
 

@@ -205,7 +205,16 @@ function initialize() {
     } catch (error) {
       console.error('[Personal Music Extension] Failed to queue track', error);
       StateManager.setAvailabilityState(AVAILABILITY_STATE.ERROR);
-      UIManager.showToast('Failed to queue track. Check console for details.', false);
+
+      // Better error message for user
+      let userMessage = 'Failed to queue track.';
+      if (error.message.includes('Session expired') || error.message.includes('401')) {
+        userMessage = 'Session expired. Please click extension icon to login.';
+      } else if (error.message.includes('NetworkError') || error.message.includes('fetch')) {
+        userMessage = 'Network error. Please check connection.';
+      }
+
+      UIManager.showToast(userMessage, false);
     } finally {
       UIManager.setButtonLoading(button, false);
     }
