@@ -66,7 +66,7 @@ class _WebHomePageState extends State<WebHomePage> {
           return CustomScrollView(
             controller: _scrollController,
             slivers: [
-              // Header with Search (can be extracted later)
+              // Header with Search
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.all(AppSpacing.lg),
@@ -131,52 +131,64 @@ class _WebHomePageState extends State<WebHomePage> {
                 ),
               ),
               
-              // Content Sections
-              SliverList(
-                delegate: SliverChildListDelegate([
-                  // Quick picks (only for 'For you')
-                  if (state.selectedFilter == 'For you' && state.quickPickTracks.isNotEmpty)
-                    _buildSection(
-                      title: 'Quick picks',
-                      tracks: state.quickPickTracks,
-                      state: state,
-                      horizontal: true,
-                      onReload: state.reloadQuickPicks,
+              // Quick picks (only for 'For you')
+              if (state.selectedFilter == 'For you' && state.quickPickTracks.isNotEmpty)
+                _buildHorizontalSection(
+                  title: 'Quick picks',
+                  tracks: state.quickPickTracks,
+                  state: state,
+                  onReload: state.reloadQuickPicks,
+                ),
+              
+              // Favourites (only for 'For you')
+              if (state.selectedFilter == 'For you' && state.readyFavourites.isNotEmpty)
+                _buildGridSection(
+                  title: 'Favourites',
+                  tracks: state.readyFavourites,
+                  state: state,
+                ),
+              
+              // Newly Added (only for 'For you')
+              if (state.selectedFilter == 'For you' && state.newlyAddedTracks.isNotEmpty)
+                _buildGridSection(
+                  title: 'Newly Added',
+                  tracks: state.newlyAddedTracks,
+                  state: state,
+                ),
+              
+              // Random Picks (only for 'For you')
+              if (state.selectedFilter == 'For you' && state.randomTracks.isNotEmpty)
+                _buildHorizontalSection(
+                  title: 'Random Picks',
+                  tracks: state.randomTracks,
+                  state: state,
+                  onReload: state.reloadRandomPicks,
+                ),
+              
+              // All tracks section header
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(
+                    top: AppSpacing.xl,
+                    left: AppSpacing.lg,
+                    right: AppSpacing.lg,
+                    bottom: AppSpacing.md,
+                  ),
+                  child: Text(
+                    state.selectedFilter == 'For you' ? 'All tracks' : state.selectedFilter,
+                    style: AppTypography.headlineSmall.copyWith(
+                      fontWeight: FontWeight.w700,
                     ),
-                  
-                  // Favourites (only for 'For you')
-                  if (state.selectedFilter == 'For you' && state.readyFavourites.isNotEmpty)
-                    _buildSection(
-                      title: 'Favourites',
-                      tracks: state.readyFavourites,
-                      state: state,
-                      horizontal: false,
-                    ),
-                  
-                  // Newly Added (only for 'For you')
-                  if (state.selectedFilter == 'For you' && state.newlyAddedTracks.isNotEmpty)
-                    _buildSection(
-                      title: 'Newly Added',
-                      tracks: state.newlyAddedTracks,
-                      state: state,
-                      horizontal: false,
-                    ),
-                  
-                  // Random Picks (only for 'For you')
-                  if (state.selectedFilter == 'For you' && state.randomTracks.isNotEmpty)
-                    _buildSection(
-                      title: 'Random Picks',
-                      tracks: state.randomTracks,
-                      state: state,
-                      horizontal: true,
-                      onReload: state.reloadRandomPicks,
-                    ),
-                  
-                  // All tracks section
-                  _buildAllTracksSection(state),
-                  
-                  const SizedBox(height: AppSpacing.xxl),
-                ]),
+                  ),
+                ),
+              ),
+
+              // All tracks grid
+              _buildAllTracksGrid(state),
+              
+              // Bottom padding
+              const SliverToBoxAdapter(
+                child: SizedBox(height: AppSpacing.xxl),
               ),
             ],
           );
@@ -186,223 +198,217 @@ class _WebHomePageState extends State<WebHomePage> {
     );
   }
 
-  Widget _buildSection({
+  Widget _buildHorizontalSection({
     required String title,
     required List<Track> tracks,
     required AppState state,
-    required bool horizontal,
     VoidCallback? onReload,
   }) {
-    return Padding(
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.only(
+          top: AppSpacing.xl,
+          left: AppSpacing.lg,
+          right: AppSpacing.lg,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  title,
+                  style: AppTypography.headlineSmall.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                if (onReload != null)
+                  IconButton(
+                    icon: const Icon(Icons.shuffle, size: 18),
+                    onPressed: onReload,
+                    tooltip: 'Shuffle tracks',
+                  ),
+              ],
+            ),
+            const SizedBox(height: AppSpacing.md),
+            SizedBox(
+              height: 200,
+              child: ListView.builder(
+                scrollDirection: Axis.horizontal,
+                itemCount: tracks.length,
+                itemBuilder: (context, index) {
+                  final track = tracks[index];
+                  return Padding(
+                    padding: const EdgeInsets.only(right: AppSpacing.md),
+                    child: SizedBox(
+                      width: 140,
+                      child: ModernTrackCard(
+                        track: track,
+                        isPlaying: state.current?.id == track.id && state.isPlaying,
+                        isFavorite: state.favorites.any((t) => t.id == track.id),
+                        onTap: () => state.playTrack(track),
+                        onPlayPause: () => state.playTrack(track),
+                        onFavoriteToggle: () => state.toggleFavorite(track.id),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGridSection({
+    required String title,
+    required List<Track> tracks,
+    required AppState state,
+  }) {
+    return SliverPadding(
       padding: const EdgeInsets.only(
         top: AppSpacing.xl,
         left: AppSpacing.lg,
         right: AppSpacing.lg,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
+      sliver: SliverMainAxisGroup(
+        slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: AppSpacing.md),
+              child: Text(
                 title,
                 style: AppTypography.headlineSmall.copyWith(
                   fontWeight: FontWeight.w700,
                 ),
               ),
-              if (onReload != null)
-                IconButton(
-                  icon: const Icon(Icons.shuffle, size: 18),
-                  onPressed: onReload,
-                  tooltip: 'Shuffle tracks',
-                ),
-            ],
+            ),
           ),
-          const SizedBox(height: AppSpacing.md),
-          horizontal
-              ? SizedBox(
-                  height: 200,
-                  child: ListView.builder(
-                    scrollDirection: Axis.horizontal,
-                    itemCount: tracks.length,
-                    itemBuilder: (context, index) {
-                      final track = tracks[index];
-                      return Padding(
-                        padding: const EdgeInsets.only(right: AppSpacing.md),
-                        child: SizedBox(
-                          width: 140,
-                          child: ModernTrackCard(
-                            track: track,
-                            isPlaying: state.current?.id == track.id && state.isPlaying,
-                            isFavorite: state.favorites.any((t) => t.id == track.id),
-                            onTap: () => state.playTrack(track),
-                            onPlayPause: () => state.playTrack(track),
-                            onFavoriteToggle: () => state.toggleFavorite(track.id),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-                )
-              : GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    childAspectRatio: 0.75,
-                    crossAxisSpacing: AppSpacing.md,
-                    mainAxisSpacing: AppSpacing.md,
-                  ),
-                  itemCount: tracks.length,
-                  itemBuilder: (context, index) {
-                    final track = tracks[index];
-                    return ModernTrackCard(
-                      track: track,
-                      isPlaying: state.current?.id == track.id && state.isPlaying,
-                      isFavorite: state.favorites.any((t) => t.id == track.id),
-                      onTap: () => state.playTrack(track),
-                      onPlayPause: () => state.playTrack(track),
-                      onFavoriteToggle: () => state.toggleFavorite(track.id),
-                    );
-                  },
-                ),
+          SliverGrid(
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 200, // Responsive grid
+              childAspectRatio: 0.75,
+              crossAxisSpacing: AppSpacing.md,
+              mainAxisSpacing: AppSpacing.md,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final track = tracks[index];
+                return ModernTrackCard(
+                  track: track,
+                  isPlaying: state.current?.id == track.id && state.isPlaying,
+                  isFavorite: state.favorites.any((t) => t.id == track.id),
+                  onTap: () => state.playTrack(track),
+                  onPlayPause: () => state.playTrack(track),
+                  onFavoriteToggle: () => state.toggleFavorite(track.id),
+                );
+              },
+              childCount: tracks.length,
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildAllTracksSection(AppState state) {
+  Widget _buildAllTracksGrid(AppState state) {
     final feedTracks = state.feedTracks;
-    final title = state.selectedFilter == 'For you' 
-        ? 'All tracks' 
-        : state.selectedFilter;
+    
+    // Show loading only on initial load (no tracks at all)
+    if (state.loading && state.tracks.isEmpty && !state.initialized) {
+      return const SliverToBoxAdapter(
+        child: Center(
+          child: Padding(
+            padding: EdgeInsets.all(AppSpacing.xl),
+            child: CircularProgressIndicator(),
+          ),
+        ),
+      );
+    }
+    
+    // If we have tracks (even if feedTracks is empty due to filter), show them
+    if (state.tracks.isNotEmpty && feedTracks.isEmpty && !state.loading) {
+      // Empty state due to filter
+      return SliverToBoxAdapter(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            child: Text(
+              'No ${state.selectedFilter.toLowerCase()} tracks found',
+              style: AppTypography.bodyMedium.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    
+    // Show empty state if no tracks at all
+    if (feedTracks.isEmpty && state.tracks.isEmpty && !state.loading && state.initialized) {
+      return SliverToBoxAdapter(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            child: Text(
+              'No tracks found',
+              style: AppTypography.bodyMedium.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+    
+    // Show tracks (even if feedTracks is empty, show something)
+    final tracksToShow = feedTracks.isEmpty ? state.readyTracks : feedTracks;
+    
+    if (tracksToShow.isEmpty) {
+      return const SliverToBoxAdapter(child: SizedBox.shrink());
+    }
 
-    return Padding(
-      padding: const EdgeInsets.only(
-        top: AppSpacing.xl,
-        left: AppSpacing.lg,
-        right: AppSpacing.lg,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: AppTypography.headlineSmall.copyWith(
-              fontWeight: FontWeight.w700,
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+      sliver: SliverMainAxisGroup(
+        slivers: [
+          SliverGrid(
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 200, // Responsive grid
+              childAspectRatio: 0.75,
+              crossAxisSpacing: AppSpacing.md,
+              mainAxisSpacing: AppSpacing.md,
+            ),
+            delegate: SliverChildBuilderDelegate(
+              (context, index) {
+                final track = tracksToShow[index];
+                return ModernTrackCard(
+                  track: track,
+                  isPlaying: state.current?.id == track.id && state.isPlaying,
+                  isFavorite: state.favorites.any((t) => t.id == track.id),
+                  onTap: () => state.playTrack(track),
+                  onPlayPause: () => state.playTrack(track),
+                  onFavoriteToggle: () => state.toggleFavorite(track.id),
+                );
+              },
+              childCount: tracksToShow.length,
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
-          Builder(
-            builder: (context) {
-              // Debug: Print feedTracks state
-              print('🎯 All tracks: feedTracks=${feedTracks.length}, tracks=${state.tracks.length}, ready=${state.readyTracks.length}, loading=${state.loading}, selectedFilter=${state.selectedFilter}');
-              
-              // Show loading only on initial load (no tracks at all)
-              if (state.loading && state.tracks.isEmpty && !state.initialized) {
-                return const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(AppSpacing.xl),
-                    child: CircularProgressIndicator(),
+          // Loader for infinite scroll
+          SliverToBoxAdapter(
+            child: Column(
+              children: [
+                if (state.loading)
+                  const Padding(
+                    padding: EdgeInsets.all(AppSpacing.lg),
+                    child: Center(child: CircularProgressIndicator()),
                   ),
-                );
-              }
-              
-              // If we have tracks (even if feedTracks is empty due to filter), show them
-              if (state.tracks.isNotEmpty && feedTracks.isEmpty && !state.loading) {
-                // Empty state due to filter
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.xl),
-                    child: Text(
-                      'No ${state.selectedFilter.toLowerCase()} tracks found',
-                      style: AppTypography.bodyMedium.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                );
-              }
-              
-              // Show empty state if no tracks at all
-              if (feedTracks.isEmpty && state.tracks.isEmpty && !state.loading && state.initialized) {
-                return Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.xl),
-                    child: Text(
-                      'No tracks found',
-                      style: AppTypography.bodyMedium.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                );
-              }
-              
-              // Show tracks (even if feedTracks is empty, show something)
-              if (feedTracks.isEmpty) {
-                // Fallback to showing all ready tracks if feedTracks is empty
-                final fallbackTracks = state.readyTracks;
-                if (fallbackTracks.isEmpty) {
-                  return const SizedBox.shrink();
-                }
-                return GridView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                    crossAxisCount: 2,
-                    childAspectRatio: 0.75,
-                    crossAxisSpacing: AppSpacing.md,
-                    mainAxisSpacing: AppSpacing.md,
-                  ),
-                  itemCount: fallbackTracks.length,
-                  itemBuilder: (context, index) {
-                    final track = fallbackTracks[index];
-                    return ModernTrackCard(
-                      track: track,
-                      isPlaying: state.current?.id == track.id && state.isPlaying,
-                      isFavorite: state.favorites.any((t) => t.id == track.id),
-                      onTap: () => state.playTrack(track),
-                      onPlayPause: () => state.playTrack(track),
-                      onFavoriteToggle: () => state.toggleFavorite(track.id),
-                    );
-                  },
-                );
-              }
-              
-              // Show feedTracks
-              return GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                  crossAxisCount: 2,
-                  childAspectRatio: 0.75,
-                  crossAxisSpacing: AppSpacing.md,
-                  mainAxisSpacing: AppSpacing.md,
-                ),
-                itemCount: feedTracks.length,
-                itemBuilder: (context, index) {
-                  final track = feedTracks[index];
-                  return ModernTrackCard(
-                    track: track,
-                    isPlaying: state.current?.id == track.id && state.isPlaying,
-                    isFavorite: state.favorites.any((t) => t.id == track.id),
-                    onTap: () => state.playTrack(track),
-                    onPlayPause: () => state.playTrack(track),
-                    onFavoriteToggle: () => state.toggleFavorite(track.id),
-                  );
-                },
-              );
-            },
-          ),
-          if (state.loading && feedTracks.isNotEmpty)
-            const Padding(
-              padding: EdgeInsets.all(AppSpacing.lg),
-              child: Center(child: CircularProgressIndicator()),
+                SizedBox(height: 20, key: _loaderRef[feedTracks.length] ??= GlobalKey()),
+              ],
             ),
-          // Loader ref for infinite scroll
-          SizedBox(height: 20, key: _loaderRef[feedTracks.length] ??= GlobalKey()),
+          ),
         ],
       ),
     );

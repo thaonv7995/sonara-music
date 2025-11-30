@@ -118,7 +118,8 @@ authRouter.post('/auth/login', validateBody(loginSchema), async (req, res, next)
     res.json(formatSuccessResponse({
       user: result.user,
       accessToken: result.accessToken,
-      refreshToken: result.refreshToken
+      refreshToken: result.refreshToken,
+      expiresIn: 900 // 15 minutes in seconds
     }));
   } catch (error) {
     next(error);
@@ -137,7 +138,8 @@ authRouter.post('/auth/refresh', validateBody(refreshTokenSchema), async (req, r
 
     res.json(formatSuccessResponse({
       accessToken: result.accessToken,
-      refreshToken: result.refreshToken
+      refreshToken: result.refreshToken,
+      expiresIn: 900 // 15 minutes in seconds
     }));
   } catch (error) {
     next(error);

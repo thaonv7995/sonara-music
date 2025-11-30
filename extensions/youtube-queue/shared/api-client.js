@@ -311,33 +311,47 @@ class ApiClient {
       throw new Error('No refresh token available');
     }
 
-    const refreshEndpoint = `${this.apiBase}${AUTH_ENDPOINTS.REFRESH}`;
+    console.log('[API Client] Refreshing access token...');
 
-    const response = await fetch(refreshEndpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json',
-      },
-      body: JSON.stringify({
-        refreshToken,
-      }),
-    });
+    try {
+      const response = await fetch(`${this.apiBase}${AUTH_ENDPOINTS.REFRESH}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ refreshToken }),
+      });
 
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({ message: 'Token refresh failed' }));
-      throw new Error(errorData.message || `Token refresh failed: ${response.status}`);
+      const data = await response.json();
+
+      if (!response.ok) {
+        // If refresh token is invalid/expired (401), clear all tokens
+        if (response.status === 401) {
+          console.log('[API Client] Refresh token expired, clearing tokens...');
+          await AuthManager.clearTokens();
+          throw new Error('Refresh token expired. Please login again.');
+        }
+        throw new Error(`Token refresh failed: ${response.status}`);
+      }
+
+      if (!data.data?.accessToken) {
+        throw new Error('Invalid refresh response');
+      }
+
+      // Save new tokens
+      await AuthManager.saveTokens(
+        data.data.accessToken,
+        data.data.refreshToken,
+        data.data.expiresIn,
+        data.data.user
+      );
+
+      console.log('[API Client] Access token refreshed successfully');
+      return data.data.accessToken;
+    } catch (error) {
+      console.error('[API Client] Token refresh error:', error);
+      throw error;
     }
-
-    const data = await response.json();
-
-    // Update access token
-    if (data.success && data.data && data.data.accessToken) {
-      await AuthManager.updateAccessToken(data.data.accessToken, 900);
-      console.log('[API Client] Token refreshed successfully');
-    }
-
-    return data;
   }
 
   /**

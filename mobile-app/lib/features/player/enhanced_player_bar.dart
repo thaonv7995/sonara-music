@@ -419,7 +419,9 @@ class _EnhancedPlayerBarState extends State<EnhancedPlayerBar>
   Widget _buildControlButton({
     required IconData icon,
     required String tooltip,
-    required VoidCallback onPressed,
+    VoidCallback? onPressed,
+    bool isActive = false,
+    bool miniPlayer = false,
   }) {
     return Tooltip(
       message: tooltip,
@@ -429,16 +431,26 @@ class _EnhancedPlayerBarState extends State<EnhancedPlayerBar>
           borderRadius: BorderRadius.circular(AppRadius.md),
           onTap: onPressed,
           child: Container(
-            width: 32,
-            height: 32,
+            width: 48, // Minimum touch target size
+            height: 48,
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(AppRadius.md),
-              color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(51),
+              color: Colors.transparent, // Transparent to keep the hit area but not show background unless needed
             ),
-            child: Icon(
-              icon,
-              size: 18,
-              color: Theme.of(context).colorScheme.onSurface,
+            child: Center(
+              child: Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(AppRadius.md),
+                  color: Theme.of(context).colorScheme.surfaceContainerHighest.withAlpha(51),
+                ),
+                child: Icon(
+                  icon,
+                  size: 18,
+                  color: Theme.of(context).colorScheme.onSurface,
+                ),
+              ),
             ),
           ),
         ),

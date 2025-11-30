@@ -367,13 +367,15 @@ class _CustomProgressBar extends StatefulWidget {
 }
 
 class _CustomProgressBarState extends State<_CustomProgressBar> {
-  double _dragValue = 0.0;
+  double? _dragValue;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
+    final displayProgress = _dragValue ?? widget.progress;
     
     return GestureDetector(
+      behavior: HitTestBehavior.translucent,
       onPanStart: (details) {
         final RenderBox box = context.findRenderObject() as RenderBox;
         final localPosition = box.globalToLocal(details.globalPosition);
@@ -387,56 +389,60 @@ class _CustomProgressBarState extends State<_CustomProgressBar> {
         onSeek(value);
       },
       onPanEnd: (details) {
-        onSeekEnd(widget.progress);
+        onSeekEnd();
       },
       child: Container(
-        height: widget.miniPlayer ? 6 : 8,
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(AppRadius.sm),
-          color: colorScheme.surfaceContainerHighest,
-        ),
-        child: Stack(
-          children: [
-            // Buffered progress
-            FractionallySizedBox(
-              alignment: Alignment.centerLeft,
-              widthFactor: widget.buffered,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  color: colorScheme.surfaceContainerHigh,
-                ),
-              ),
-            ),
-            
-            // Progress
-            FractionallySizedBox(
-              alignment: Alignment.centerLeft,
-              widthFactor: widget.progress,
-              child: Container(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(AppRadius.sm),
-                  gradient: LinearGradient(
-                    colors: [
-                      AppColors.primary,
-                      AppColors.secondary,
-                    ],
+        height: 30, // Increased touch target
+        alignment: Alignment.center,
+        child: Container(
+          height: widget.miniPlayer ? 6 : 8,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadius.sm),
+            color: colorScheme.surfaceContainerHighest,
+          ),
+          child: Stack(
+            children: [
+              // Buffered progress
+              FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: widget.buffered,
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    color: colorScheme.surfaceContainerHigh,
                   ),
                 ),
               ),
-            ),
-            
-            // Waveform visualization (placeholder)
-            if (!widget.miniPlayer)
-              Positioned.fill(
-                child: CustomPaint(
-                  painter: _WaveformPainter(
-                    progress: widget.progress,
-                    color: colorScheme.onSurfaceVariant.withAlpha(64),
+              
+              // Progress
+              FractionallySizedBox(
+                alignment: Alignment.centerLeft,
+                widthFactor: displayProgress,
+                child: Container(
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(AppRadius.sm),
+                    gradient: LinearGradient(
+                      colors: [
+                        AppColors.primary,
+                        AppColors.secondary,
+                      ],
+                    ),
                   ),
                 ),
               ),
-          ],
+              
+              // Waveform visualization (placeholder)
+              if (!widget.miniPlayer)
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _WaveformPainter(
+                      progress: displayProgress,
+                      color: colorScheme.onSurfaceVariant.withAlpha(64),
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -454,11 +460,13 @@ class _CustomProgressBarState extends State<_CustomProgressBar> {
     });
   }
 
-  void onSeekEnd(double progress) {
-    widget.onSeek(_dragValue);
-    setState(() {
-      _dragValue = 0.0;
-    });
+  void onSeekEnd() {
+    if (_dragValue != null) {
+      widget.onSeek(_dragValue!);
+      setState(() {
+        _dragValue = null;
+      });
+    }
   }
 }
 
