@@ -47,6 +47,7 @@ public final class PlaybackController {
     public var libraryFilterMode: Int = 0
     public var playlists: [PlaylistSummary] = []
     public var selectedPlaylistDetail: PlaylistDetail?
+    public var pendingDeleteTrack: TrackSummary?
     public var newPlaylistTitle: String = ""
     public var externalLinkInput: String = ""
     public var listeningStats: UserListeningStats?
@@ -286,6 +287,41 @@ public final class PlaybackController {
     public func toggleFavorite(for track: TrackSummary) async {
         try? await apiClient.setFavorite(trackId: track.id, isFavorite: !track.isFavorite)
         await refreshAllTabs()
+    }
+
+    public func deleteTrack(_ track: TrackSummary) async {
+        do {
+            try await apiClient.deleteTrack(trackId: track.id)
+            if offlineAssets.isDownloaded(trackId: track.id) {
+                offlineAssets.removeOfflineDownload(trackId: track.id)
+            }
+            downloadedTrackIds.remove(track.id)
+            queue.removeAll { $0.id == track.id }
+            libraryTracks.removeAll { $0.id == track.id }
+
+            if currentTrack?.id == track.id {
+                player.pause()
+                player.removeAllItems()
+                currentTrack = nil
+                isPlaying = false
+                positionMs = 0
+                durationMs = 0
+                activeLyricLines = []
+                activeLyricIndex = nil
+                isPlayerSheetPresented = false
+                MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+            }
+
+            if let detail = selectedPlaylistDetail {
+                let updatedTracks = detail.tracks.filter { $0.id != track.id }
+                selectedPlaylistDetail = PlaylistDetail(playlist: detail.playlist, tracks: updatedTracks)
+            }
+
+            statusBanner = "Đã xoá bài hát \"\(track.title)\""
+            await refreshAllTabs()
+        } catch {
+            statusBanner = "Không thể xoá bài hát: \(error.localizedDescription)"
+        }
     }
 
     public func toggleOfflineDownload(for track: TrackSummary) async {

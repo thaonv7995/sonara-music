@@ -29,6 +29,7 @@ interface PlayerStoreState {
   cycleRepeatMode: () => void;
   toggleShuffle: () => void;
   removeFromQueue: (trackId: number) => void;
+  handleTrackDeleted: (trackId: number) => void;
   reloadCurrentLyrics: () => Promise<void>;
   setEqGain: (bandIdx: number, db: number) => void;
   setCrossfadeSec: (sec: number) => void;
@@ -171,6 +172,27 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   toggleShuffle: () => set({ shuffleEnabled: !get().shuffleEnabled }),
 
   removeFromQueue: (trackId) => set({ queue: get().queue.filter((item) => item.id !== trackId) }),
+
+  handleTrackDeleted: (trackId) => {
+    const state = get();
+    const nextQueue = state.queue.filter((item) => item.id !== trackId);
+    if (state.currentTrack?.id === trackId) {
+      if (state.isPlaying) {
+        state.engine?.togglePlayPause();
+      }
+      set({
+        currentTrack: null,
+        queue: nextQueue,
+        isPlaying: false,
+        positionMs: 0,
+        durationMs: 0,
+        lyrics: [],
+        activeLyricIdx: -1,
+      });
+    } else {
+      set({ queue: nextQueue });
+    }
+  },
 
   reloadCurrentLyrics: async () => {
     const active = get().currentTrack;

@@ -565,6 +565,25 @@ public struct PersonalMusicRootView: View {
         .sheet(isPresented: $player.isPlayerSheetPresented) {
             NowPlayingFullSheet(player: player)
         }
+        .alert(
+            "Xoá bài hát khỏi thư viện?",
+            isPresented: Binding(
+                get: { player.pendingDeleteTrack != nil },
+                set: { if !$0 { player.pendingDeleteTrack = nil } }
+            ),
+            presenting: player.pendingDeleteTrack
+        ) { target in
+            Button("Huỷ", role: .cancel) {
+                player.pendingDeleteTrack = nil
+            }
+            Button("Xoá vĩnh viễn", role: .destructive) {
+                let toDelete = target
+                player.pendingDeleteTrack = nil
+                Task { await player.deleteTrack(toDelete) }
+            }
+        } message: { target in
+            Text("Bài hát \"\(target.title)\" sẽ bị xoá vĩnh viễn khỏi thư viện và bản tải ngoại tuyến.")
+        }
     }
 
     private func filteredLibraryTracks() -> [TrackSummary] {
@@ -710,6 +729,21 @@ public struct PersonalMusicRootView: View {
                 } label: {
                     Label("Thêm vào playlist", systemImage: "text.badge.plus")
                 }
+            }
+
+            Divider()
+
+            Button(role: .destructive) {
+                player.pendingDeleteTrack = track
+            } label: {
+                Label("Xoá bài hát", systemImage: "trash")
+            }
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) {
+                player.pendingDeleteTrack = track
+            } label: {
+                Label("Xoá", systemImage: "trash")
             }
         }
     }

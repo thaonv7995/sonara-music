@@ -223,6 +223,7 @@ export interface MusicRepository {
   addTrackToPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean>;
   removeTrackFromPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean>;
   deletePlaylist(playlistId: number, ownerId: number): Promise<boolean>;
+  deleteTrack(trackId: number, ownerId: number): Promise<TrackRecord | null>;
   createSmartPlaylist(input: {
     ownerId: number;
     title: string;
@@ -881,6 +882,18 @@ export class DrizzleMusicRepository implements MusicRepository {
       .where(and(eq(playlists.id, playlistId), eq(playlists.ownerId, ownerId)))
       .returning();
     return deleted.length > 0;
+  }
+
+  async deleteTrack(trackId: number, ownerId: number): Promise<TrackRecord | null> {
+    const existing = await this.getTrackForViewer(trackId, ownerId);
+    if (!existing || existing.ownerId !== ownerId) {
+      return null;
+    }
+    const deleted = await this.db
+      .delete(tracks)
+      .where(and(eq(tracks.id, trackId), eq(tracks.ownerId, ownerId)))
+      .returning();
+    return deleted.length > 0 ? existing : null;
   }
 
   async createSmartPlaylist(input: {
@@ -1552,6 +1565,36 @@ export class InMemoryMusicRepository implements MusicRepository {
     if (!p || p.ownerId !== ownerId) return false;
     this.playlistsMap.delete(playlistId);
     return true;
+  }
+
+  async deleteTrack(trackId: number, ownerId: number): Promise<TrackRecord | null> {
+    const existing = this.tracksMap.get(trackId);
+    if (!existing || existing.ownerId !== ownerId) return null;
+
+    const snapshot = this.toView(existing, ownerId);
+    this.tracksMap.delete(trackId);
+
+    for (const favKey of [...this.favoritesSet]) {
+      if (favKey.endsWith(`:${trackId}`)) {
+        this.favoritesSet.delete(favKey);
+      }
+    }
+    for (const pl of this.playlistsMap.values()) {
+      pl.trackIds = pl.trackIds.filter((id) => id !== trackId);
+    }
+    for (const [key, doc] of this.lyricsMap.entries()) {
+      if (doc.trackId === trackId) {
+        this.lyricsMap.delete(key);
+      }
+    }
+    for (const session of this.sessionsMap.values()) {
+      if (session.currentTrackId === trackId) {
+        session.currentTrackId = null;
+        session.isPlaying = false;
+      }
+      session.queueTrackIds = session.queueTrackIds.filter((id) => id !== trackId);
+    }
+    return snapshot;
   }
 
   async createSmartPlaylist(input: {

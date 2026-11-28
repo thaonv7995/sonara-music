@@ -288,6 +288,11 @@ public struct PlaylistSummary: Codable, Sendable, Identifiable, Equatable, Hasha
 public struct PlaylistDetail: Codable, Sendable, Equatable {
     public let playlist: PlaylistSummary
     public let tracks: [TrackSummary]
+
+    public init(playlist: PlaylistSummary, tracks: [TrackSummary]) {
+        self.playlist = playlist
+        self.tracks = tracks
+    }
 }
 
 public struct UserListeningStats: Codable, Sendable, Equatable {

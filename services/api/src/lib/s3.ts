@@ -1,6 +1,8 @@
 import {
   CreateBucketCommand,
+  DeleteObjectCommand,
   HeadBucketCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -15,6 +17,8 @@ export interface StoragePresigner {
     contentLength: number;
     expiresInSec?: number;
   }): Promise<{ uploadUrl: string; expiresInSec: number }>;
+  deleteObject(objectKey: string): Promise<void>;
+  deletePrefix(prefix: string): Promise<number>;
 }
 
 /**
@@ -77,6 +81,42 @@ export class S3StoragePresigner implements StoragePresigner {
     const uploadUrl = await getSignedUrl(this.presignClient, command, { expiresIn: expiresInSec });
     return { uploadUrl, expiresInSec };
   }
+
+  async deleteObject(objectKey: string): Promise<void> {
+    const cleanKey = objectKey.replace(/^\/+/, '');
+    if (!cleanKey) return;
+    await this.internalClient.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: cleanKey }));
+  }
+
+  async deletePrefix(prefix: string): Promise<number> {
+    const cleanPrefix = prefix.replace(/^\/+/, '');
+    if (!cleanPrefix) return 0;
+
+    let deletedCount = 0;
+    let continuationToken: string | undefined;
+
+    do {
+      const listed = await this.internalClient.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucket,
+          Prefix: cleanPrefix,
+          ContinuationToken: continuationToken,
+        }),
+      );
+      const keys = (listed.Contents ?? [])
+        .map((obj) => obj.Key)
+        .filter((key): key is string => Boolean(key));
+
+      for (const key of keys) {
+        await this.internalClient.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: key }));
+        deletedCount += 1;
+      }
+
+      continuationToken = listed.IsTruncated ? listed.NextContinuationToken : undefined;
+    } while (continuationToken);
+
+    return deletedCount;
+  }
 }
 
 export class MockStoragePresigner implements StoragePresigner {
@@ -93,5 +133,11 @@ export class MockStoragePresigner implements StoragePresigner {
       uploadUrl: `https://s3.mock.local/music-media-v2/${params.objectKey}?X-Amz-Expires=${expiresInSec}`,
       expiresInSec,
     };
+  }
+
+  async deleteObject(_objectKey: string): Promise<void> {}
+
+  async deletePrefix(_prefix: string): Promise<number> {
+    return 0;
   }
 }

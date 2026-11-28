@@ -170,6 +170,25 @@ describe('Core API v2 — End-to-End Integration', () => {
     expect(verifySegmentRes.headers.get('x-verified-s3-key')).toBe(
       'audio/cmaf/1/aac_256/seg_0004.m4s',
     );
+
+    // 7. Track deletion enforces ownership (User B blocked, Owner A succeeds)
+    const unauthorizedDelete = await app.request(`/api/v2/tracks/${sharedTrack.id}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${tokenB}` },
+    });
+    expect(unauthorizedDelete.status).toBe(404);
+
+    const ownerDelete = await app.request(`/api/v2/tracks/${privateTrack.id}`, {
+      method: 'DELETE',
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(ownerDelete.status).toBe(200);
+    expect(await ownerDelete.json()).toEqual({ deleted: true, trackId: privateTrack.id });
+
+    const deletedLookup = await app.request(`/api/v2/tracks/${privateTrack.id}`, {
+      headers: { authorization: `Bearer ${tokenA}` },
+    });
+    expect(deletedLookup.status).toBe(404);
   });
 
   it('supports instant SHA-256 upload deduplication, synced LRC lyrics, cross-device handoff, and DJ Auto-Mix', async () => {

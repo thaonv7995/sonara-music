@@ -33,6 +33,7 @@ import {
 import { SonaraBrandMark } from './components/SonaraLogo.js';
 import {
   CommandPaletteModal,
+  DeleteTrackConfirmModal,
   LyricsEditorModal,
   type NavSection,
 } from './components/StudioModals.js';
@@ -100,6 +101,7 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [editingLyricsTrack, setEditingLyricsTrack] = useState<WebTrackItem | null>(null);
+  const [pendingDeleteTrack, setPendingDeleteTrack] = useState<WebTrackItem | null>(null);
   const [newPlaylistTitle, setNewPlaylistTitle] = useState('');
 
   const [handoffDevice, setHandoffDevice] = useState<{
@@ -113,6 +115,7 @@ export function App() {
     isPlaying,
     playTrack,
     seekTo,
+    handleTrackDeleted,
     reloadCurrentLyrics,
     crossfadeSec,
     setCrossfadeSec,
@@ -291,6 +294,19 @@ export function App() {
       notify('Đã thêm bài hát vào playlist.');
       void refreshAllData();
     });
+  };
+
+  const handleConfirmDeleteTrack = async (track: WebTrackItem) => {
+    await apiFetch(`/api/v2/tracks/${track.id}`, { method: 'DELETE' });
+    handleTrackDeleted(track.id);
+    if (selectedPlaylist) {
+      setSelectedPlaylist({
+        ...selectedPlaylist,
+        tracks: selectedPlaylist.tracks.filter((item) => item.id !== track.id),
+      });
+    }
+    notify(`Đã xoá bài hát "${track.title}".`);
+    await refreshAllData();
   };
 
   const filteredLibraryTracks =
@@ -884,6 +900,7 @@ export function App() {
                   onToggleFav={handleToggleFavorite}
                   onEditLyrics={(t) => setEditingLyricsTrack(t)}
                   onAddToPlaylist={handleAddToPlaylist}
+                  onDeleteTrack={(t) => setPendingDeleteTrack(t)}
                   onEmptyAction={() => setSection('add')}
                 />
               </section>
@@ -944,6 +961,7 @@ export function App() {
                 onToggleFav={handleToggleFavorite}
                 onEditLyrics={(t) => setEditingLyricsTrack(t)}
                 onAddToPlaylist={handleAddToPlaylist}
+                onDeleteTrack={(t) => setPendingDeleteTrack(t)}
                 onEmptyAction={() => setSection('add')}
               />
             </div>
@@ -1647,6 +1665,14 @@ export function App() {
         />
       )}
 
+      {pendingDeleteTrack && (
+        <DeleteTrackConfirmModal
+          track={pendingDeleteTrack}
+          onClose={() => setPendingDeleteTrack(null)}
+          onConfirm={() => handleConfirmDeleteTrack(pendingDeleteTrack)}
+        />
+      )}
+
       <StudioPlayerBar
         onOpenLyricsEditor={() => {
           if (currentTrack) setEditingLyricsTrack(currentTrack);
@@ -1666,6 +1692,7 @@ function TrackListTable({
   onToggleFav,
   onEditLyrics,
   onAddToPlaylist,
+  onDeleteTrack,
   onEmptyAction,
 }: {
   tracks: WebTrackItem[];
@@ -1677,6 +1704,7 @@ function TrackListTable({
   onToggleFav: (t: WebTrackItem) => void;
   onEditLyrics: (t: WebTrackItem) => void;
   onAddToPlaylist: (playlistId: number, trackId: number) => void;
+  onDeleteTrack: (t: WebTrackItem) => void;
   onEmptyAction: () => void;
 }) {
   if (tracks.length === 0) {
@@ -1867,6 +1895,16 @@ function TrackListTable({
                   title={track.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
                 >
                   <Heart className="h-4 w-4" fill={track.isFavorite ? 'currentColor' : 'none'} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onDeleteTrack(track)}
+                  className="rounded-lg p-2 transition hover:bg-red-500/10 hover:text-red-500"
+                  style={{ color: 'var(--text-muted)' }}
+                  title="Xoá bài hát"
+                >
+                  <Trash2 className="h-4 w-4" />
                 </button>
               </div>
 

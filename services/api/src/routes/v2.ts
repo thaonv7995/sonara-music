@@ -494,6 +494,60 @@ export function createV2Router(deps: AppDependencies) {
     return c.json(serializeTrack(track, deps.config), 200);
   });
 
+  const deleteTrackRoute = createRoute({
+    method: 'delete',
+    path: '/tracks/{trackId}',
+    operationId: 'deleteTrack',
+    tags: ['Tracks'],
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: z.object({ trackId: z.coerce.number().int().positive() }),
+    },
+    responses: {
+      200: {
+        description: 'Track permanently deleted from library and object storage',
+        content: {
+          'application/json': {
+            schema: z.object({ deleted: z.literal(true), trackId: z.number().int() }),
+          },
+        },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+      404: {
+        description: 'Track not found or not owned by current user',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(deleteTrackRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
+    const { trackId } = c.req.valid('param');
+
+    const deleted = await deps.repo.deleteTrack(trackId, auth.userId);
+    if (!deleted) {
+      return c.json({ code: 'NOT_FOUND', message: 'Track not found' }, 404);
+    }
+
+    // Best-effort S3 media cleanup so storage quota is reclaimed immediately
+    const cleanupTasks: Array<Promise<unknown>> = [
+      deps.storage.deletePrefix(`audio/master/${trackId}/`),
+      deps.storage.deletePrefix(`audio/cmaf/${trackId}/`),
+      deps.storage.deletePrefix(`waveform/${trackId}/`),
+      deps.storage.deletePrefix(`artwork/${trackId}/`),
+    ];
+    if (deleted.masterKey) cleanupTasks.push(deps.storage.deleteObject(deleted.masterKey));
+    if (deleted.losslessKey) cleanupTasks.push(deps.storage.deleteObject(deleted.losslessKey));
+    if (deleted.artworkKey) cleanupTasks.push(deps.storage.deleteObject(deleted.artworkKey));
+    await Promise.allSettled(cleanupTasks);
+
+    return c.json({ deleted: true as const, trackId }, 200);
+  });
+
   const streamTrackRoute = createRoute({
     method: 'get',
     path: '/tracks/{trackId}/stream',

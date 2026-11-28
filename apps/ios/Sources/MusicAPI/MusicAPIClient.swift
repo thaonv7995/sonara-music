@@ -140,6 +140,11 @@ public actor MusicAPIClient {
         try await request(path: "/api/v2/tracks/\(trackId)/stream")
     }
 
+    public func deleteTrack(trackId: Int) async throws {
+        struct Ack: Decodable { let deleted: Bool }
+        let _: Ack = try await request(path: "/api/v2/tracks/\(trackId)", method: "DELETE")
+    }
+
     public func getTrackLyrics(trackId: Int, language: String? = nil) async throws -> LyricDocument {
         var items: [URLQueryItem] = []
         if let language { items.append(URLQueryItem(name: "lang", value: language)) }

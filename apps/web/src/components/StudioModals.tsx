@@ -1,4 +1,4 @@
-import { ArrowRight, Music2, Search, X } from 'lucide-react';
+import { ArrowRight, Music2, Search, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
 import { type WebTrackItem, apiFetch } from '../api/client.js';
 import { formatDurationMs, getArtworkGradient } from '../themes.js';
@@ -281,6 +281,82 @@ export function LyricsEditorModal({
             }}
           >
             {saving ? 'Đang lưu...' : 'Lưu lời bài hát'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function DeleteTrackConfirmModal({
+  track,
+  onClose,
+  onConfirm,
+}: {
+  track: WebTrackItem;
+  onClose: () => void;
+  onConfirm: () => Promise<void>;
+}) {
+  const [deleting, setDeleting] = useState(false);
+
+  const handleConfirm = async () => {
+    setDeleting(true);
+    try {
+      await onConfirm();
+      onClose();
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !deleting) onClose();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !deleting) onClose();
+      }}
+    >
+      <div
+        className="w-full max-w-md rounded-2xl border p-6 shadow-2xl"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-strong)',
+          color: 'var(--text-primary)',
+        }}
+      >
+        <div className="mb-4 flex items-start gap-3.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-500/15 text-red-500">
+            <Trash2 className="h-5 w-5" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="text-base font-bold">Xoá bài hát khỏi thư viện?</h3>
+            <p className="mt-1 text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              Bài hát <strong style={{ color: 'var(--text-primary)' }}>{track.title}</strong> sẽ bị
+              xoá vĩnh viễn khỏi thư viện, playlist và bộ nhớ lưu trữ.
+            </p>
+          </div>
+        </div>
+
+        <div className="mt-5 flex justify-end gap-2">
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={onClose}
+            className="rounded-xl border px-4 py-2 text-xs font-medium transition hover:bg-[var(--bg-hover)] disabled:opacity-50"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            Huỷ
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={() => void handleConfirm()}
+            className="rounded-xl bg-red-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-red-500 disabled:opacity-50"
+          >
+            {deleting ? 'Đang xoá...' : 'Xoá vĩnh viễn'}
           </button>
         </div>
       </div>
