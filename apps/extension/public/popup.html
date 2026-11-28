@@ -47,7 +47,7 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        padding: 14px 16px;
+        padding: 13px 16px;
         background: var(--bg-surface);
         border-bottom: 1px solid var(--border);
       }
@@ -69,52 +69,16 @@
         align-items: center;
         justify-content: center;
       }
-      .header-actions {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-      }
-      .theme-dots {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-        padding: 4px 7px;
-        border-radius: 999px;
-        background: var(--bg-elevated);
-        border: 1px solid var(--border);
-      }
-      .theme-dot {
-        width: 11px;
-        height: 11px;
-        border-radius: 999px;
-        border: none;
-        padding: 0;
-        cursor: pointer;
-        transition: transform 0.15s ease;
-      }
-      .theme-dot:hover { transform: scale(1.2); }
-      .theme-dot.active { box-shadow: 0 0 0 1.5px var(--bg-elevated), 0 0 0 3px var(--text-primary); }
-      .icon-btn {
-        background: none;
-        border: 1px solid var(--border);
-        border-radius: 8px;
-        color: var(--text-secondary);
-        padding: 5px 7px;
-        cursor: pointer;
-        font-size: 11px;
-        font-weight: 600;
-      }
-      .icon-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
       .tabs {
         display: grid;
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(4, 1fr);
         background: var(--bg-surface);
         border-bottom: 1px solid var(--border);
       }
       .tab {
         padding: 10px 4px;
         text-align: center;
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 600;
         color: var(--text-secondary);
         background: none;
@@ -161,21 +125,29 @@
         font-weight: 600;
         cursor: pointer;
       }
+      button.danger {
+        background: transparent;
+        border-color: var(--border-strong);
+        color: var(--text-secondary);
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button.danger:hover { border-color: var(--accent); color: var(--accent); }
       .user-card {
-        padding: 11px 12px;
+        padding: 12px;
         border-radius: 12px;
         background: var(--bg-surface);
         border: 1px solid var(--border);
         margin-bottom: 14px;
         display: flex;
-        justify-content: space-between;
         align-items: center;
+        gap: 10px;
         font-size: 12px;
       }
       .user-avatar {
-        width: 30px;
-        height: 30px;
-        border-radius: 999px;
+        width: 34px;
+        height: 34px;
+        border-radius: 10px;
         background: var(--accent-soft);
         color: var(--accent);
         font-weight: 700;
@@ -183,6 +155,36 @@
         align-items: center;
         justify-content: center;
         flex-shrink: 0;
+      }
+      .theme-grid {
+        display: grid;
+        grid-template-columns: repeat(5, 1fr);
+        gap: 7px;
+        margin-bottom: 14px;
+      }
+      .theme-chip {
+        padding: 8px 4px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--bg-surface);
+        color: var(--text-secondary);
+        cursor: pointer;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 5px;
+        font-size: 10px;
+        font-weight: 600;
+      }
+      .theme-chip.active {
+        border-color: var(--accent);
+        color: var(--text-primary);
+        background: var(--accent-soft);
+      }
+      .theme-swatch {
+        width: 16px;
+        height: 16px;
+        border-radius: 999px;
       }
       .history-list {
         max-height: 260px;
@@ -229,11 +231,11 @@
         color: var(--text-secondary);
         line-height: 1.5;
       }
-      #feedback {
+      #feedback, #settingsFeedback {
         font-size: 11.5px;
         font-weight: 600;
         color: var(--accent);
-        margin-top: 8px;
+        margin-top: 6px;
         min-height: 16px;
       }
     </style>
@@ -245,16 +247,6 @@
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
         </div>
         <span>Personal Music</span>
-      </div>
-      <div class="header-actions">
-        <div class="theme-dots" id="themeDots">
-          <button class="theme-dot" data-theme-id="obsidian" style="background:#fa2d48;" title="Đêm sâu"></button>
-          <button class="theme-dot" data-theme-id="emerald" style="background:#1ed760;" title="Spotify Xanh"></button>
-          <button class="theme-dot" data-theme-id="midnight" style="background:#6366f1;" title="Xanh Đêm"></button>
-          <button class="theme-dot" data-theme-id="vinyl" style="background:#e5a93c;" title="Đĩa Than Ấm"></button>
-          <button class="theme-dot" data-theme-id="daylight" style="background:#e11d48;border:1px solid #d4d4d8;" title="Ánh Sáng"></button>
-        </div>
-        <button id="openOptionsBtn" class="icon-btn" title="Cài đặt">Cài đặt</button>
       </div>
     </header>
 
@@ -274,26 +266,16 @@
       <div id="authError" style="font-size:11.5px;color:var(--accent);font-weight:500;"></div>
     </div>
 
-    <!-- Authenticated 3-Tab Interface -->
+    <!-- Authenticated 4-Tab Interface -->
     <div id="mainShell" class="hidden">
       <div class="tabs">
         <button class="tab active" data-tab="overview">Lưu nhạc</button>
         <button class="tab" data-tab="history">Lịch sử</button>
         <button class="tab" data-tab="stats">Thống kê</button>
+        <button class="tab" data-tab="settings">Cài đặt</button>
       </div>
 
       <div id="tab-overview" class="pane">
-        <div class="user-card">
-          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-            <div class="user-avatar" id="profileAvatar">U</div>
-            <div style="min-width:0;">
-              <strong id="profileName" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Người dùng</strong>
-              <div id="profileSub" style="font-size:10.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Đang hoạt động</div>
-            </div>
-          </div>
-          <button id="logoutBtn" class="icon-btn">Thoát</button>
-        </div>
-
         <label>Thêm vào playlist (tuỳ chọn)</label>
         <select id="playlistSelect">
           <option value="">— Chỉ lưu vào Thư viện chung —</option>
@@ -318,6 +300,33 @@
           <div class="stat-box"><div id="statTotal" class="stat-val">0</div><div class="stat-lbl">Tổng đã lưu</div></div>
           <div class="stat-box"><div id="statDup" class="stat-val">0</div><div class="stat-lbl">Đã có sẵn</div></div>
         </div>
+      </div>
+
+      <!-- Unified Settings Tab: Profile + Theme + Server + Logout -->
+      <div id="tab-settings" class="pane hidden">
+        <div class="user-card">
+          <div class="user-avatar" id="profileAvatar">U</div>
+          <div style="min-width:0;flex:1;">
+            <strong id="profileName" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Người dùng</strong>
+            <div id="profileSub" style="font-size:10.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Đang hoạt động</div>
+          </div>
+        </div>
+
+        <label>Chủ đề giao diện</label>
+        <div class="theme-grid" id="themeGrid">
+          <button class="theme-chip" data-theme-id="obsidian"><span class="theme-swatch" style="background:#fa2d48;"></span>Đêm sâu</button>
+          <button class="theme-chip" data-theme-id="emerald"><span class="theme-swatch" style="background:#1ed760;"></span>Xanh lá</button>
+          <button class="theme-chip" data-theme-id="midnight"><span class="theme-swatch" style="background:#6366f1;"></span>Xanh đêm</button>
+          <button class="theme-chip" data-theme-id="vinyl"><span class="theme-swatch" style="background:#e5a93c;"></span>Đĩa than</button>
+          <button class="theme-chip" data-theme-id="daylight"><span class="theme-swatch" style="background:#e11d48;border:1px solid #d4d4d8;"></span>Sáng</button>
+        </div>
+
+        <label>Địa chỉ máy chủ</label>
+        <input id="settingsApiBase" type="url" placeholder="http://localhost:8088" />
+        <button id="saveServerBtn" class="btn secondary">Lưu địa chỉ máy chủ</button>
+        <div id="settingsFeedback"></div>
+
+        <button id="logoutBtn" class="btn danger" style="margin-top:4px;">Đăng xuất</button>
       </div>
     </div>
 

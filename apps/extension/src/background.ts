@@ -205,6 +205,12 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
               return;
             }
 
+            case 'PM2_SET_API_BASE': {
+              if (msg.apiBase) await setApiBaseUrl(String(msg.apiBase));
+              sendResponse({ ok: true });
+              return;
+            }
+
             case 'PM2_GET_STATE': {
               const [apiBase, theme, session, history] = await Promise.all([
                 getApiBaseUrl(),

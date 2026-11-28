@@ -380,11 +380,11 @@ public struct PersonalMusicRootView: View {
                     Label("Thư viện", systemImage: "square.stack.fill")
                 }
 
-                // TAB 4: HỒ SƠ & GIAO DIỆN
+                // TAB 4: CÀI ĐẶT (HỒ SƠ, CHỦ ĐỀ, THỐNG KÊ, MÁY CHỦ)
                 NavigationStack {
                     List {
                         if let user = player.currentUser {
-                            Section("Tài khoản") {
+                            Section("Hồ sơ tài khoản") {
                                 HStack(spacing: 14) {
                                     Circle()
                                         .fill(theme.accentColor.opacity(0.2))
@@ -397,7 +397,7 @@ public struct PersonalMusicRootView: View {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(user.displayName ?? "@\(user.username)")
                                             .font(.headline)
-                                        Text(user.email)
+                                        Text("@\(user.username) · \(user.email)")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
@@ -406,7 +406,7 @@ public struct PersonalMusicRootView: View {
                             }
                         }
 
-                        Section("Chủ đề giao diện") {
+                        Section("Giao diện & Chủ đề") {
                             ForEach(AppTheme.allCases) { item in
                                 Button {
                                     player.selectTheme(item.rawValue)
@@ -443,7 +443,7 @@ public struct PersonalMusicRootView: View {
                         }
 
                         if let st = player.listeningStats {
-                            Section("Thống kê cá nhân") {
+                            Section("Thống kê nghe") {
                                 LabeledContent("Lượt phát", value: "\(st.totalPlays)")
                                 LabeledContent("Thời lượng nghe", value: "\(st.totalDurationPlayedMs / 60_000) phút")
                                 LabeledContent("Bài hát yêu thích", value: "\(st.totalFavorites)")
@@ -474,10 +474,10 @@ public struct PersonalMusicRootView: View {
                             }
                         }
                     }
-                    .navigationTitle("Hồ sơ")
+                    .navigationTitle("Cài đặt")
                 }
                 .tabItem {
-                    Label("Hồ sơ", systemImage: "person.crop.circle.fill")
+                    Label("Cài đặt", systemImage: "gearshape.fill")
                 }
             }
 

@@ -49,6 +49,13 @@ import {
   loadSavedTheme,
 } from './themes.js';
 
+interface UserProfile {
+  id: number;
+  email: string;
+  username: string;
+  displayName: string | null;
+}
+
 interface PlaylistItem {
   id: number;
   title: string;
@@ -82,6 +89,7 @@ export function App() {
     playlist: PlaylistItem;
     tracks: WebTrackItem[];
   } | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [stats, setStats] = useState<ListeningStats | null>(null);
 
   // Filters, Upload & Modals
@@ -149,10 +157,12 @@ export function App() {
     setPlaylists(pRes.items);
 
     if (isAuthenticated) {
-      const [favRes, stRes] = await Promise.all([
+      const [meRes, favRes, stRes] = await Promise.all([
+        apiFetch<UserProfile>('/api/v2/auth/me').catch(() => null),
         apiFetch<{ items: WebTrackItem[] }>('/api/v2/me/favorites').catch(() => ({ items: [] })),
         apiFetch<ListeningStats>('/api/v2/me/stats').catch(() => null),
       ]);
+      if (meRes) setCurrentUser(meRes);
       setFavorites(favRes.items);
       if (stRes) setStats(stRes);
     }
@@ -305,29 +315,6 @@ export function App() {
           className="pointer-events-none fixed inset-0"
           style={{ background: 'var(--hero-glow)' }}
         />
-
-        {/* Subtle theme selector at top right */}
-        <div
-          className="fixed top-5 right-5 z-10 flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 backdrop-blur-md"
-          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
-        >
-          {THEME_PRESETS.map((preset) => (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => setTheme(preset.id)}
-              title={preset.name}
-              className="flex h-5 w-5 items-center justify-center rounded-full transition hover:scale-110"
-              style={{
-                backgroundColor: preset.accent,
-                boxShadow:
-                  theme === preset.id
-                    ? '0 0 0 2px var(--bg-surface), 0 0 0 4px var(--accent)'
-                    : undefined,
-              }}
-            />
-          ))}
-        </div>
 
         <div
           className="relative z-10 w-full max-w-md rounded-3xl border p-8 shadow-2xl"
@@ -610,33 +597,20 @@ export function App() {
           </div>
         </div>
 
-        {/* Bottom Profile & Logout */}
-        <div className="space-y-1 border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
+        {/* Bottom Settings Link */}
+        <div className="border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
           <button
             type="button"
             onClick={() => setSection('settings')}
-            className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition hover:bg-[var(--bg-hover)]"
+            className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition hover:bg-[var(--bg-hover)]"
             style={
               section === 'settings'
                 ? { backgroundColor: 'var(--bg-active)', color: 'var(--accent)' }
                 : { color: 'var(--text-secondary)' }
             }
           >
-            <Palette className="h-4 w-4" />
-            <span>Giao diện & Hồ sơ</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              saveTokens(null);
-              setIsAuthenticated(false);
-            }}
-            className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-xs font-medium transition hover:bg-[var(--bg-hover)]"
-            style={{ color: 'var(--text-muted)' }}
-          >
-            <LogOut className="h-4 w-4" />
-            <span>Đăng xuất</span>
+            <Settings className="h-4 w-4" />
+            <span>Cài đặt</span>
           </button>
         </div>
       </aside>
@@ -690,32 +664,6 @@ export function App() {
             </div>
 
             <div className="flex items-center gap-2.5">
-              {/* Instant 5-Theme Swatch Switcher */}
-              <div
-                className="hidden items-center gap-1.5 rounded-full border px-2.5 py-1.5 sm:flex"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              >
-                {THEME_PRESETS.map((preset) => (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() => setTheme(preset.id)}
-                    title={`Chủ đề: ${preset.name}`}
-                    className="h-4 w-4 rounded-full transition hover:scale-110"
-                    style={{
-                      backgroundColor: preset.accent,
-                      boxShadow:
-                        theme === preset.id
-                          ? '0 0 0 2px var(--bg-surface), 0 0 0 3.5px var(--accent)'
-                          : undefined,
-                    }}
-                  />
-                ))}
-              </div>
-
               <button
                 type="button"
                 onClick={() => setSection('add')}
@@ -727,6 +675,23 @@ export function App() {
               >
                 <Plus className="h-3.5 w-3.5" />
                 <span>Thêm nhạc</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSection('settings')}
+                className="flex h-9 w-9 items-center justify-center rounded-full border text-xs font-bold transition hover:border-[var(--accent)]"
+                style={{
+                  backgroundColor:
+                    section === 'settings' ? 'var(--bg-active)' : 'var(--bg-surface)',
+                  borderColor: section === 'settings' ? 'var(--accent)' : 'var(--border-subtle)',
+                  color: 'var(--accent)',
+                }}
+                title="Cài đặt"
+              >
+                {(currentUser?.displayName || currentUser?.username || 'U')
+                  .slice(0, 1)
+                  .toUpperCase()}
               </button>
             </div>
           </div>
@@ -1399,16 +1364,62 @@ export function App() {
           )}
 
           {/* ========================================================== */}
-          {/* VIEW 5: GIAO DIỆN & HỒ SƠ (THEMES, STATS & PREFERENCES) */}
+          {/* VIEW 5: CÀI ĐẶT (HỒ SƠ, CHỦ ĐỀ, THỐNG KÊ & PHÁT NHẠC) */}
           {/* ========================================================== */}
           {section === 'settings' && (
-            <div className="space-y-8">
+            <div className="space-y-7">
               <div>
-                <h2 className="text-2xl font-extrabold tracking-tight">Giao diện & Hồ sơ</h2>
+                <h2 className="text-2xl font-extrabold tracking-tight">Cài đặt</h2>
                 <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
-                  Tùy chỉnh chủ đề hiển thị, chất lượng phát nhạc và xem thống kê nghe cá nhân.
+                  Quản lý hồ sơ tài khoản, chủ đề giao diện và tùy chọn phát nhạc của bạn.
                 </p>
               </div>
+
+              {/* Profile & Account Card */}
+              <section
+                className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border p-6"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="flex items-center gap-4">
+                  <div
+                    className="flex h-14 w-14 items-center justify-center rounded-2xl text-xl font-extrabold"
+                    style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                  >
+                    {(currentUser?.displayName || currentUser?.username || 'U')
+                      .slice(0, 1)
+                      .toUpperCase()}
+                  </div>
+                  <div>
+                    <h3 className="text-base font-bold">
+                      {currentUser?.displayName ||
+                        (currentUser ? `@${currentUser.username}` : 'Tài khoản cá nhân')}
+                    </h3>
+                    <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      {currentUser ? `@${currentUser.username} · ${currentUser.email}` : ''}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    saveTokens(null);
+                    setCurrentUser(null);
+                    setIsAuthenticated(false);
+                  }}
+                  className="inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-semibold transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
+                  style={{
+                    borderColor: 'var(--border-strong)',
+                    color: 'var(--text-secondary)',
+                  }}
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Đăng xuất
+                </button>
+              </section>
 
               {/* Listening Overview Cards */}
               <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1453,7 +1464,7 @@ export function App() {
                 <div className="mb-4 flex items-center gap-2.5">
                   <Palette className="h-5 w-5" style={{ color: 'var(--accent)' }} />
                   <div>
-                    <h3 className="text-base font-bold">Chủ đề giao diện</h3>
+                    <h3 className="text-base font-bold">Giao diện & Chủ đề</h3>
                     <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                       Chọn phong cách màu sắc phù hợp với không gian nghe nhạc của bạn
                     </p>
@@ -1606,7 +1617,7 @@ export function App() {
             ['library', 'Thư viện', Library],
             ['playlists', 'Playlist', ListMusic],
             ['add', 'Thêm nhạc', CloudUpload],
-            ['settings', 'Giao diện', Palette],
+            ['settings', 'Cài đặt', Settings],
           ] as const
         ).map(([id, label, Icon]) => {
           const active = section === id;

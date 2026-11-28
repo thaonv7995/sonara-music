@@ -11,7 +11,6 @@ function formatRelativeTime(timestampMs: number): string {
 function formatStatusLabel(status: string): string {
   switch (status) {
     case 'already_ready':
-      return 'Đã có sẵn';
     case 'deduplicated':
       return 'Đã có sẵn';
     default:
@@ -21,8 +20,8 @@ function formatStatusLabel(status: string): string {
 
 function applyPopupTheme(themeId: string): void {
   document.documentElement.dataset.theme = themeId;
-  for (const dot of document.querySelectorAll<HTMLButtonElement>('.theme-dot')) {
-    dot.classList.toggle('active', dot.dataset.themeId === themeId);
+  for (const chip of document.querySelectorAll<HTMLButtonElement>('.theme-chip')) {
+    chip.classList.toggle('active', chip.dataset.themeId === themeId);
   }
 }
 
@@ -36,8 +35,11 @@ async function renderPopup(): Promise<void> {
   const authPane = document.getElementById('authPane')!;
   const mainShell = document.getElementById('mainShell')!;
   const loginApiBase = document.getElementById('loginApiBase') as HTMLInputElement;
+  const settingsApiBase = document.getElementById('settingsApiBase') as HTMLInputElement;
 
-  loginApiBase.value = state?.apiBase || 'http://localhost:8088';
+  const currentApiBase = state?.apiBase || 'http://localhost:8088';
+  loginApiBase.value = currentApiBase;
+  settingsApiBase.value = currentApiBase;
 
   if (!state?.session) {
     authPane.classList.remove('hidden');
@@ -93,13 +95,9 @@ async function renderPopup(): Promise<void> {
 }
 
 function wireEvents(): void {
-  document.getElementById('openOptionsBtn')?.addEventListener('click', () => {
-    chrome.runtime.openOptionsPage();
-  });
-
-  for (const dot of document.querySelectorAll<HTMLButtonElement>('.theme-dot')) {
-    dot.addEventListener('click', () => {
-      const theme = dot.dataset.themeId || 'obsidian';
+  for (const chip of document.querySelectorAll<HTMLButtonElement>('.theme-chip')) {
+    chip.addEventListener('click', () => {
+      const theme = chip.dataset.themeId || 'obsidian';
       applyPopupTheme(theme);
       chrome.runtime.sendMessage({ type: 'PM2_SET_THEME', theme });
     });
@@ -110,7 +108,7 @@ function wireEvents(): void {
       for (const b of document.querySelectorAll('.tab')) b.classList.remove('active');
       btn.classList.add('active');
       const target = btn.dataset.tab;
-      for (const id of ['overview', 'history', 'stats']) {
+      for (const id of ['overview', 'history', 'stats', 'settings']) {
         document.getElementById(`tab-${id}`)?.classList.toggle('hidden', id !== target);
       }
     });
@@ -134,6 +132,15 @@ function wireEvents(): void {
         }
       },
     );
+  });
+
+  document.getElementById('saveServerBtn')?.addEventListener('click', () => {
+    const apiBase = (document.getElementById('settingsApiBase') as HTMLInputElement).value.trim();
+    const fb = document.getElementById('settingsFeedback')!;
+    if (!apiBase) return;
+    chrome.runtime.sendMessage({ type: 'PM2_SET_API_BASE', apiBase }, () => {
+      fb.textContent = 'Đã lưu địa chỉ máy chủ.';
+    });
   });
 
   document.getElementById('logoutBtn')?.addEventListener('click', () => {

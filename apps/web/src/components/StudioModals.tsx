@@ -83,7 +83,7 @@ export function CommandPaletteModal({
                   ['library', 'Thư viện'],
                   ['playlists', 'Playlist'],
                   ['add', 'Thêm nhạc'],
-                  ['settings', 'Hồ sơ & Giao diện'],
+                  ['settings', 'Cài đặt'],
                 ] as const
               ).map(([key, label]) => (
                 <button
