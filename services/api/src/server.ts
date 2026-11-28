@@ -3,10 +3,14 @@ import { createDatabaseClient, runPostgresMigrations } from '@music/db';
 import pino from 'pino';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
+import { AiCuratorService } from './lib/ai/curator.js';
+import { AiProviderRegistry } from './lib/ai/providers.js';
+import { startAiCuratorWorker } from './lib/ai/worker.js';
 import { ensureBootstrapAdmin } from './lib/bootstrap.js';
 import { BullMqQueueDispatcher, InMemoryQueueDispatcher } from './lib/queues.js';
 import { RealtimeHub } from './lib/realtime.js';
 import { MockStoragePresigner, S3StoragePresigner } from './lib/s3.js';
+import { DrizzleAiRepository, InMemoryAiRepository } from './repositories/aiStore.js';
 import { DrizzleMusicRepository, InMemoryMusicRepository } from './repositories/store.js';
 
 const logger = pino({ name: 'personal-music-api-v2' });
@@ -17,6 +21,7 @@ async function main() {
 
   if (useInMemory) {
     const repo = new InMemoryMusicRepository();
+    const aiRepo = new InMemoryAiRepository();
     const bootstrap = await ensureBootstrapAdmin(repo, config);
     if (bootstrap.created) {
       logger.info(
@@ -31,7 +36,26 @@ async function main() {
     const queues = new InMemoryQueueDispatcher();
     const storage = new MockStoragePresigner();
     const realtime = new RealtimeHub();
-    const app = createApp({ config, repo, queues, storage, realtime });
+    const aiProviders = new AiProviderRegistry({ baseDataDir: config.aiProviderDataDir });
+    const aiCurator = new AiCuratorService({
+      config,
+      repo,
+      aiRepo,
+      providers: aiProviders,
+      queues,
+      storage,
+      realtime,
+    });
+    const app = createApp({
+      config,
+      repo,
+      queues,
+      storage,
+      realtime,
+      aiRepo,
+      aiProviders,
+      aiCurator,
+    });
     serve({ fetch: app.fetch, port: config.port }, (info) => {
       logger.info({ port: info.port }, 'Core API v2 listening (STANDALONE_IN_MEMORY mode)');
     });
@@ -44,6 +68,7 @@ async function main() {
 
   const { db, sqlClient } = createDatabaseClient(config.databaseUrl);
   const repo = new DrizzleMusicRepository(db);
+  const aiRepo = new DrizzleAiRepository(db);
   const bootstrap = await ensureBootstrapAdmin(repo, config);
   if (bootstrap.created) {
     logger.info(
@@ -58,6 +83,16 @@ async function main() {
   const queues = new BullMqQueueDispatcher(config.valkeyUrl);
   const storage = new S3StoragePresigner(config);
   const realtime = new RealtimeHub();
+  const aiProviders = new AiProviderRegistry({ baseDataDir: config.aiProviderDataDir });
+  const aiCurator = new AiCuratorService({
+    config,
+    repo,
+    aiRepo,
+    providers: aiProviders,
+    queues,
+    storage,
+    realtime,
+  });
 
   await storage.ensureBucketExists().catch((err) => {
     logger.warn({ err }, 'Could not ensure S3 bucket at startup (will retry on demand)');
@@ -70,7 +105,27 @@ async function main() {
     logger.warn({ err }, 'Valkey Pub/Sub unavailable at startup; using local emitter fallback');
   }
 
-  const app = createApp({ config, repo, queues, storage, realtime });
+  const aiWorker = startAiCuratorWorker({
+    valkeyUrl: config.valkeyUrl,
+    curator: aiCurator,
+    repo,
+    aiRepo,
+  });
+
+  await queues.syncDailyCuratorSchedule(3, 'Asia/Ho_Chi_Minh').catch((err) => {
+    logger.warn({ err }, 'Could not register default Daily AI Curator schedule at startup');
+  });
+
+  const app = createApp({
+    config,
+    repo,
+    queues,
+    storage,
+    realtime,
+    aiRepo,
+    aiProviders,
+    aiCurator,
+  });
 
   const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
     logger.info({ port: info.port }, 'Personal Music Core API v2 listening');
@@ -79,7 +134,13 @@ async function main() {
   const shutdown = async () => {
     logger.info('Shutting down Core API v2...');
     server.close();
-    await Promise.allSettled([queues.close(), realtime.close(), sqlClient.end()]);
+    await Promise.allSettled([
+      aiProviders.loginManager.shutdown(),
+      aiWorker.close(),
+      queues.close(),
+      realtime.close(),
+      sqlClient.end(),
+    ]);
     process.exit(0);
   };
 

@@ -38,6 +38,12 @@ export interface AudioAiJobData {
   durationSec: number;
 }
 
+export interface AiCuratorReviewJobData {
+  kind: 'review_track';
+  ownerId: number;
+  trackId: number;
+}
+
 function execCommand(cmd: string, args: string[], timeoutMs = 300_000): Promise<string> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -145,6 +151,7 @@ export class MediaIngestProcessor {
       bucket: string;
       pubClient: Redis;
       audioAiQueue: Queue<AudioAiJobData>;
+      aiCuratorQueue?: Queue<AiCuratorReviewJobData>;
     },
   ) {}
 
@@ -403,6 +410,17 @@ export class MediaIngestProcessor {
       await Promise.all([
         this.deps.audioAiQueue.add('analyze-track', aiJobPayload),
         this.deps.pubClient.rpush('music:v2:audio-ai:jobs', JSON.stringify(aiJobPayload)),
+        ...(this.deps.aiCuratorQueue
+          ? [
+              this.deps.aiCuratorQueue
+                .add('review-track', {
+                  kind: 'review_track',
+                  ownerId: job.ownerId,
+                  trackId: job.trackId,
+                })
+                .catch(() => {}),
+            ]
+          : []),
       ]);
 
       logger.info(

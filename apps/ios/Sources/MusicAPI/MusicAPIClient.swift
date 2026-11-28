@@ -293,6 +293,106 @@ public actor MusicAPIClient {
         try await request(path: "/api/v2/me/stats")
     }
 
+    // MARK: - AI Personal Music Assistant, Curator Home & Discovery
+
+    public func fetchAiHome() async throws -> AiHomeResponse {
+        try await request(path: "/api/v2/ai/home")
+    }
+
+    public func fetchAiOverview() async throws -> AiOverviewResponse {
+        try await request(path: "/api/v2/ai/overview")
+    }
+
+    public func fetchAiProviders() async throws -> [AiProviderStatus] {
+        struct Wrapper: Decodable { let items: [AiProviderStatus] }
+        let res: Wrapper = try await request(path: "/api/v2/ai/providers")
+        return res.items
+    }
+
+    public func sendAiTrackFeedback(trackId: Int, feedback: String) async throws -> AiTrackReview {
+        struct Payload: Encodable { let feedback: String }
+        return try await request(
+            path: "/api/v2/ai/tracks/\(trackId)/feedback",
+            method: "POST",
+            body: Payload(feedback: feedback)
+        )
+    }
+
+    public func runAiTrackReview(trackId: Int) async throws -> AiTrackReview {
+        try await request(path: "/api/v2/ai/tracks/\(trackId)/review", method: "POST")
+    }
+
+    public func runAiDailyCurator() async throws -> AiDailyDigest {
+        try await request(path: "/api/v2/ai/daily/run", method: "POST")
+    }
+
+    public func runAiCollectionComplete() async throws -> AiCollectionCompleteResponse {
+        try await request(path: "/api/v2/ai/collection/complete", method: "POST")
+    }
+
+    public func applyAiAction(actionId: Int) async throws -> AiActionItem {
+        try await request(path: "/api/v2/ai/actions/\(actionId)/apply", method: "POST")
+    }
+
+    public func dismissAiAction(actionId: Int) async throws -> AiActionItem {
+        try await request(path: "/api/v2/ai/actions/\(actionId)/dismiss", method: "POST")
+    }
+
+    public func fetchAiDiscoverySeeds() async throws -> AiDiscoverySeedsResponse {
+        try await request(path: "/api/v2/ai/discovery/seeds")
+    }
+
+    public func fetchAiDiscoveryItems(status: String? = nil) async throws -> [AiDiscoveryItem] {
+        struct Wrapper: Decodable { let items: [AiDiscoveryItem] }
+        var queryItems: [URLQueryItem] = []
+        if let status {
+            queryItems.append(URLQueryItem(name: "status", value: status))
+        }
+        let res: Wrapper = try await request(path: "/api/v2/ai/discovery/items", queryItems: queryItems)
+        return res.items
+    }
+
+    public func runAiDiscovery(
+        seedType: String,
+        seedValue: String,
+        platform: String = "youtube",
+        limit: Int = 6
+    ) async throws -> [AiDiscoveryItem] {
+        struct Payload: Encodable {
+            let seedType: String
+            let seedValue: String
+            let platform: String
+            let limit: Int
+        }
+        struct Wrapper: Decodable { let items: [AiDiscoveryItem] }
+        let res: Wrapper = try await request(
+            path: "/api/v2/ai/discovery/run",
+            method: "POST",
+            body: Payload(seedType: seedType, seedValue: seedValue, platform: platform, limit: limit)
+        )
+        return res.items
+    }
+
+    public func approveAiDiscoveryItem(
+        itemId: Int,
+        candidateIndex: Int = 0,
+        targetPlaylistId: Int? = nil
+    ) async throws -> AiDiscoveryApproveResponse {
+        struct Payload: Encodable {
+            let candidateIndex: Int
+            let targetPlaylistId: Int?
+        }
+        return try await request(
+            path: "/api/v2/ai/discovery/items/\(itemId)/approve",
+            method: "POST",
+            body: Payload(candidateIndex: candidateIndex, targetPlaylistId: targetPlaylistId)
+        )
+    }
+
+    public func dismissAiDiscoveryItem(itemId: Int) async throws -> AiDiscoveryItem {
+        try await request(path: "/api/v2/ai/discovery/items/\(itemId)/dismiss", method: "POST")
+    }
+
     // MARK: - iOS Share Extension & Direct CryptoKit Deduplicated Upload
 
     public func ingestExternalLink(

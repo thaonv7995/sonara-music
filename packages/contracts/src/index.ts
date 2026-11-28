@@ -311,6 +311,8 @@ export const PlaylistSummarySchema = z
     coverUrl: z.string().nullable(),
     blurhash: z.string().nullable(),
     trackCount: z.number().int(),
+    isAiManaged: z.boolean().optional().default(false),
+    aiSlug: z.string().nullable().optional().default(null),
     updatedAt: z.string().datetime(),
   })
   .openapi('PlaylistSummary');
@@ -407,6 +409,7 @@ export const RecordPlayEventRequestSchema = z
     trackId: z.number().int().positive(),
     durationPlayedMs: z.number().int().min(0),
     completed: z.boolean().default(false),
+    skippedEarly: z.boolean().optional().default(false),
     clientPlatform: ClientPlatformSchema.default('ios'),
   })
   .openapi('RecordPlayEventRequest');
@@ -452,8 +455,380 @@ export const RealtimeEventEnvelopeSchema = z
       'mix.progress',
       'mix.ready',
       'player.handoff',
+      'ai.review_ready',
+      'ai.digest_ready',
+      'ai.discovery_ready',
     ]),
     timestamp: z.string().datetime(),
     payload: z.record(z.unknown()),
   })
   .openapi('RealtimeEventEnvelope');
+
+// ==========================================================
+// AI Personal Music Assistant (Providers, Curator & Discovery)
+// ==========================================================
+export const AiProviderIdSchema = z
+  .enum(['cli-agy', 'cli-claude', 'cli-codex', 'api-google', 'api-compatible'])
+  .openapi('AiProviderId');
+
+export const AiAuthStatusSchema = z
+  .enum(['LOGGED_IN', 'LOGGED_OUT', 'UNKNOWN'])
+  .openapi('AiAuthStatus');
+
+export const AiLoginPhaseSchema = z
+  .enum(['idle', 'waiting', 'url', 'code', 'device', 'done', 'expired', 'error'])
+  .openapi('AiLoginPhase');
+
+export const AiTimeSlotSchema = z
+  .enum(['morning', 'work', 'evening', 'late_night'])
+  .openapi('AiTimeSlot');
+
+export const AiActionTypeSchema = z
+  .enum([
+    'rename_track',
+    'enrich_metadata',
+    'add_to_playlist',
+    'remove_duplicate',
+    'archive_low_engagement',
+    'fetch_missing_track',
+  ])
+  .openapi('AiActionType');
+
+export const AiActionStatusSchema = z
+  .enum(['pending', 'applied', 'dismissed'])
+  .openapi('AiActionStatus');
+
+export const AiDiscoverySeedTypeSchema = z
+  .enum(['artist', 'composer', 'mood', 'daily_taste'])
+  .openapi('AiDiscoverySeedType');
+
+export const AiDiscoveryStatusSchema = z
+  .enum(['pending', 'approved', 'ingesting', 'ingested', 'dismissed'])
+  .openapi('AiDiscoveryStatus');
+
+export const AiProviderStatusSchema = z
+  .object({
+    id: AiProviderIdSchema,
+    displayName: z.string(),
+    kind: z.enum(['cli', 'api']),
+    description: z.string(),
+    installed: z.boolean(),
+    version: z.string().nullable(),
+    authStatus: AiAuthStatusSchema,
+    authEmail: z.string().nullable(),
+    supportsInUiLogin: z.boolean(),
+    models: z.array(z.string()),
+    defaultModel: z.string(),
+    quotaStatus: z.string().nullable(),
+    detail: z.string().nullable(),
+  })
+  .openapi('AiProviderStatus');
+
+export const AiLoginStateSchema = z
+  .object({
+    providerId: AiProviderIdSchema,
+    state: AiLoginPhaseSchema,
+    authUrl: z.string().nullable(),
+    deviceCode: z.string().nullable(),
+    promptHint: z.string().nullable(),
+    needsCodeInput: z.boolean(),
+    expiresAt: z.string().datetime().nullable(),
+    error: z.string().nullable(),
+  })
+  .openapi('AiLoginState');
+
+export const AiSubmitLoginCodeRequestSchema = z
+  .object({
+    code: z.string().trim().min(2).max(512),
+  })
+  .openapi('AiSubmitLoginCodeRequest');
+
+export const AiApiProviderConfigViewSchema = z
+  .object({
+    hasApiKey: z.boolean(),
+    maskedApiKey: z.string().nullable(),
+    baseUrl: z.string().nullable(),
+    model: z.string().nullable(),
+  })
+  .openapi('AiApiProviderConfigView');
+
+export const AiTasteProfileSchema = z
+  .object({
+    topGenres: z.array(z.string()).default([]),
+    topMoods: z.array(z.string()).default([]),
+    topArtists: z.array(z.string()).default([]),
+    preferredBpmRange: z.tuple([z.number(), z.number()]).nullable().optional(),
+    listeningPeakSlot: AiTimeSlotSchema.nullable().optional(),
+    summary: z.string().nullable().optional(),
+    updatedAt: z.string().datetime().nullable().optional(),
+  })
+  .openapi('AiTasteProfile');
+
+export const AiSettingsSchema = z
+  .object({
+    defaultProvider: AiProviderIdSchema,
+    defaultModel: z.string(),
+    fallbackProviders: z.array(AiProviderIdSchema),
+    apiGoogle: AiApiProviderConfigViewSchema,
+    apiCompatible: AiApiProviderConfigViewSchema,
+    autoReviewOnIngest: z.boolean(),
+    autoCleanTitle: z.boolean(),
+    autoAssignPlaylists: z.boolean(),
+    dailyCronHour: z.number().int().min(0).max(23),
+    timezone: z.string(),
+    tasteProfile: AiTasteProfileSchema,
+    updatedAt: z.string().datetime(),
+  })
+  .openapi('AiSettings');
+
+export const UpdateAiSettingsRequestSchema = z
+  .object({
+    defaultProvider: AiProviderIdSchema.optional(),
+    defaultModel: z.string().max(128).optional(),
+    fallbackProviders: z.array(AiProviderIdSchema).max(5).optional(),
+    apiGoogle: z
+      .object({
+        apiKey: z.string().max(512).optional(),
+        model: z.string().max(128).optional(),
+      })
+      .optional(),
+    apiCompatible: z
+      .object({
+        apiKey: z.string().max(512).optional(),
+        baseUrl: z.string().max(512).optional(),
+        model: z.string().max(128).optional(),
+      })
+      .optional(),
+    autoReviewOnIngest: z.boolean().optional(),
+    autoCleanTitle: z.boolean().optional(),
+    autoAssignPlaylists: z.boolean().optional(),
+    dailyCronHour: z.number().int().min(0).max(23).optional(),
+    timezone: z.string().max(64).optional(),
+  })
+  .openapi('UpdateAiSettingsRequest');
+
+export const AiTestConnectionRequestSchema = z
+  .object({
+    providerId: AiProviderIdSchema.optional(),
+    model: z.string().max(128).optional(),
+  })
+  .openapi('AiTestConnectionRequest');
+
+export const AiTestConnectionResponseSchema = z
+  .object({
+    ok: z.boolean(),
+    providerUsed: z.string(),
+    modelUsed: z.string(),
+    latencyMs: z.number().int(),
+    message: z.string(),
+  })
+  .openapi('AiTestConnectionResponse');
+
+export const AiTrackReviewSchema = z
+  .object({
+    trackId: z.number().int(),
+    trackTitle: z.string().optional(),
+    providerUsed: z.string(),
+    modelUsed: z.string(),
+    tasteMatchScore: z.number(),
+    qualityScore: z.number(),
+    priorityScore: z.number(),
+    timeSlots: z.array(AiTimeSlotSchema),
+    homepagePin: z.boolean(),
+    cooldownUntil: z.string().datetime().nullable(),
+    moods: z.array(z.string()),
+    contexts: z.array(z.string()),
+    genres: z.array(z.string()),
+    suggestedTitle: z.string().nullable(),
+    suggestedArtist: z.string().nullable(),
+    summary: z.string(),
+    possibleDuplicateTrackId: z.number().int().nullable(),
+    reviewedAt: z.string().datetime(),
+  })
+  .openapi('AiTrackReview');
+
+export const AiActionSchema = z
+  .object({
+    id: z.number().int(),
+    trackId: z.number().int().nullable(),
+    actionType: AiActionTypeSchema,
+    payload: z.record(z.unknown()),
+    reason: z.string(),
+    status: AiActionStatusSchema,
+    createdAt: z.string().datetime(),
+    resolvedAt: z.string().datetime().nullable(),
+  })
+  .openapi('AiAction');
+
+export const AiCompletenessStatsSchema = z
+  .object({
+    completenessScore: z.number().int().min(0).max(100),
+    totalTracks: z.number().int(),
+    metadataCoverage: z.number().int().min(0).max(100),
+    artworkCoverage: z.number().int().min(0).max(100),
+    lyricsCoverage: z.number().int().min(0).max(100),
+    reviewCoverage: z.number().int().min(0).max(100),
+  })
+  .openapi('AiCompletenessStats');
+
+export const AiDailyDigestSchema = z
+  .object({
+    id: z.number().int(),
+    digestDate: z.string(),
+    providerUsed: z.string(),
+    headline: z.string(),
+    summary: z.string(),
+    stats: z.record(z.unknown()),
+    generatedPlaylistIds: z.array(z.number().int()),
+    createdAt: z.string().datetime(),
+  })
+  .openapi('AiDailyDigest');
+
+export const AiHomeShelfSchema = z
+  .object({
+    id: z.string(),
+    title: z.string(),
+    subtitle: z.string(),
+    slot: AiTimeSlotSchema.nullable().optional(),
+    tracks: z.array(TrackSummarySchema),
+  })
+  .openapi('AiHomeShelf');
+
+export const AiHomeSpotlightSchema = z
+  .object({
+    track: TrackSummarySchema,
+    headline: z.string(),
+    reason: z.string(),
+    slot: AiTimeSlotSchema,
+    priorityScore: z.number(),
+    moods: z.array(z.string()),
+  })
+  .openapi('AiHomeSpotlight');
+
+export const AiHomeResponseSchema = z
+  .object({
+    currentSlot: AiTimeSlotSchema,
+    slotLabel: z.string(),
+    aiActive: z.boolean(),
+    spotlight: AiHomeSpotlightSchema.nullable(),
+    shelves: z.array(AiHomeShelfSchema),
+    dailyMixes: z.array(PlaylistSummarySchema),
+    digestSummary: z.string().nullable(),
+    digestHeadline: z.string().nullable(),
+    pendingActionCount: z.number().int(),
+    pendingDiscoveryCount: z.number().int(),
+    completeness: AiCompletenessStatsSchema,
+    pinnedTrackIds: z.array(z.number().int()),
+  })
+  .openapi('AiHomeResponse');
+
+export const AiOverviewResponseSchema = z
+  .object({
+    latestDigest: AiDailyDigestSchema.nullable(),
+    dailyMixes: z.array(PlaylistSummarySchema),
+    pendingActions: z.array(AiActionSchema),
+    recentReviews: z.array(AiTrackReviewSchema),
+    tasteProfile: AiTasteProfileSchema,
+    completeness: AiCompletenessStatsSchema,
+    activeProvider: z.string(),
+  })
+  .openapi('AiOverviewResponse');
+
+export const AiTrackFeedbackRequestSchema = z
+  .object({
+    feedback: z.enum(['pin', 'unpin', 'demote']),
+  })
+  .openapi('AiTrackFeedbackRequest');
+
+export const AiCollectionCompleteResponseSchema = z
+  .object({
+    scannedTracks: z.number().int(),
+    artworkAdded: z.number().int(),
+    lyricsAdded: z.number().int(),
+    metadataUpdated: z.number().int(),
+    reviewsCreated: z.number().int(),
+    missingTrackActionsCreated: z.number().int(),
+    completeness: AiCompletenessStatsSchema,
+  })
+  .openapi('AiCollectionCompleteResponse');
+
+export const AiDiscoverySeedSchema = z
+  .object({
+    seedType: AiDiscoverySeedTypeSchema,
+    value: z.string(),
+    label: z.string(),
+    trackCount: z.number().int(),
+  })
+  .openapi('AiDiscoverySeed');
+
+export const AiDiscoverySeedsResponseSchema = z
+  .object({
+    artists: z.array(AiDiscoverySeedSchema),
+    moods: z.array(AiDiscoverySeedSchema),
+    suggestedTopics: z.array(AiDiscoverySeedSchema),
+  })
+  .openapi('AiDiscoverySeedsResponse');
+
+export const AiDiscoveryRunRequestSchema = z
+  .object({
+    seedType: AiDiscoverySeedTypeSchema,
+    seedValue: z.string().trim().min(1).max(255),
+    platform: z.enum(['youtube', 'soundcloud']).optional().default('youtube'),
+    limit: z.number().int().min(1).max(10).optional().default(6),
+  })
+  .openapi('AiDiscoveryRunRequest');
+
+export const AiDiscoveryCandidateSchema = z
+  .object({
+    platform: z.enum(['youtube', 'soundcloud', 'external']),
+    title: z.string(),
+    channel: z.string(),
+    url: z.string(),
+    durationSec: z.number().int().nullable(),
+    thumbnailUrl: z.string().nullable(),
+    viewCount: z.number().int().nullable().optional(),
+    score: z.number(),
+  })
+  .openapi('AiDiscoveryCandidate');
+
+export const AiDiscoveryItemSchema = z
+  .object({
+    id: z.number().int(),
+    seedType: AiDiscoverySeedTypeSchema,
+    seedValue: z.string(),
+    title: z.string(),
+    artistName: z.string(),
+    albumName: z.string().nullable(),
+    releaseYear: z.number().int().nullable(),
+    tasteMatchScore: z.number(),
+    reason: z.string(),
+    candidates: z.array(AiDiscoveryCandidateSchema),
+    selectedCandidateIdx: z.number().int(),
+    status: AiDiscoveryStatusSchema,
+    ingestedTrackId: z.number().int().nullable(),
+    createdAt: z.string().datetime(),
+    resolvedAt: z.string().datetime().nullable(),
+  })
+  .openapi('AiDiscoveryItem');
+
+export const AiDiscoveryApproveRequestSchema = z
+  .object({
+    candidateIndex: z.number().int().min(0).max(10).optional(),
+    targetPlaylistId: z.number().int().positive().optional(),
+  })
+  .openapi('AiDiscoveryApproveRequest');
+
+export const AiDiscoveryBatchApproveRequestSchema = z
+  .object({
+    items: z
+      .array(
+        z.object({
+          itemId: z.number().int().positive(),
+          candidateIndex: z.number().int().min(0).max(10).optional(),
+        }),
+      )
+      .min(1)
+      .max(25),
+    targetPlaylistId: z.number().int().positive().optional(),
+  })
+  .openapi('AiDiscoveryBatchApproveRequest');

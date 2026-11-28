@@ -228,17 +228,20 @@ public struct RecordPlayEventRequest: Codable, Sendable {
     public let trackId: Int
     public let durationPlayedMs: Int
     public let completed: Bool
+    public let skippedEarly: Bool
     public let clientPlatform: ClientPlatform
 
     public init(
         trackId: Int,
         durationPlayedMs: Int,
         completed: Bool,
+        skippedEarly: Bool = false,
         clientPlatform: ClientPlatform = .ios
     ) {
         self.trackId = trackId
         self.durationPlayedMs = durationPlayedMs
         self.completed = completed
+        self.skippedEarly = skippedEarly
         self.clientPlatform = clientPlatform
     }
 }
@@ -282,6 +285,8 @@ public struct PlaylistSummary: Codable, Sendable, Identifiable, Equatable, Hasha
     public let coverUrl: String?
     public let blurhash: String?
     public let trackCount: Int
+    public let isAiManaged: Bool?
+    public let aiSlug: String?
     public let updatedAt: String
 }
 
@@ -302,4 +307,176 @@ public struct UserListeningStats: Codable, Sendable, Equatable {
     public let totalPlays: Int
     public let totalDurationPlayedMs: Int
     public let recentTracks: [TrackSummary]
+}
+
+// MARK: - AI Personal Music Assistant, Curator Home & Discovery
+
+public struct AiCompletenessStats: Codable, Sendable, Equatable {
+    public let completenessScore: Int
+    public let totalTracks: Int
+    public let metadataCoverage: Int
+    public let artworkCoverage: Int
+    public let lyricsCoverage: Int
+    public let reviewCoverage: Int
+}
+
+public struct AiHomeSpotlight: Codable, Sendable, Equatable {
+    public let track: TrackSummary
+    public let headline: String
+    public let reason: String
+    public let slot: String
+    public let priorityScore: Double
+    public let moods: [String]
+}
+
+public struct AiHomeShelf: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let title: String
+    public let subtitle: String
+    public let slot: String?
+    public let tracks: [TrackSummary]
+}
+
+public struct AiHomeResponse: Codable, Sendable, Equatable {
+    public let currentSlot: String
+    public let slotLabel: String
+    public let aiActive: Bool
+    public let spotlight: AiHomeSpotlight?
+    public let shelves: [AiHomeShelf]
+    public let dailyMixes: [PlaylistSummary]
+    public let digestSummary: String?
+    public let digestHeadline: String?
+    public let pendingActionCount: Int
+    public let pendingDiscoveryCount: Int
+    public let completeness: AiCompletenessStats
+    public let pinnedTrackIds: [Int]
+}
+
+public struct AiTrackReview: Codable, Sendable, Identifiable, Equatable {
+    public var id: Int { trackId }
+    public let trackId: Int
+    public let trackTitle: String?
+    public let providerUsed: String
+    public let modelUsed: String
+    public let tasteMatchScore: Double
+    public let qualityScore: Double
+    public let priorityScore: Double
+    public let timeSlots: [String]
+    public let homepagePin: Bool
+    public let cooldownUntil: String?
+    public let moods: [String]
+    public let contexts: [String]
+    public let genres: [String]
+    public let suggestedTitle: String?
+    public let suggestedArtist: String?
+    public let summary: String
+    public let possibleDuplicateTrackId: Int?
+    public let reviewedAt: String
+}
+
+public struct AiActionItem: Codable, Sendable, Identifiable, Equatable {
+    public let id: Int
+    public let trackId: Int?
+    public let actionType: String
+    public let reason: String
+    public let status: String
+    public let createdAt: String
+    public let resolvedAt: String?
+}
+
+public struct AiDailyDigest: Codable, Sendable, Identifiable, Equatable {
+    public let id: Int
+    public let digestDate: String
+    public let providerUsed: String
+    public let headline: String
+    public let summary: String
+    public let generatedPlaylistIds: [Int]
+    public let createdAt: String
+}
+
+public struct AiTasteProfile: Codable, Sendable, Equatable {
+    public let topGenres: [String]
+    public let topMoods: [String]
+    public let topArtists: [String]
+    public let listeningPeakSlot: String?
+    public let summary: String?
+}
+
+public struct AiOverviewResponse: Codable, Sendable, Equatable {
+    public let latestDigest: AiDailyDigest?
+    public let dailyMixes: [PlaylistSummary]
+    public let pendingActions: [AiActionItem]
+    public let recentReviews: [AiTrackReview]
+    public let tasteProfile: AiTasteProfile
+    public let completeness: AiCompletenessStats
+    public let activeProvider: String
+}
+
+public struct AiCollectionCompleteResponse: Codable, Sendable, Equatable {
+    public let scannedTracks: Int
+    public let artworkAdded: Int
+    public let lyricsAdded: Int
+    public let metadataUpdated: Int
+    public let reviewsCreated: Int
+    public let missingTrackActionsCreated: Int
+    public let completeness: AiCompletenessStats
+}
+
+public struct AiProviderStatus: Codable, Sendable, Identifiable, Equatable {
+    public let id: String
+    public let displayName: String
+    public let kind: String
+    public let description: String
+    public let installed: Bool
+    public let version: String?
+    public let authStatus: String
+    public let authEmail: String?
+    public let detail: String?
+}
+
+public struct AiDiscoverySeed: Codable, Sendable, Identifiable, Equatable {
+    public var id: String { "\(seedType):\(value)" }
+    public let seedType: String
+    public let value: String
+    public let label: String
+    public let trackCount: Int
+}
+
+public struct AiDiscoverySeedsResponse: Codable, Sendable, Equatable {
+    public let artists: [AiDiscoverySeed]
+    public let moods: [AiDiscoverySeed]
+    public let suggestedTopics: [AiDiscoverySeed]
+}
+
+public struct AiDiscoveryCandidate: Codable, Sendable, Equatable {
+    public let platform: String
+    public let title: String
+    public let channel: String
+    public let url: String
+    public let durationSec: Int?
+    public let thumbnailUrl: String?
+    public let score: Double
+}
+
+public struct AiDiscoveryItem: Codable, Sendable, Identifiable, Equatable {
+    public let id: Int
+    public let seedType: String
+    public let seedValue: String
+    public let title: String
+    public let artistName: String
+    public let albumName: String?
+    public let releaseYear: Int?
+    public let tasteMatchScore: Double
+    public let reason: String
+    public let candidates: [AiDiscoveryCandidate]
+    public let selectedCandidateIdx: Int
+    public let status: String
+    public let ingestedTrackId: Int?
+    public let createdAt: String
+}
+
+public struct AiDiscoveryApproveResponse: Codable, Sendable, Equatable {
+    public let item: AiDiscoveryItem
+    public let trackId: Int
+    public let jobId: String
 }

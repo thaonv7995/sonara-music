@@ -1,4 +1,4 @@
-FROM node:22-alpine AS base
+FROM node:22-bookworm-slim AS base
 ENV PNPM_HOME="/pnpm"
 ENV PATH="$PNPM_HOME:$PATH"
 RUN corepack enable
@@ -17,9 +17,23 @@ COPY services/api ./services/api
 RUN pnpm turbo run build --filter=@music/api...
 RUN pnpm --filter=@music/api --prod deploy --legacy /prod/api
 
-FROM node:22-alpine AS runner
+FROM node:22-bookworm-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
+ENV AI_PROVIDER_DATA_DIR=/data/ai-providers
+
+# Runtime tools for OpenDocs-style CLI provider tmux logins & lightweight Discovery search
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates \
+      curl \
+      python3 \
+      tmux \
+    && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
+    && chmod a+rx /usr/local/bin/yt-dlp \
+    && npm install -g @anthropic-ai/claude-code @openai/codex || true \
+    && mkdir -p /data/ai-providers \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=build /prod/api ./
 EXPOSE 8080
 CMD ["node", "dist/server.js"]

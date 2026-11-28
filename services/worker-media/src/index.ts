@@ -3,7 +3,12 @@ import { createDatabaseClient } from '@music/db';
 import { Queue, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import pino from 'pino';
-import { type AudioAiJobData, type IngestFastJobData, MediaIngestProcessor } from './processor.js';
+import {
+  type AiCuratorReviewJobData,
+  type AudioAiJobData,
+  type IngestFastJobData,
+  MediaIngestProcessor,
+} from './processor.js';
 
 const logger = pino({ name: 'worker-media-main' });
 
@@ -32,12 +37,14 @@ async function main() {
   });
 
   const audioAiQueue = new Queue<AudioAiJobData>('audio-ai', { connection });
+  const aiCuratorQueue = new Queue<AiCuratorReviewJobData>('ai-curator', { connection });
   const processor = new MediaIngestProcessor({
     db,
     s3,
     bucket: process.env.S3_BUCKET ?? 'music-media-v2',
     pubClient,
     audioAiQueue,
+    aiCuratorQueue,
   });
 
   const worker = new Worker<IngestFastJobData>(
@@ -60,7 +67,12 @@ async function main() {
   const shutdown = async () => {
     logger.info('Shutting down Media Worker v2...');
     await worker.close();
-    await Promise.allSettled([audioAiQueue.close(), pubClient.quit(), sqlClient.end()]);
+    await Promise.allSettled([
+      audioAiQueue.close(),
+      aiCuratorQueue.close(),
+      pubClient.quit(),
+      sqlClient.end(),
+    ]);
     process.exit(0);
   };
 

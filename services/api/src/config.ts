@@ -21,6 +21,7 @@ export interface ApiConfig {
   adminEmail: string;
   adminUsername: string;
   adminPassword: string;
+  aiProviderDataDir: string;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
@@ -49,5 +50,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     adminEmail: (env.ADMIN_EMAIL ?? 'admin@sonara.com').trim().toLowerCase(),
     adminUsername: (env.ADMIN_USERNAME ?? 'admin').trim(),
     adminPassword: (env.ADMIN_PASSWORD ?? '').trim(),
+    aiProviderDataDir: env.AI_PROVIDER_DATA_DIR ?? '/tmp/sonara-ai-providers',
   };
 }

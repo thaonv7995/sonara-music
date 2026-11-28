@@ -179,6 +179,20 @@ public final class PlaybackController {
     public var downloadedTrackIds: Set<Int> = []
     public var downloadingProgress: [Int: Double] = [:]
 
+    // AI Personal Music Assistant, Curator Home & Discovery State (no @State macros needed in SwiftUI)
+    public var aiHome: AiHomeResponse?
+    public var aiOverview: AiOverviewResponse?
+    public var aiProviders: [AiProviderStatus] = []
+    public var aiDiscoverySeeds: AiDiscoverySeedsResponse?
+    public var aiDiscoveryItems: [AiDiscoveryItem] = []
+    public var isAiAssistantSheetPresented: Bool = false
+    public var aiAssistantTab: Int = 0
+    public var isRunningAiJob: Bool = false
+    public var discoverySeedType: String = "artist"
+    public var discoverySeedInput: String = ""
+    public var discoveryPlatform: String = "youtube"
+    public var discoveryCandidateChoices: [Int: Int] = [:]
+
     private let player = AVQueuePlayer()
     private let apiClient: MusicAPIClient
     private let offlineAssets: HLSOfflineAssetManager
@@ -362,8 +376,21 @@ public final class PlaybackController {
         updateNowPlayingMetadata()
     }
 
-    public func skipToNext() async {
+    public func skipToNext(isManualSkip: Bool = true) async {
         guard let current = currentTrack, !queue.isEmpty else { return }
+
+        // Report early skip (< 15s) to AI Curator so Homepage adapts immediately
+        if isManualSkip && positionMs > 1_000 && positionMs < 15_000 {
+            let skippedMs = positionMs
+            Task {
+                await self.recordPlayTelemetry(
+                    for: current,
+                    playedMs: skippedMs,
+                    completed: false,
+                    skippedEarly: true
+                )
+            }
+        }
 
         if sleepTimerPreset == .endOfTrack {
             player.pause()
@@ -759,10 +786,158 @@ public final class PlaybackController {
         if isAuthenticated {
             async let pls = try? apiClient.listPlaylists()
             async let st = try? apiClient.getListeningStats()
+            async let home = try? apiClient.fetchAiHome()
+            async let provs = try? apiClient.fetchAiProviders()
             playlists = (await pls) ?? playlists
             listeningStats = await st
+            if let fetchedHome = await home {
+                aiHome = fetchedHome
+            }
+            if let fetchedProvs = await provs {
+                aiProviders = fetchedProvs
+            }
             await refreshRemoteHandoffSession()
         }
+    }
+
+    // MARK: - AI Personal Music Assistant Actions
+
+    public func openAiAssistantSheet(initialTab: Int = 0) {
+        aiAssistantTab = initialTab
+        isAiAssistantSheetPresented = true
+        Task { await refreshAiAssistantData() }
+    }
+
+    public func refreshAiAssistantData() async {
+        guard isAuthenticated else { return }
+        async let home = try? apiClient.fetchAiHome()
+        async let overview = try? apiClient.fetchAiOverview()
+        async let seeds = try? apiClient.fetchAiDiscoverySeeds()
+        async let items = try? apiClient.fetchAiDiscoveryItems(status: "pending")
+        async let provs = try? apiClient.fetchAiProviders()
+
+        if let h = await home { aiHome = h }
+        if let o = await overview { aiOverview = o }
+        if let s = await seeds { aiDiscoverySeeds = s }
+        if let d = await items { aiDiscoveryItems = d }
+        if let p = await provs { aiProviders = p }
+    }
+
+    public func runAiDailyCurator() async {
+        guard !isRunningAiJob else { return }
+        isRunningAiJob = true
+        defer { isRunningAiJob = false }
+        do {
+            let digest = try await apiClient.runAiDailyCurator()
+            statusBanner = "Daily Curator: \(digest.headline)"
+            await refreshAllTabs()
+            await refreshAiAssistantData()
+        } catch {
+            statusBanner = "Không thể chạy Daily Curator: \(error.localizedDescription)"
+        }
+    }
+
+    public func runAiCollectionComplete() async {
+        guard !isRunningAiJob else { return }
+        isRunningAiJob = true
+        defer { isRunningAiJob = false }
+        do {
+            let res = try await apiClient.runAiCollectionComplete()
+            statusBanner = "Hoàn thiện kho nhạc \(res.completeness.completenessScore)% (+\(res.artworkAdded) ảnh, +\(res.lyricsAdded) lời)"
+            await refreshAllTabs()
+            await refreshAiAssistantData()
+        } catch {
+            statusBanner = "Hoàn thiện bộ sưu tập thất bại: \(error.localizedDescription)"
+        }
+    }
+
+    public func sendAiTrackFeedback(track: TrackSummary, feedback: String) async {
+        do {
+            _ = try await apiClient.sendAiTrackFeedback(trackId: track.id, feedback: feedback)
+            triggerHaptic(0)
+            switch feedback {
+            case "pin":
+                statusBanner = "Đã ghim \"\(track.title)\" lên Trang chủ."
+            case "unpin":
+                statusBanner = "Đã bỏ ghim \"\(track.title)\"."
+            default:
+                statusBanner = "AI sẽ giảm hiển thị \"\(track.title)\" trên Trang chủ trong 14 ngày."
+            }
+            await refreshAiAssistantData()
+        } catch {
+            statusBanner = "Không thể gửi phản hồi AI."
+        }
+    }
+
+    public func runAiTrackReview(track: TrackSummary) async {
+        do {
+            let review = try await apiClient.runAiTrackReview(trackId: track.id)
+            statusBanner = "AI đánh giá \"\(track.title)\": Ưu tiên \(Int(round(review.priorityScore))) · \(review.moods.joined(separator: ", "))"
+            await refreshAiAssistantData()
+        } catch {
+            statusBanner = "Không thể phân tích AI cho bài này."
+        }
+    }
+
+    public func resolveAiAction(_ action: AiActionItem, apply: Bool) async {
+        do {
+            if apply {
+                _ = try await apiClient.applyAiAction(actionId: action.id)
+                statusBanner = "Đã áp dụng đề xuất AI."
+            } else {
+                _ = try await apiClient.dismissAiAction(actionId: action.id)
+                statusBanner = "Đã bỏ qua đề xuất."
+            }
+            await refreshAllTabs()
+            await refreshAiAssistantData()
+        } catch {
+            statusBanner = "Không thể xử lý đề xuất AI."
+        }
+    }
+
+    public func runAiDiscovery(seedType: String? = nil, seedValue: String? = nil) async {
+        let chosenType = seedType ?? discoverySeedType
+        let chosenValue = (seedValue ?? discoverySeedInput).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !chosenValue.isEmpty else {
+            statusBanner = "Hãy nhập tên Ca sĩ / Nhạc sĩ / Mood để AI tìm bài còn thiếu."
+            return
+        }
+        discoverySeedType = chosenType
+        discoverySeedInput = chosenValue
+        isRunningAiJob = true
+        defer { isRunningAiJob = false }
+        do {
+            let created = try await apiClient.runAiDiscovery(
+                seedType: chosenType,
+                seedValue: chosenValue,
+                platform: discoveryPlatform,
+                limit: 6
+            )
+            statusBanner = created.isEmpty
+                ? "Không còn bài thiếu mới cho \"\(chosenValue)\"."
+                : "Tìm thấy \(created.count) bài mới cho \"\(chosenValue)\" chờ bạn duyệt tải!"
+            await refreshAiAssistantData()
+        } catch {
+            statusBanner = "Khám phá AI thất bại: \(error.localizedDescription)"
+        }
+    }
+
+    public func approveAiDiscoveryItem(_ item: AiDiscoveryItem) async {
+        let idx = discoveryCandidateChoices[item.id] ?? item.selectedCandidateIdx
+        do {
+            _ = try await apiClient.approveAiDiscoveryItem(itemId: item.id, candidateIndex: idx)
+            triggerHaptic(1)
+            statusBanner = "Đã duyệt tải \"\(item.artistName) - \(item.title)\" vào Sonara!"
+            aiDiscoveryItems.removeAll { $0.id == item.id }
+            await refreshAllTabs()
+        } catch {
+            statusBanner = "Không thể duyệt tải bài này: \(error.localizedDescription)"
+        }
+    }
+
+    public func dismissAiDiscoveryItem(_ item: AiDiscoveryItem) async {
+        _ = try? await apiClient.dismissAiDiscoveryItem(itemId: item.id)
+        aiDiscoveryItems.removeAll { $0.id == item.id }
     }
 
     private func scheduleProcessingPollIfNeeded() {
@@ -1060,11 +1235,17 @@ public final class PlaybackController {
 
     // MARK: - Listening History Telemetry (Online + Offline Outbox)
 
-    private func recordPlayTelemetry(for track: TrackSummary, playedMs: Int, completed: Bool) async {
+    private func recordPlayTelemetry(
+        for track: TrackSummary,
+        playedMs: Int,
+        completed: Bool,
+        skippedEarly: Bool = false
+    ) async {
         let event = RecordPlayEventRequest(
             trackId: track.id,
-            durationPlayedMs: max(10_000, playedMs),
+            durationPlayedMs: skippedEarly ? max(1_000, playedMs) : max(10_000, playedMs),
             completed: completed,
+            skippedEarly: skippedEarly,
             clientPlatform: .ios
         )
         do {
@@ -1289,7 +1470,7 @@ public final class PlaybackController {
             }
         }
         #endif
-        await skipToNext()
+        await skipToNext(isManualSkip: false)
     }
 
     private func configureRemoteTransportCommands() {

@@ -14,16 +14,20 @@ import {
   Music2,
   Palette,
   Pencil,
+  Pin,
   Play,
   Plus,
   Radio,
   Search,
   Settings,
   Smartphone,
+  Sparkles,
+  ThumbsDown,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
+import type { AiHomeResponse } from './api/aiTypes.js';
 import {
   type WebTrackItem,
   apiFetch,
@@ -33,6 +37,8 @@ import {
   saveTokens,
   uploadTrackDirectToS3,
 } from './api/client.js';
+import { AiAssistantView } from './components/AiAssistantView.js';
+import { AiProviderSettings } from './components/AiProviderSettings.js';
 import { SonaraBrandMark } from './components/SonaraLogo.js';
 import {
   CommandPaletteModal,
@@ -67,6 +73,8 @@ interface PlaylistItem {
   description: string | null;
   visibility: 'private' | 'shared' | 'public_link';
   trackCount: number;
+  isAiManaged?: boolean;
+  aiSlug?: string | null;
 }
 
 interface ListeningStats {
@@ -98,6 +106,7 @@ export function App() {
   } | null>(null);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [stats, setStats] = useState<ListeningStats | null>(null);
+  const [aiHome, setAiHome] = useState<AiHomeResponse | null>(null);
 
   // Filters, Upload & Modals
   const [query, setQuery] = useState('');
@@ -167,14 +176,16 @@ export function App() {
     setPlaylists(pRes.items);
 
     if (isAuthenticated) {
-      const [meRes, favRes, stRes] = await Promise.all([
+      const [meRes, favRes, stRes, homeRes] = await Promise.all([
         apiFetch<UserProfile>('/api/v2/auth/me').catch(() => null),
         apiFetch<{ items: WebTrackItem[] }>('/api/v2/me/favorites').catch(() => ({ items: [] })),
         apiFetch<ListeningStats>('/api/v2/me/stats').catch(() => null),
+        apiFetch<AiHomeResponse>('/api/v2/ai/home').catch(() => null),
       ]);
       if (meRes) setCurrentUser(meRes);
       setFavorites(favRes.items);
       if (stRes) setStats(stRes);
+      if (homeRes) setAiHome(homeRes);
     }
   }, [isAuthenticated, query]);
 
@@ -189,6 +200,15 @@ export function App() {
         notify(`Bài hát đã sẵn sàng phát: ${String(payload.title ?? '')}`);
         void refreshAllData();
       } else if (type === 'track.enriched') {
+        void refreshAllData();
+      } else if (type === 'ai.review_ready') {
+        notify(`AI vừa phân loại xong: ${String(payload.title ?? 'bài hát mới')}`);
+        void refreshAllData();
+      } else if (type === 'ai.digest_ready') {
+        notify(`Bản tin AI mới đã sẵn sàng: ${String(payload.headline ?? '')}`);
+        void refreshAllData();
+      } else if (type === 'ai.discovery_ready') {
+        notify(`Khám phá AI tìm thấy ${String(payload.count ?? 0)} bài mới chờ duyệt!`);
         void refreshAllData();
       } else if (type === 'player.handoff' && payload.activePlatform === 'ios') {
         setHandoffDevice({
@@ -370,6 +390,46 @@ export function App() {
     await refreshAllData();
   };
 
+  const handleAiTrackFeedback = async (
+    track: WebTrackItem,
+    feedback: 'pin' | 'unpin' | 'demote',
+  ) => {
+    try {
+      await apiFetch(`/api/v2/ai/tracks/${track.id}/feedback`, {
+        method: 'POST',
+        body: JSON.stringify({ feedback }),
+      });
+      notify(
+        feedback === 'pin'
+          ? `Đã ghim "${track.title}" lên ưu tiên Trang chủ.`
+          : feedback === 'unpin'
+            ? `Đã bỏ ghim "${track.title}".`
+            : `AI sẽ ẩn bớt "${track.title}" trên Trang chủ trong 14 ngày (vẫn còn trong Thư viện).`,
+      );
+      await refreshAllData();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể gửi phản hồi AI.', 'error');
+    }
+  };
+
+  const handleRunAiReviewTrack = async (track: WebTrackItem) => {
+    try {
+      const review = await apiFetch<{ priorityScore: number; moods: string[] }>(
+        `/api/v2/ai/tracks/${track.id}/review`,
+        { method: 'POST' },
+      );
+      notify(
+        `AI đánh giá "${track.title}": ưu tiên ${Math.round(review.priorityScore)} · ${review.moods.join(', ')}`,
+      );
+      await refreshAllData();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể phân tích AI lúc này.', 'error');
+    }
+  };
+
+  const aiBadgeCount = (aiHome?.pendingActionCount ?? 0) + (aiHome?.pendingDiscoveryCount ?? 0);
+  const pinnedTrackIdsSet = new Set(aiHome?.pinnedTrackIds ?? []);
+
   const filteredLibraryTracks =
     libraryFilter === 'favorites'
       ? favorites
@@ -526,6 +586,7 @@ export function App() {
             {(
               [
                 ['home', 'Trang chủ', Home],
+                ['assistant', 'Trợ lý AI', Sparkles],
                 ['library', 'Thư viện', Library],
                 ['playlists', 'Playlist', ListMusic],
                 ['add', 'Thêm nhạc', CloudUpload],
@@ -537,15 +598,25 @@ export function App() {
                   key={id}
                   type="button"
                   onClick={() => setSection(id)}
-                  className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition"
+                  className="flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition"
                   style={
                     active
                       ? { backgroundColor: 'var(--bg-active)', color: 'var(--accent)' }
                       : { color: 'var(--text-secondary)' }
                   }
                 >
-                  <Icon className="h-4 w-4" />
-                  <span>{label}</span>
+                  <span className="flex items-center gap-3">
+                    <Icon className="h-4 w-4" />
+                    <span>{label}</span>
+                  </span>
+                  {id === 'assistant' && aiBadgeCount > 0 && (
+                    <span
+                      className="rounded-full px-1.5 py-0.5 text-[10px] font-bold tabular-nums"
+                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+                    >
+                      {aiBadgeCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -770,31 +841,229 @@ export function App() {
           )}
 
           {/* ========================================================== */}
-          {/* VIEW 1: TRANG CHỦ (HOME) */}
+          {/* VIEW 1: TRANG CHỦ DO AI ĐIỀU PHỐI (AI-CURATED HOME) */}
           {/* ========================================================== */}
           {section === 'home' && (
             <div className="space-y-9">
-              <div>
-                <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
-                  {getGreetingByHour()}
-                </h2>
-                <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
-                  Chọn nhanh một bản nhạc yêu thích hoặc tiếp tục từ thư viện của bạn.
-                </p>
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  {aiHome && (
+                    <span
+                      className="mb-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
+                      style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                    >
+                      <Sparkles className="h-3 w-3" />
+                      {aiHome.slotLabel}
+                    </span>
+                  )}
+                  <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                    {getGreetingByHour()}
+                  </h2>
+                  <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                    {aiHome?.digestSummary ??
+                      'Trang chủ được Sonara AI ưu tiên theo khung giờ và gu nghe cá nhân của bạn.'}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setSection('assistant')}
+                  className="inline-flex items-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition hover:border-[var(--accent)]"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-strong)',
+                  }}
+                >
+                  <Sparkles className="h-3.5 w-3.5" style={{ color: 'var(--accent)' }} />
+                  <span>Trợ lý AI & Khám phá</span>
+                  {aiBadgeCount > 0 && (
+                    <span
+                      className="rounded-full px-1.5 py-0.5 text-[10px] font-bold"
+                      style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+                    >
+                      {aiBadgeCount}
+                    </span>
+                  )}
+                </button>
               </div>
 
-              {/* Spotify / YT Music Quick-Play Grid */}
-              {quickAccessTracks.length > 0 && (
+              {/* AI Spotlight Hero Card */}
+              {aiHome?.spotlight && (
+                <section
+                  className="flex flex-col justify-between gap-5 rounded-3xl border p-6 sm:flex-row sm:items-center"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-strong)',
+                  }}
+                >
+                  <div className="flex items-center gap-4">
+                    <div
+                      className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-2xl text-white shadow-lg"
+                      style={{ background: getArtworkGradient(aiHome.spotlight.track.id) }}
+                    >
+                      {aiHome.spotlight.track.artworkUrl ? (
+                        <img
+                          src={resolveSameOriginMediaUrl(aiHome.spotlight.track.artworkUrl)}
+                          alt={aiHome.spotlight.track.title}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <Music2 className="h-9 w-9 opacity-90" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p
+                        className="text-[11px] font-bold tracking-wider uppercase"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        {aiHome.spotlight.headline} · Ưu tiên{' '}
+                        {Math.round(aiHome.spotlight.priorityScore)}/100
+                      </p>
+                      <h3 className="mt-1 truncate text-xl font-extrabold">
+                        {aiHome.spotlight.track.title}
+                      </h3>
+                      <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                        {aiHome.spotlight.track.artists.map((a) => a.name).join(', ') ||
+                          'Thư viện cá nhân'}
+                      </p>
+                      <p
+                        className="mt-1.5 line-clamp-2 max-w-xl text-xs leading-relaxed"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {aiHome.spotlight.reason}
+                      </p>
+                      {aiHome.spotlight.moods.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1.5">
+                          {aiHome.spotlight.moods.slice(0, 4).map((m) => (
+                            <span
+                              key={m}
+                              className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                              style={{
+                                backgroundColor: 'var(--accent-soft)',
+                                color: 'var(--accent)',
+                              }}
+                            >
+                              {m}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void playTrack(aiHome.spotlight!.track, aiHome.shelves[0]?.tracks ?? tracks)
+                      }
+                      className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold shadow-md transition hover:scale-[1.02]"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--accent-contrast)',
+                      }}
+                    >
+                      <Play className="h-4 w-4" fill="currentColor" />
+                      Phát ngay
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void handleAiTrackFeedback(
+                          aiHome.spotlight!.track,
+                          pinnedTrackIdsSet.has(aiHome.spotlight!.track.id) ? 'unpin' : 'pin',
+                        )
+                      }
+                      className="rounded-full border p-2.5 transition hover:border-[var(--accent)]"
+                      style={{
+                        borderColor: 'var(--border-subtle)',
+                        color: pinnedTrackIdsSet.has(aiHome.spotlight.track.id)
+                          ? 'var(--accent)'
+                          : 'var(--text-secondary)',
+                      }}
+                      title={
+                        pinnedTrackIdsSet.has(aiHome.spotlight.track.id)
+                          ? 'Bỏ ghim khỏi Trang chủ'
+                          : 'Ghim lên Trang chủ'
+                      }
+                    >
+                      <Pin className="h-4 w-4" />
+                    </button>
+                  </div>
+                </section>
+              )}
+
+              {/* AI Daily Mixes Row */}
+              {aiHome && aiHome.dailyMixes.length > 0 && (
                 <section>
+                  <div className="mb-3.5 flex items-center justify-between">
+                    <h3 className="flex items-center gap-2 text-lg font-bold tracking-tight">
+                      <Sparkles className="h-4 w-4" style={{ color: 'var(--accent)' }} />
+                      Daily Mixes do AI tuyển chọn
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setSection('assistant')}
+                      className="text-xs font-semibold hover:underline"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      Tuỳ chỉnh AI
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+                    {aiHome.dailyMixes.map((pl) => (
+                      <button
+                        key={pl.id}
+                        type="button"
+                        onClick={() => void openPlaylistDetail(pl.id)}
+                        className="group rounded-2xl border p-3.5 text-left transition hover:border-[var(--accent)]"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        <div
+                          className="mb-3 flex aspect-square w-full items-center justify-center rounded-xl text-white shadow-sm transition group-hover:scale-[1.02]"
+                          style={{ background: getArtworkGradient(pl.id + 23) }}
+                        >
+                          <Sparkles className="h-8 w-8 opacity-95" />
+                        </div>
+                        <p className="truncate text-sm font-bold">{pl.title}</p>
+                        <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                          {pl.trackCount} bài hát
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Priority Slot Quick-Play Grid */}
+              {(aiHome?.shelves[0]?.tracks.length
+                ? aiHome.shelves[0].tracks.slice(0, 6)
+                : quickAccessTracks
+              ).length > 0 && (
+                <section>
+                  <div className="mb-3 flex items-center justify-between">
+                    <h3 className="text-lg font-bold tracking-tight">
+                      {aiHome?.shelves[0]?.title ?? 'Nghe nhanh'}
+                    </h3>
+                    <span className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      {aiHome?.shelves[0]?.subtitle ?? ''}
+                    </span>
+                  </div>
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    {quickAccessTracks.map((item) => {
+                    {(aiHome?.shelves[0]?.tracks.length
+                      ? aiHome.shelves[0].tracks.slice(0, 6)
+                      : quickAccessTracks
+                    ).map((item, _, arr) => {
                       const active = currentTrack?.id === item.id;
                       return (
                         <button
                           key={item.id}
                           type="button"
                           disabled={item.status !== 'ready'}
-                          onClick={() => void playTrack(item, quickAccessTracks)}
+                          onClick={() => void playTrack(item, arr)}
                           className="group flex items-center gap-3.5 overflow-hidden rounded-xl border pr-3.5 text-left transition hover:border-[var(--border-strong)] disabled:opacity-50"
                           style={{
                             backgroundColor: active ? 'var(--bg-active)' : 'var(--bg-surface)',
@@ -802,10 +1071,19 @@ export function App() {
                           }}
                         >
                           <div
-                            className="flex h-16 w-16 shrink-0 items-center justify-center text-white"
+                            className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden text-white"
                             style={{ background: getArtworkGradient(item.id) }}
                           >
-                            <Music2 className="h-6 w-6 opacity-90" />
+                            {item.artworkUrl ? (
+                              <img
+                                src={resolveSameOriginMediaUrl(item.artworkUrl)}
+                                alt={item.title}
+                                className="h-full w-full object-cover"
+                                loading="lazy"
+                              />
+                            ) : (
+                              <Music2 className="h-6 w-6 opacity-90" />
+                            )}
                           </div>
                           <div className="min-w-0 flex-1 py-2">
                             <p
@@ -838,7 +1116,7 @@ export function App() {
               )}
 
               {/* Playlists Row */}
-              {playlists.length > 0 && (
+              {playlists.filter((p) => !p.isAiManaged).length > 0 && (
                 <section>
                   <div className="mb-3.5 flex items-center justify-between">
                     <h3 className="text-lg font-bold tracking-tight">Playlist của bạn</h3>
@@ -852,37 +1130,48 @@ export function App() {
                     </button>
                   </div>
                   <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-                    {playlists.slice(0, 5).map((pl) => (
-                      <button
-                        key={pl.id}
-                        type="button"
-                        onClick={() => void openPlaylistDetail(pl.id)}
-                        className="group rounded-2xl border p-3.5 text-left transition hover:border-[var(--border-strong)]"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          borderColor: 'var(--border-subtle)',
-                        }}
-                      >
-                        <div
-                          className="mb-3 flex aspect-square w-full items-center justify-center rounded-xl text-white shadow-sm transition group-hover:scale-[1.02]"
-                          style={{ background: getArtworkGradient(pl.id + 11) }}
+                    {playlists
+                      .filter((p) => !p.isAiManaged)
+                      .slice(0, 5)
+                      .map((pl) => (
+                        <button
+                          key={pl.id}
+                          type="button"
+                          onClick={() => void openPlaylistDetail(pl.id)}
+                          className="group rounded-2xl border p-3.5 text-left transition hover:border-[var(--border-strong)]"
+                          style={{
+                            backgroundColor: 'var(--bg-surface)',
+                            borderColor: 'var(--border-subtle)',
+                          }}
                         >
-                          <ListMusic className="h-9 w-9 opacity-90" />
-                        </div>
-                        <p className="truncate text-sm font-bold">{pl.title}</p>
-                        <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-                          {pl.trackCount} bài hát
-                        </p>
-                      </button>
-                    ))}
+                          <div
+                            className="mb-3 flex aspect-square w-full items-center justify-center rounded-xl text-white shadow-sm transition group-hover:scale-[1.02]"
+                            style={{ background: getArtworkGradient(pl.id + 11) }}
+                          >
+                            <ListMusic className="h-9 w-9 opacity-90" />
+                          </div>
+                          <p className="truncate text-sm font-bold">{pl.title}</p>
+                          <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                            {pl.trackCount} bài hát
+                          </p>
+                        </button>
+                      ))}
                   </div>
                 </section>
               )}
 
-              {/* Recently Added List */}
+              {/* AI Priority Queue List */}
               <section>
                 <div className="mb-3.5 flex items-center justify-between">
-                  <h3 className="text-lg font-bold tracking-tight">Mới thêm gần đây</h3>
+                  <div>
+                    <h3 className="text-lg font-bold tracking-tight">
+                      {aiHome?.shelves[1]?.title ?? 'Danh sách ưu tiên hàng đầu'}
+                    </h3>
+                    <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                      Ghim bài yêu thích lên đầu hoặc bấm "Ít hiện" để AI tinh chỉnh Trang chủ (Thư
+                      viện vẫn giữ đủ 100% bài hát).
+                    </p>
+                  </div>
                   {tracks.length > 0 && (
                     <button
                       type="button"
@@ -895,21 +1184,49 @@ export function App() {
                   )}
                 </div>
                 <TrackListTable
-                  tracks={tracks.slice(0, 15)}
+                  tracks={
+                    aiHome?.shelves[1]?.tracks.length
+                      ? aiHome.shelves[1].tracks
+                      : tracks.slice(0, 15)
+                  }
                   playlists={playlists}
                   currentTrackId={currentTrack?.id ?? null}
                   isPlaying={isPlaying}
-                  onPlay={(t) => void playTrack(t, tracks)}
+                  pinnedTrackIds={pinnedTrackIdsSet}
+                  onPlay={(t) =>
+                    void playTrack(
+                      t,
+                      aiHome?.shelves[1]?.tracks.length ? aiHome.shelves[1].tracks : tracks,
+                    )
+                  }
                   onPlaySimilar={handlePlaySimilar}
                   onToggleFav={handleToggleFavorite}
                   onEditLyrics={(t) => setEditingLyricsTrack(t)}
                   onRenameTrack={(t) => setEditingTrack(t)}
                   onAddToPlaylist={handleAddToPlaylist}
                   onDeleteTrack={(t) => setPendingDeleteTrack(t)}
+                  onAiPin={(t) =>
+                    void handleAiTrackFeedback(t, pinnedTrackIdsSet.has(t.id) ? 'unpin' : 'pin')
+                  }
+                  onAiDemote={(t) => void handleAiTrackFeedback(t, 'demote')}
+                  onAiReview={(t) => void handleRunAiReviewTrack(t)}
                   onEmptyAction={() => setSection('add')}
                 />
               </section>
             </div>
+          )}
+
+          {/* ========================================================== */}
+          {/* VIEW 1B: TRỢ LÝ AI & KHÁM PHÁ (AI ASSISTANT & DISCOVERY) */}
+          {/* ========================================================== */}
+          {section === 'assistant' && (
+            <AiAssistantView
+              playlists={playlists}
+              onOpenPlaylist={(id) => void openPlaylistDetail(id)}
+              onOpenSettings={() => setSection('settings')}
+              onRefreshLibrary={refreshAllData}
+              onNotify={notify}
+            />
           )}
 
           {/* ========================================================== */}
@@ -1718,6 +2035,9 @@ export function App() {
                   </form>
                 </section>
               </div>
+
+              {/* Dual-Mode AI Providers & Curator Settings */}
+              <AiProviderSettings onNotify={notify} />
             </div>
           )}
         </main>
@@ -1725,7 +2045,7 @@ export function App() {
 
       {/* Mobile Bottom Navigation */}
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t py-1.5 backdrop-blur-xl md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t py-1.5 backdrop-blur-xl md:hidden"
         style={{
           backgroundColor: 'var(--bg-glass)',
           borderColor: 'var(--border-subtle)',
@@ -1734,9 +2054,10 @@ export function App() {
         {(
           [
             ['home', 'Trang chủ', Home],
+            ['assistant', 'AI', Sparkles],
             ['library', 'Thư viện', Library],
             ['playlists', 'Playlist', ListMusic],
-            ['add', 'Thêm nhạc', CloudUpload],
+            ['add', 'Thêm', CloudUpload],
             ['settings', 'Cài đặt', Settings],
           ] as const
         ).map(([id, label, Icon]) => {
@@ -1807,6 +2128,7 @@ function TrackListTable({
   playlists,
   currentTrackId,
   isPlaying,
+  pinnedTrackIds,
   onPlay,
   onPlaySimilar,
   onToggleFav,
@@ -1814,12 +2136,16 @@ function TrackListTable({
   onRenameTrack,
   onAddToPlaylist,
   onDeleteTrack,
+  onAiPin,
+  onAiDemote,
+  onAiReview,
   onEmptyAction,
 }: {
   tracks: WebTrackItem[];
   playlists: PlaylistItem[];
   currentTrackId: number | null;
   isPlaying: boolean;
+  pinnedTrackIds?: Set<number>;
   onPlay: (t: WebTrackItem) => void;
   onPlaySimilar: (t: WebTrackItem) => void;
   onToggleFav: (t: WebTrackItem) => void;
@@ -1827,6 +2153,9 @@ function TrackListTable({
   onRenameTrack: (t: WebTrackItem) => void;
   onAddToPlaylist: (playlistId: number, trackId: number) => void;
   onDeleteTrack: (t: WebTrackItem) => void;
+  onAiPin?: (t: WebTrackItem) => void;
+  onAiDemote?: (t: WebTrackItem) => void;
+  onAiReview?: (t: WebTrackItem) => void;
   onEmptyAction: () => void;
 }) {
   if (tracks.length === 0) {
@@ -1994,6 +2323,48 @@ function TrackListTable({
                       </option>
                     ))}
                   </select>
+                )}
+
+                {onAiPin && (
+                  <button
+                    type="button"
+                    onClick={() => onAiPin(track)}
+                    className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+                    style={{
+                      color: pinnedTrackIds?.has(track.id) ? 'var(--accent)' : 'var(--text-muted)',
+                    }}
+                    title={
+                      pinnedTrackIds?.has(track.id)
+                        ? 'Bỏ ghim khỏi Trang chủ'
+                        : 'Ghim ưu tiên lên Trang chủ'
+                    }
+                  >
+                    <Pin className="h-4 w-4" />
+                  </button>
+                )}
+
+                {onAiDemote && (
+                  <button
+                    type="button"
+                    onClick={() => onAiDemote(track)}
+                    className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+                    style={{ color: 'var(--text-muted)' }}
+                    title="Ít hiện bài này trên Trang chủ (14 ngày)"
+                  >
+                    <ThumbsDown className="h-4 w-4" />
+                  </button>
+                )}
+
+                {onAiReview && (
+                  <button
+                    type="button"
+                    onClick={() => onAiReview(track)}
+                    className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+                    style={{ color: 'var(--text-muted)' }}
+                    title="Phân tích lại bằng AI"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                  </button>
                 )}
 
                 <button

@@ -239,6 +239,113 @@ public struct PersonalMusicRootView: View {
                             }
                         }
 
+                        if let spotlight = player.aiHome?.spotlight {
+                            Section("Tâm điểm AI · \(player.aiHome?.slotLabel ?? "Hôm nay")") {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    HStack(spacing: 12) {
+                                        TrackArtworkThumb(
+                                            seed: spotlight.track.id,
+                                            artworkURL: spotlight.track.artworkUrl,
+                                            size: 64,
+                                            cornerRadius: 14
+                                        )
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(spotlight.headline)
+                                                .font(.caption2.bold())
+                                                .foregroundStyle(theme.accentColor)
+                                            Text(spotlight.track.title)
+                                                .font(.headline)
+                                                .lineLimit(1)
+                                            Text(spotlight.track.artistSubtitle)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer()
+                                        Button {
+                                            let queue = player.aiHome?.shelves.first?.tracks ?? player.libraryTracks
+                                            Task { await player.play(track: spotlight.track, in: queue) }
+                                        } label: {
+                                            Image(systemName: "play.circle.fill")
+                                                .font(.largeTitle)
+                                                .foregroundStyle(theme.accentColor)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+
+                                    Text(spotlight.reason)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(2)
+
+                                    HStack(spacing: 10) {
+                                        Button {
+                                            player.openAiAssistantSheet(initialTab: 0)
+                                        } label: {
+                                            Label("Trợ lý AI", systemImage: "sparkles")
+                                                .font(.caption.weight(.semibold))
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+
+                                        Button {
+                                            player.openAiAssistantSheet(initialTab: 1)
+                                        } label: {
+                                            Label("Khám phá mới", systemImage: "safari")
+                                                .font(.caption.weight(.semibold))
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                            }
+                        }
+
+                        if let dailyMixes = player.aiHome?.dailyMixes, !dailyMixes.isEmpty {
+                            Section("Daily Mixes do AI tuyển chọn") {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 12) {
+                                        ForEach(dailyMixes) { mix in
+                                            NavigationLink {
+                                                playlistDetailScreen(for: mix)
+                                            } label: {
+                                                VStack(alignment: .leading, spacing: 6) {
+                                                    TrackArtworkThumb(
+                                                        seed: mix.id + 23,
+                                                        artworkURL: mix.coverUrl,
+                                                        size: 104,
+                                                        cornerRadius: 16,
+                                                        iconName: "sparkles"
+                                                    )
+                                                    Text(mix.title)
+                                                        .font(.caption.weight(.semibold))
+                                                        .foregroundStyle(.primary)
+                                                        .lineLimit(1)
+                                                    Text("\(mix.trackCount) bài hát")
+                                                        .font(.caption2)
+                                                        .foregroundStyle(.secondary)
+                                                }
+                                                .frame(width: 104)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                            }
+                        }
+
+                        let priorityShelf = player.aiHome?.shelves.first(where: { !$0.tracks.isEmpty })
+                        if let shelf = priorityShelf, player.searchQuery.isEmpty {
+                            Section(shelf.title) {
+                                ForEach(shelf.tracks.prefix(12)) { track in
+                                    trackRow(track, in: shelf.tracks)
+                                }
+                            }
+                        }
+
                         let favoriteTracks = player.libraryTracks.filter(\.isFavorite)
                         if !favoriteTracks.isEmpty {
                             Section("Nghe nhanh yêu thích") {
@@ -308,6 +415,22 @@ public struct PersonalMusicRootView: View {
                     }
                     .safeAreaPadding(.bottom, miniPlayerBottomClearance)
                     .navigationTitle(vietnameseTimeGreeting())
+                    .toolbar {
+                        ToolbarItem(placement: .automatic) {
+                            Button {
+                                player.openAiAssistantSheet(initialTab: 0)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "sparkles")
+                                    let badge = (player.aiHome?.pendingActionCount ?? 0) + (player.aiHome?.pendingDiscoveryCount ?? 0)
+                                    if badge > 0 {
+                                        Text("\(badge)")
+                                            .font(.caption2.bold())
+                                    }
+                                }
+                            }
+                        }
+                    }
                     .searchable(text: $player.searchQuery, prompt: "Tìm bài hát, nghệ sĩ...")
                     .onChange(of: player.searchQuery) { _, _ in
                         player.scheduleSearchRefresh()
@@ -531,6 +654,28 @@ public struct PersonalMusicRootView: View {
                             }
                         }
 
+                        Section("Trợ lý AI cá nhân") {
+                            let connectedCount = player.aiProviders.filter { $0.authStatus == "LOGGED_IN" }.count
+                            LabeledContent(
+                                "AI Providers kết nối",
+                                value: connectedCount > 0 ? "\(connectedCount) đang sẵn sàng" : "Chế độ cơ bản"
+                            )
+                            if let comp = player.aiHome?.completeness {
+                                LabeledContent("Độ hoàn thiện kho nhạc", value: "\(comp.completenessScore)%")
+                            }
+                            Button {
+                                player.openAiAssistantSheet(initialTab: 0)
+                            } label: {
+                                Label("Mở Trợ lý AI & Khám phá (Discovery)", systemImage: "sparkles")
+                            }
+                            Button {
+                                Task { await player.runAiDailyCurator() }
+                            } label: {
+                                Label("Chạy Daily Curator ngay", systemImage: "arrow.triangle.2.circlepath")
+                            }
+                            .disabled(player.isRunningAiJob)
+                        }
+
                         if let st = player.listeningStats {
                             Section("Thống kê nghe") {
                                 LabeledContent("Lượt phát", value: "\(st.totalPlays)")
@@ -703,6 +848,9 @@ public struct PersonalMusicRootView: View {
         }
         .sheet(isPresented: $player.isPlayerSheetPresented) {
             NowPlayingFullSheet(player: player)
+        }
+        .sheet(isPresented: $player.isAiAssistantSheetPresented) {
+            AiAssistantSheet(player: player)
         }
         .fileImporter(
             isPresented: $player.isFileImporterPresented,
@@ -929,6 +1077,28 @@ public struct PersonalMusicRootView: View {
                 player.beginRenameTrack(track)
             } label: {
                 Label("Đổi tên bài hát", systemImage: "pencil")
+            }
+
+            let isPinned = player.aiHome?.pinnedTrackIds.contains(track.id) ?? false
+            Button {
+                Task { await player.sendAiTrackFeedback(track: track, feedback: isPinned ? "unpin" : "pin") }
+            } label: {
+                Label(
+                    isPinned ? "Bỏ ghim khỏi Trang chủ" : "Ghim ưu tiên lên Trang chủ",
+                    systemImage: isPinned ? "pin.slash" : "pin.fill"
+                )
+            }
+
+            Button {
+                Task { await player.sendAiTrackFeedback(track: track, feedback: "demote") }
+            } label: {
+                Label("Ít hiện bài này trên Trang chủ", systemImage: "hand.thumbsdown")
+            }
+
+            Button {
+                Task { await player.runAiTrackReview(track: track) }
+            } label: {
+                Label("Đánh giá lại bằng AI", systemImage: "sparkles")
             }
 
             if !player.playlists.isEmpty {

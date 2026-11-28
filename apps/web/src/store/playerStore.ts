@@ -33,7 +33,7 @@ interface PlayerStoreState {
 
   initEngine: () => DualDeckAudioEngine;
   playTrack: (track: WebTrackItem, queue?: WebTrackItem[]) => Promise<void>;
-  playNext: () => Promise<void>;
+  playNext: (isManualSkip?: boolean) => Promise<void>;
   playPrev: () => Promise<void>;
   togglePlay: () => void;
   seekTo: (ms: number) => void;
@@ -81,7 +81,19 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
           activeLyricIdx: findActiveLyricIndex(state.lyrics, positionMs),
         });
         if (durationMs > 1000 && positionMs >= durationMs - 350) {
-          void get().playNext();
+          if (state.currentTrack) {
+            void apiFetch('/api/v2/me/history', {
+              method: 'POST',
+              body: JSON.stringify({
+                trackId: state.currentTrack.id,
+                durationPlayedMs: Math.round(durationMs),
+                completed: true,
+                skippedEarly: false,
+                clientPlatform: 'web',
+              }),
+            }).catch(() => {});
+          }
+          void get().playNext(false);
         }
       },
       (activeQuality, qualityOptions) => {
@@ -161,9 +173,24 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     }).catch(() => {});
   },
 
-  playNext: async () => {
-    const { currentTrack, queue, repeatMode, shuffleEnabled } = get();
+  playNext: async (isManualSkip = true) => {
+    const { currentTrack, queue, repeatMode, shuffleEnabled, positionMs } = get();
     if (!currentTrack || queue.length === 0) return;
+
+    // Record early skip (< 15s) so Sonara AI Curator immediately adapts homepage priority
+    if (isManualSkip && positionMs > 1000 && positionMs < 15_000) {
+      void apiFetch('/api/v2/me/history', {
+        method: 'POST',
+        body: JSON.stringify({
+          trackId: currentTrack.id,
+          durationPlayedMs: Math.round(positionMs),
+          completed: false,
+          skippedEarly: true,
+          clientPlatform: 'web',
+        }),
+      }).catch(() => {});
+    }
+
     if (repeatMode === 'one') {
       await get().playTrack(currentTrack, queue);
       return;

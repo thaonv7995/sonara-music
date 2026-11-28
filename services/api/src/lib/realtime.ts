@@ -8,7 +8,10 @@ export type RealtimeEventType =
   | 'track.enriched'
   | 'mix.progress'
   | 'mix.ready'
-  | 'player.handoff';
+  | 'player.handoff'
+  | 'ai.review_ready'
+  | 'ai.digest_ready'
+  | 'ai.discovery_ready';
 
 export interface UserRealtimeEvent {
   userId: number;

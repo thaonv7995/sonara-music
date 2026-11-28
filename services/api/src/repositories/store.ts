@@ -8,7 +8,9 @@ import {
   type Database,
   type SmartPlaylistRulesJson,
   type UserPreferencesJson,
+  artists,
   favorites,
+  genres,
   mixSegments,
   mixes,
   playHistory,
@@ -17,7 +19,9 @@ import {
   playlists,
   refreshTokens,
   smartPlaylists,
+  trackArtists,
   trackAudioFeatures,
+  trackGenres,
   trackLyrics,
   tracks,
   users,
@@ -207,6 +211,8 @@ export interface MusicRepository {
       title: string;
       description: string | null;
       trackCount: number;
+      isAiManaged: boolean;
+      aiSlug: string | null;
       updatedAt: Date;
     }>
   >;
@@ -221,10 +227,29 @@ export interface MusicRepository {
       title: string;
       description: string | null;
       trackCount: number;
+      isAiManaged: boolean;
+      aiSlug: string | null;
       updatedAt: Date;
     };
     tracks: TrackRecord[];
   } | null>;
+  upsertAiManagedPlaylist(input: {
+    ownerId: number;
+    aiSlug: string;
+    title: string;
+    description: string;
+    trackIds: number[];
+  }): Promise<{
+    id: number;
+    ownerId: number;
+    visibility: 'private' | 'shared' | 'public_link';
+    title: string;
+    description: string | null;
+    trackCount: number;
+    isAiManaged: boolean;
+    aiSlug: string | null;
+    updatedAt: Date;
+  }>;
   addTrackToPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean>;
   removeTrackFromPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean>;
   deletePlaylist(playlistId: number, ownerId: number): Promise<boolean>;
@@ -232,6 +257,17 @@ export interface MusicRepository {
     trackId: number,
     ownerId: number,
     patch: { title: string },
+  ): Promise<TrackRecord | null>;
+  enrichTrackMetadata(
+    trackId: number,
+    ownerId: number,
+    patch: {
+      title?: string;
+      artistName?: string;
+      genres?: string[];
+      releaseYear?: number | null;
+      artworkKey?: string;
+    },
   ): Promise<TrackRecord | null>;
   deleteTrack(trackId: number, ownerId: number): Promise<TrackRecord | null>;
   createSmartPlaylist(input: {
@@ -250,8 +286,22 @@ export interface MusicRepository {
     trackId: number;
     durationPlayedMs: number;
     completed: boolean;
+    skippedEarly?: boolean;
     clientPlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
   }): Promise<void>;
+  listRecentPlayHistory(
+    userId: number,
+    days: number,
+  ): Promise<
+    Array<{
+      trackId: number;
+      playedAt: Date;
+      durationPlayedMs: number;
+      completed: boolean;
+      skippedEarly: boolean;
+    }>
+  >;
+  listAllOwnerIds(): Promise<number[]>;
   getUserListeningStats(userId: number): Promise<{
     totalTracksVisible: number;
     totalFavorites: number;
@@ -471,7 +521,7 @@ export class DrizzleMusicRepository implements MusicRepository {
     if (rawTracks.length === 0) return [];
     const ids = rawTracks.map((t) => t.id);
 
-    const [featuresRows, lyricRows, favRows] = await Promise.all([
+    const [featuresRows, lyricRows, favRows, artistRows, genreRows] = await Promise.all([
       this.db.select().from(trackAudioFeatures).where(inArray(trackAudioFeatures.trackId, ids)),
       this.db.select().from(trackLyrics).where(inArray(trackLyrics.trackId, ids)),
       viewerUserId
@@ -480,11 +530,41 @@ export class DrizzleMusicRepository implements MusicRepository {
             .from(favorites)
             .where(and(eq(favorites.userId, viewerUserId), inArray(favorites.trackId, ids)))
         : Promise.resolve([]),
+      this.db
+        .select({
+          trackId: trackArtists.trackId,
+          artistId: artists.id,
+          name: artists.name,
+          role: trackArtists.role,
+        })
+        .from(trackArtists)
+        .innerJoin(artists, eq(trackArtists.artistId, artists.id))
+        .where(inArray(trackArtists.trackId, ids)),
+      this.db
+        .select({
+          trackId: trackGenres.trackId,
+          name: genres.name,
+        })
+        .from(trackGenres)
+        .innerJoin(genres, eq(trackGenres.genreId, genres.id))
+        .where(inArray(trackGenres.trackId, ids)),
     ]);
 
     const featureMap = new Map(featuresRows.map((f) => [f.trackId, f]));
     const syncedLyricSet = new Set(lyricRows.filter((l) => l.isSynced).map((l) => l.trackId));
     const favSet = new Set(favRows.map((f) => f.trackId));
+    const artistMap = new Map<number, Array<{ id: number; name: string; role: string }>>();
+    for (const a of artistRows) {
+      const list = artistMap.get(a.trackId) ?? [];
+      list.push({ id: a.artistId, name: a.name, role: a.role });
+      artistMap.set(a.trackId, list);
+    }
+    const genreMap = new Map<number, string[]>();
+    for (const g of genreRows) {
+      const list = genreMap.get(g.trackId) ?? [];
+      list.push(g.name);
+      genreMap.set(g.trackId, list);
+    }
 
     return rawTracks.map((t) => {
       const af = featureMap.get(t.id);
@@ -509,8 +589,8 @@ export class DrizzleMusicRepository implements MusicRepository {
         artworkKey: t.artworkKey,
         blurhash: t.blurhash,
         isGaplessAlbum: false,
-        artists: [],
-        genres: [],
+        artists: artistMap.get(t.id) ?? [],
+        genres: genreMap.get(t.id) ?? [],
         audioFeatures: af
           ? {
               bpm: af.bpm,
@@ -819,11 +899,78 @@ export class DrizzleMusicRepository implements MusicRepository {
           title: p.title,
           description: p.description,
           trackCount: c?.count ?? 0,
+          isAiManaged: p.isAiManaged,
+          aiSlug: p.aiSlug ?? null,
           updatedAt: p.updatedAt,
         };
       }),
     );
     return counts;
+  }
+
+  async upsertAiManagedPlaylist(input: {
+    ownerId: number;
+    aiSlug: string;
+    title: string;
+    description: string;
+    trackIds: number[];
+  }) {
+    const [existing] = await this.db
+      .select()
+      .from(playlists)
+      .where(and(eq(playlists.ownerId, input.ownerId), eq(playlists.aiSlug, input.aiSlug)))
+      .limit(1);
+
+    let playlistRow = existing;
+    if (playlistRow) {
+      const [updated] = await this.db
+        .update(playlists)
+        .set({
+          title: input.title,
+          searchNormalized: normalizeSearchText(input.title),
+          description: input.description,
+          isAiManaged: true,
+          updatedAt: new Date(),
+        })
+        .where(eq(playlists.id, playlistRow.id))
+        .returning();
+      playlistRow = updated ?? playlistRow;
+    } else {
+      const [created] = await this.db
+        .insert(playlists)
+        .values({
+          ownerId: input.ownerId,
+          visibility: 'private',
+          title: input.title,
+          searchNormalized: normalizeSearchText(input.title),
+          description: input.description,
+          isAiManaged: true,
+          aiSlug: input.aiSlug,
+        })
+        .returning();
+      playlistRow = created!;
+    }
+
+    await this.db.delete(playlistTracks).where(eq(playlistTracks.playlistId, playlistRow.id));
+    const uniqueIds = [...new Set(input.trackIds)];
+    for (const [idx, trackId] of uniqueIds.entries()) {
+      await this.db
+        .insert(playlistTracks)
+        .values({ playlistId: playlistRow.id, trackId, position: idx })
+        .onConflictDoNothing();
+    }
+
+    return {
+      id: playlistRow.id,
+      ownerId: playlistRow.ownerId,
+      visibility: playlistRow.visibility,
+      title: playlistRow.title,
+      description: playlistRow.description,
+      trackCount: uniqueIds.length,
+      isAiManaged: true,
+      aiSlug: playlistRow.aiSlug ?? input.aiSlug,
+      updatedAt: playlistRow.updatedAt,
+    };
   }
 
   async addTrackToPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean> {
@@ -887,6 +1034,8 @@ export class DrizzleMusicRepository implements MusicRepository {
         title: p.title,
         description: p.description,
         trackCount: orderedTracks.length,
+        isAiManaged: p.isAiManaged,
+        aiSlug: p.aiSlug ?? null,
         updatedAt: p.updatedAt,
       },
       tracks: orderedTracks,
@@ -934,6 +1083,91 @@ export class DrizzleMusicRepository implements MusicRepository {
       })
       .where(and(eq(tracks.id, trackId), eq(tracks.ownerId, ownerId)))
       .returning();
+    if (!updated) return null;
+    const [hydrated] = await this.hydrateTracks([updated], ownerId);
+    return hydrated ?? null;
+  }
+
+  async enrichTrackMetadata(
+    trackId: number,
+    ownerId: number,
+    patch: {
+      title?: string;
+      artistName?: string;
+      genres?: string[];
+      releaseYear?: number | null;
+      artworkKey?: string;
+    },
+  ): Promise<TrackRecord | null> {
+    const [existing] = await this.db
+      .select()
+      .from(tracks)
+      .where(and(eq(tracks.id, trackId), eq(tracks.ownerId, ownerId)))
+      .limit(1);
+    if (!existing) return null;
+
+    let primaryArtistId = existing.primaryArtistId;
+    if (patch.artistName?.trim()) {
+      const cleanArtist = patch.artistName.trim().slice(0, 250);
+      const normArtist = normalizeSearchText(cleanArtist);
+      let [artistRow] = await this.db
+        .select()
+        .from(artists)
+        .where(eq(artists.searchNormalized, normArtist))
+        .limit(1);
+      if (!artistRow) {
+        const [insertedArtist] = await this.db
+          .insert(artists)
+          .values({ name: cleanArtist, searchNormalized: normArtist })
+          .returning();
+        artistRow = insertedArtist;
+      }
+      if (artistRow) {
+        primaryArtistId = artistRow.id;
+        await this.db
+          .insert(trackArtists)
+          .values({ trackId, artistId: artistRow.id, role: 'primary' })
+          .onConflictDoNothing();
+      }
+    }
+
+    if (patch.genres?.length) {
+      for (const rawGenre of patch.genres.slice(0, 6)) {
+        const cleanGenre = rawGenre.trim().slice(0, 120);
+        if (!cleanGenre) continue;
+        const normGenre = normalizeSearchText(cleanGenre);
+        await this.db
+          .insert(genres)
+          .values({ name: cleanGenre, searchNormalized: normGenre })
+          .onConflictDoNothing();
+        const [genreRow] = await this.db
+          .select()
+          .from(genres)
+          .where(eq(genres.name, cleanGenre))
+          .limit(1);
+        if (genreRow) {
+          await this.db
+            .insert(trackGenres)
+            .values({ trackId, genreId: genreRow.id })
+            .onConflictDoNothing();
+        }
+      }
+    }
+
+    const nextTitle = patch.title?.trim() || existing.title;
+    const [updated] = await this.db
+      .update(tracks)
+      .set({
+        title: nextTitle,
+        searchNormalized: normalizeSearchText(nextTitle),
+        primaryArtistId,
+        ...(patch.releaseYear !== undefined ? { releaseYear: patch.releaseYear } : {}),
+        ...(patch.artworkKey ? { artworkKey: patch.artworkKey } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(tracks.id, trackId), eq(tracks.ownerId, ownerId)))
+      .returning();
+
     if (!updated) return null;
     const [hydrated] = await this.hydrateTracks([updated], ownerId);
     return hydrated ?? null;
@@ -1038,9 +1272,39 @@ export class DrizzleMusicRepository implements MusicRepository {
     trackId: number;
     durationPlayedMs: number;
     completed: boolean;
+    skippedEarly?: boolean;
     clientPlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
   }): Promise<void> {
-    await this.db.insert(playHistory).values(input);
+    await this.db.insert(playHistory).values({
+      userId: input.userId,
+      trackId: input.trackId,
+      durationPlayedMs: input.durationPlayedMs,
+      completed: input.completed,
+      skippedEarly: input.skippedEarly ?? false,
+      clientPlatform: input.clientPlatform,
+    });
+  }
+
+  async listRecentPlayHistory(userId: number, days: number) {
+    const cutoff = new Date(Date.now() - days * 86_400_000);
+    const rows = await this.db
+      .select()
+      .from(playHistory)
+      .where(and(eq(playHistory.userId, userId), gte(playHistory.playedAt, cutoff)))
+      .orderBy(desc(playHistory.playedAt))
+      .limit(2000);
+    return rows.map((r) => ({
+      trackId: r.trackId,
+      playedAt: r.playedAt,
+      durationPlayedMs: r.durationPlayedMs,
+      completed: r.completed,
+      skippedEarly: r.skippedEarly,
+    }));
+  }
+
+  async listAllOwnerIds(): Promise<number[]> {
+    const rows = await this.db.select({ id: users.id }).from(users);
+    return rows.map((r) => r.id);
   }
 
   async getUserListeningStats(userId: number) {
@@ -1266,6 +1530,8 @@ export class InMemoryMusicRepository implements MusicRepository {
       title: string;
       description: string | null;
       trackIds: number[];
+      isAiManaged: boolean;
+      aiSlug: string | null;
       updatedAt: Date;
     }
   >();
@@ -1273,7 +1539,10 @@ export class InMemoryMusicRepository implements MusicRepository {
   private readonly playEvents: Array<{
     userId: number;
     trackId: number;
+    playedAt: Date;
     durationPlayedMs: number;
+    completed: boolean;
+    skippedEarly: boolean;
   }> = [];
   private readonly sessionsMap = new Map<
     number,
@@ -1571,6 +1840,8 @@ export class InMemoryMusicRepository implements MusicRepository {
       title: input.title,
       description: input.description ?? null,
       trackIds: [] as number[],
+      isAiManaged: false,
+      aiSlug: null as string | null,
       updatedAt: new Date(),
     };
     this.playlistsMap.set(created.id, created);
@@ -1587,8 +1858,54 @@ export class InMemoryMusicRepository implements MusicRepository {
         title: p.title,
         description: p.description,
         trackCount: p.trackIds.length,
+        isAiManaged: p.isAiManaged,
+        aiSlug: p.aiSlug,
         updatedAt: p.updatedAt,
       }));
+  }
+
+  async upsertAiManagedPlaylist(input: {
+    ownerId: number;
+    aiSlug: string;
+    title: string;
+    description: string;
+    trackIds: number[];
+  }) {
+    let existing = [...this.playlistsMap.values()].find(
+      (p) => p.ownerId === input.ownerId && p.aiSlug === input.aiSlug,
+    );
+    const uniqueIds = [...new Set(input.trackIds)];
+    if (existing) {
+      existing.title = input.title;
+      existing.description = input.description;
+      existing.trackIds = uniqueIds;
+      existing.isAiManaged = true;
+      existing.updatedAt = new Date();
+    } else {
+      existing = {
+        id: this.playlistsSeq++,
+        ownerId: input.ownerId,
+        visibility: 'private',
+        title: input.title,
+        description: input.description,
+        trackIds: uniqueIds,
+        isAiManaged: true,
+        aiSlug: input.aiSlug,
+        updatedAt: new Date(),
+      };
+      this.playlistsMap.set(existing.id, existing);
+    }
+    return {
+      id: existing.id,
+      ownerId: existing.ownerId,
+      visibility: existing.visibility,
+      title: existing.title,
+      description: existing.description,
+      trackCount: existing.trackIds.length,
+      isAiManaged: true,
+      aiSlug: existing.aiSlug,
+      updatedAt: existing.updatedAt,
+    };
   }
 
   async addTrackToPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean> {
@@ -1618,6 +1935,8 @@ export class InMemoryMusicRepository implements MusicRepository {
         title: p.title,
         description: p.description,
         trackCount: items.length,
+        isAiManaged: p.isAiManaged,
+        aiSlug: p.aiSlug,
         updatedAt: p.updatedAt,
       },
       tracks: items,
@@ -1656,6 +1975,39 @@ export class InMemoryMusicRepository implements MusicRepository {
       ...existing,
       title: cleanTitle,
       searchNormalized: normalizeSearchText(cleanTitle),
+    };
+    this.tracksMap.set(trackId, updated);
+    return this.toView(updated, ownerId);
+  }
+
+  async enrichTrackMetadata(
+    trackId: number,
+    ownerId: number,
+    patch: {
+      title?: string;
+      artistName?: string;
+      genres?: string[];
+      releaseYear?: number | null;
+      artworkKey?: string;
+    },
+  ): Promise<TrackRecord | null> {
+    const existing = this.tracksMap.get(trackId);
+    if (!existing || existing.ownerId !== ownerId) return null;
+    const nextTitle = patch.title?.trim() || existing.title;
+    const nextArtists = patch.artistName?.trim()
+      ? [{ id: trackId * 1000 + 1, name: patch.artistName.trim(), role: 'primary' }]
+      : existing.artists;
+    const nextGenres = patch.genres?.length
+      ? [...new Set([...existing.genres, ...patch.genres.map((g) => g.trim()).filter(Boolean)])]
+      : existing.genres;
+    const updated = {
+      ...existing,
+      title: nextTitle,
+      searchNormalized: normalizeSearchText(nextTitle),
+      artists: nextArtists,
+      genres: nextGenres,
+      releaseYear: patch.releaseYear !== undefined ? patch.releaseYear : existing.releaseYear,
+      artworkKey: patch.artworkKey ?? existing.artworkKey,
     };
     this.tracksMap.set(trackId, updated);
     return this.toView(updated, ownerId);
@@ -1744,13 +2096,34 @@ export class InMemoryMusicRepository implements MusicRepository {
     trackId: number;
     durationPlayedMs: number;
     completed: boolean;
+    skippedEarly?: boolean;
     clientPlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
   }): Promise<void> {
     this.playEvents.unshift({
       userId: input.userId,
       trackId: input.trackId,
+      playedAt: new Date(),
       durationPlayedMs: input.durationPlayedMs,
+      completed: input.completed,
+      skippedEarly: input.skippedEarly ?? false,
     });
+  }
+
+  async listRecentPlayHistory(userId: number, days: number) {
+    const cutoff = Date.now() - days * 86_400_000;
+    return this.playEvents
+      .filter((e) => e.userId === userId && e.playedAt.getTime() >= cutoff)
+      .map((e) => ({
+        trackId: e.trackId,
+        playedAt: e.playedAt,
+        durationPlayedMs: e.durationPlayedMs,
+        completed: e.completed,
+        skippedEarly: e.skippedEarly,
+      }));
+  }
+
+  async listAllOwnerIds(): Promise<number[]> {
+    return [...this.usersMap.keys()];
   }
 
   async getUserListeningStats(userId: number) {

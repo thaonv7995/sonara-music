@@ -90,6 +90,65 @@ export interface TrackSectionSegment {
   endSec: number;
 }
 
+export type AiProviderId = 'cli-agy' | 'cli-claude' | 'cli-codex' | 'api-google' | 'api-compatible';
+
+export type AiTimeSlot = 'morning' | 'work' | 'evening' | 'late_night';
+
+export type AiActionType =
+  | 'rename_track'
+  | 'enrich_metadata'
+  | 'add_to_playlist'
+  | 'remove_duplicate'
+  | 'archive_low_engagement'
+  | 'fetch_missing_track';
+
+export type AiActionStatus = 'pending' | 'applied' | 'dismissed';
+
+export type AiDiscoverySeedType = 'artist' | 'composer' | 'mood' | 'daily_taste';
+
+export type AiDiscoveryStatus = 'pending' | 'approved' | 'ingesting' | 'ingested' | 'dismissed';
+
+export interface AiTasteProfileJson {
+  topGenres?: string[];
+  topMoods?: string[];
+  topArtists?: string[];
+  preferredBpmRange?: [number, number];
+  listeningPeakSlot?: AiTimeSlot;
+  summary?: string;
+  updatedAt?: string;
+}
+
+export interface AiDigestStatsJson {
+  totalTracks?: number;
+  reviewedLast24h?: number;
+  enrichedCount?: number;
+  pendingActionsCount?: number;
+  completenessScore?: number;
+  metadataCoverage?: number;
+  artworkCoverage?: number;
+  lyricsCoverage?: number;
+  reviewCoverage?: number;
+}
+
+export interface AiHomepageShelfStoredJson {
+  id: string;
+  title: string;
+  subtitle: string;
+  slot?: AiTimeSlot;
+  trackIds: number[];
+}
+
+export interface AiDiscoveryCandidateJson {
+  platform: 'youtube' | 'soundcloud' | 'external';
+  title: string;
+  channel: string;
+  url: string;
+  durationSec: number | null;
+  thumbnailUrl: string | null;
+  viewCount?: number | null;
+  score: number;
+}
+
 // ==========================================================
 // Users & Auth Rotation
 // ==========================================================
@@ -319,10 +378,15 @@ export const playlists = pgTable(
     description: text('description'),
     coverKey: varchar('cover_key', { length: 512 }),
     blurhash: varchar('blurhash', { length: 128 }),
+    isAiManaged: boolean('is_ai_managed').notNull().default(false),
+    aiSlug: varchar('ai_slug', { length: 64 }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('idx_playlists_owner_vis').on(t.ownerId, t.visibility)],
+  (t) => [
+    index('idx_playlists_owner_vis').on(t.ownerId, t.visibility),
+    index('idx_playlists_owner_ai_slug').on(t.ownerId, t.aiSlug),
+  ],
 );
 
 export const playlistTracks = pgTable(
@@ -392,6 +456,7 @@ export const playHistory = pgTable(
     playedAt: timestamp('played_at', { withTimezone: true }).notNull().defaultNow(),
     durationPlayedMs: integer('duration_played_ms').notNull().default(0),
     completed: boolean('completed').notNull().default(false),
+    skippedEarly: boolean('skipped_early').notNull().default(false),
     clientPlatform: clientPlatformEnum('client_platform').notNull().default('ios'),
   },
   (t) => [
@@ -466,4 +531,139 @@ export const mixSegments = pgTable(
     pitchShiftSemitones: real('pitch_shift_semitones').notNull().default(0),
   },
   (t) => [index('idx_mix_segments_mix_pos').on(t.mixId, t.position)],
+);
+
+// ==========================================================
+// AI Personal Music Assistant (Curator, Providers & Discovery)
+// ==========================================================
+export const aiSettings = pgTable('ai_settings', {
+  ownerId: integer('owner_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  defaultProvider: varchar('default_provider', { length: 32 })
+    .$type<AiProviderId>()
+    .notNull()
+    .default('cli-agy'),
+  defaultModel: varchar('default_model', { length: 128 }).notNull().default(''),
+  fallbackProviders: jsonb('fallback_providers')
+    .$type<AiProviderId[]>()
+    .notNull()
+    .default(['api-google', 'api-compatible']),
+  apiConfigsEncrypted: text('api_configs_encrypted'),
+  autoReviewOnIngest: boolean('auto_review_on_ingest').notNull().default(true),
+  autoCleanTitle: boolean('auto_clean_title').notNull().default(false),
+  autoAssignPlaylists: boolean('auto_assign_playlists').notNull().default(true),
+  dailyCronHour: smallint('daily_cron_hour').notNull().default(3),
+  timezone: varchar('timezone', { length: 64 }).notNull().default('Asia/Ho_Chi_Minh'),
+  tasteProfile: jsonb('taste_profile').$type<AiTasteProfileJson>().notNull().default({}),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const aiTrackReviews = pgTable(
+  'ai_track_reviews',
+  {
+    trackId: integer('track_id')
+      .primaryKey()
+      .references(() => tracks.id, { onDelete: 'cascade' }),
+    ownerId: integer('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    providerUsed: varchar('provider_used', { length: 32 }).notNull().default('heuristic'),
+    modelUsed: varchar('model_used', { length: 128 }).notNull().default(''),
+    tasteMatchScore: real('taste_match_score').notNull().default(70),
+    qualityScore: real('quality_score').notNull().default(75),
+    priorityScore: real('priority_score').notNull().default(70),
+    timeSlots: jsonb('time_slots').$type<AiTimeSlot[]>().notNull().default(['work', 'evening']),
+    homepagePin: boolean('homepage_pin').notNull().default(false),
+    cooldownUntil: timestamp('cooldown_until', { withTimezone: true }),
+    moods: jsonb('moods').$type<string[]>().notNull().default([]),
+    contexts: jsonb('contexts').$type<string[]>().notNull().default([]),
+    genres: jsonb('genres').$type<string[]>().notNull().default([]),
+    suggestedTitle: varchar('suggested_title', { length: 255 }),
+    suggestedArtist: varchar('suggested_artist', { length: 255 }),
+    summary: text('summary').notNull().default(''),
+    possibleDuplicateTrackId: integer('possible_duplicate_track_id').references(() => tracks.id, {
+      onDelete: 'set null',
+    }),
+    rawJson: jsonb('raw_json').$type<Record<string, unknown>>().notNull().default({}),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('idx_ai_reviews_owner_priority').on(t.ownerId, t.priorityScore),
+    index('idx_ai_reviews_owner_pin').on(t.ownerId, t.homepagePin),
+  ],
+);
+
+export const aiDailyDigests = pgTable(
+  'ai_daily_digests',
+  {
+    id: serial('id').primaryKey(),
+    ownerId: integer('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    digestDate: varchar('digest_date', { length: 16 }).notNull(),
+    providerUsed: varchar('provider_used', { length: 32 }).notNull().default('heuristic'),
+    headline: varchar('headline', { length: 255 }).notNull(),
+    summary: text('summary').notNull(),
+    statsJson: jsonb('stats_json').$type<AiDigestStatsJson>().notNull().default({}),
+    generatedPlaylistIds: jsonb('generated_playlist_ids').$type<number[]>().notNull().default([]),
+    homepageShelvesJson: jsonb('homepage_shelves_json')
+      .$type<AiHomepageShelfStoredJson[]>()
+      .notNull()
+      .default([]),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('idx_ai_digests_owner_created').on(t.ownerId, t.createdAt)],
+);
+
+export const aiActions = pgTable(
+  'ai_actions',
+  {
+    id: serial('id').primaryKey(),
+    ownerId: integer('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    trackId: integer('track_id').references(() => tracks.id, { onDelete: 'cascade' }),
+    actionType: varchar('action_type', { length: 48 }).$type<AiActionType>().notNull(),
+    payloadJson: jsonb('payload_json').$type<Record<string, unknown>>().notNull().default({}),
+    reason: text('reason').notNull().default(''),
+    status: varchar('status', { length: 24 }).$type<AiActionStatus>().notNull().default('pending'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  },
+  (t) => [index('idx_ai_actions_owner_status').on(t.ownerId, t.status, t.createdAt)],
+);
+
+export const aiDiscoveryItems = pgTable(
+  'ai_discovery_items',
+  {
+    id: serial('id').primaryKey(),
+    ownerId: integer('owner_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    seedType: varchar('seed_type', { length: 24 }).$type<AiDiscoverySeedType>().notNull(),
+    seedValue: varchar('seed_value', { length: 255 }).notNull(),
+    title: varchar('title', { length: 255 }).notNull(),
+    artistName: varchar('artist_name', { length: 255 }).notNull(),
+    albumName: varchar('album_name', { length: 255 }),
+    releaseYear: smallint('release_year'),
+    tasteMatchScore: real('taste_match_score').notNull().default(80),
+    reason: text('reason').notNull().default(''),
+    candidatesJson: jsonb('candidates_json')
+      .$type<AiDiscoveryCandidateJson[]>()
+      .notNull()
+      .default([]),
+    selectedCandidateIdx: smallint('selected_candidate_idx').notNull().default(0),
+    status: varchar('status', { length: 24 })
+      .$type<AiDiscoveryStatus>()
+      .notNull()
+      .default('pending'),
+    ingestedTrackId: integer('ingested_track_id').references(() => tracks.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+  },
+  (t) => [index('idx_ai_discovery_owner_status').on(t.ownerId, t.status, t.createdAt)],
 );

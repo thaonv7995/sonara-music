@@ -18,6 +18,12 @@ export interface StoragePresigner {
     expiresInSec?: number;
     publicEndpoint?: string;
   }): Promise<{ uploadUrl: string; expiresInSec: number }>;
+  putObject(params: {
+    objectKey: string;
+    body: Buffer | Uint8Array;
+    contentType: string;
+    cacheControl?: string;
+  }): Promise<void>;
   deleteObject(objectKey: string): Promise<void>;
   deletePrefix(prefix: string): Promise<number>;
 }
@@ -107,6 +113,25 @@ export class S3StoragePresigner implements StoragePresigner {
     return { uploadUrl, expiresInSec };
   }
 
+  async putObject(params: {
+    objectKey: string;
+    body: Buffer | Uint8Array;
+    contentType: string;
+    cacheControl?: string;
+  }): Promise<void> {
+    const cleanKey = params.objectKey.replace(/^\/+/, '');
+    if (!cleanKey) return;
+    await this.internalClient.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: cleanKey,
+        Body: params.body,
+        ContentType: params.contentType,
+        CacheControl: params.cacheControl ?? 'public, max-age=2592000, immutable',
+      }),
+    );
+  }
+
   async deleteObject(objectKey: string): Promise<void> {
     const cleanKey = objectKey.replace(/^\/+/, '');
     if (!cleanKey) return;
@@ -161,6 +186,13 @@ export class MockStoragePresigner implements StoragePresigner {
       expiresInSec,
     };
   }
+
+  async putObject(_params: {
+    objectKey: string;
+    body: Buffer | Uint8Array;
+    contentType: string;
+    cacheControl?: string;
+  }): Promise<void> {}
 
   async deleteObject(_objectKey: string): Promise<void> {}
 

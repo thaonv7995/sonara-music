@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { type WebTrackItem, apiFetch, resolveSameOriginMediaUrl } from '../api/client.js';
 import { formatDurationMs, getArtworkGradient } from '../themes.js';
 
-export type NavSection = 'home' | 'library' | 'playlists' | 'add' | 'settings';
+export type NavSection = 'home' | 'assistant' | 'library' | 'playlists' | 'add' | 'settings';
 
 export function CommandPaletteModal({
   tracks,
@@ -80,6 +80,7 @@ export function CommandPaletteModal({
               {(
                 [
                   ['home', 'Trang chủ'],
+                  ['assistant', 'Trợ lý AI'],
                   ['library', 'Thư viện'],
                   ['playlists', 'Playlist'],
                   ['add', 'Thêm nhạc'],

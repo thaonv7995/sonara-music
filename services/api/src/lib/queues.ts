@@ -19,19 +19,28 @@ export interface MixRenderJobPayload {
   energyFlow: 'consistent' | 'progressive' | 'peak_time';
 }
 
+export type AiCuratorJobPayload =
+  | { kind: 'review_track'; ownerId: number; trackId: number }
+  | { kind: 'daily_curator'; ownerId?: number }
+  | { kind: 'collection_complete'; ownerId: number };
+
 export interface QueueDispatcher {
   enqueueIngestFast(payload: IngestFastJobPayload): Promise<string>;
   enqueueMixRender(payload: MixRenderJobPayload): Promise<string>;
+  enqueueAiCurator(payload: AiCuratorJobPayload): Promise<string>;
+  syncDailyCuratorSchedule(hour: number, timezone: string): Promise<void>;
   close(): Promise<void>;
 }
 
 /**
  * Production BullMQ Dispatcher backed by Valkey 8.
- * Isolates fast <15s HLS CMAF transcodes (`ingest-fast`) from heavy CPU DJ mixes (`mix-render`).
+ * Isolates fast <15s HLS CMAF transcodes (`ingest-fast`), heavy CPU DJ mixes (`mix-render`),
+ * and background Personal AI Music Curator jobs (`ai-curator`).
  */
 export class BullMqQueueDispatcher implements QueueDispatcher {
   private readonly ingestQueue: Queue<IngestFastJobPayload>;
   private readonly mixQueue: Queue<MixRenderJobPayload>;
+  private readonly aiCuratorQueue: Queue<AiCuratorJobPayload>;
 
   constructor(valkeyUrl: string) {
     const parsed = new URL(valkeyUrl);
@@ -61,6 +70,16 @@ export class BullMqQueueDispatcher implements QueueDispatcher {
         removeOnFail: 200,
       },
     });
+
+    this.aiCuratorQueue = new Queue('ai-curator', {
+      connection,
+      defaultJobOptions: {
+        attempts: 2,
+        backoff: { type: 'exponential', delay: 5_000 },
+        removeOnComplete: 150,
+        removeOnFail: 250,
+      },
+    });
   }
 
   async enqueueIngestFast(payload: IngestFastJobPayload): Promise<string> {
@@ -73,14 +92,46 @@ export class BullMqQueueDispatcher implements QueueDispatcher {
     return job.id ?? randomUUID();
   }
 
+  async enqueueAiCurator(payload: AiCuratorJobPayload): Promise<string> {
+    const jobName =
+      payload.kind === 'review_track'
+        ? 'review-track'
+        : payload.kind === 'daily_curator'
+          ? 'daily-curator'
+          : 'collection-complete';
+    const job = await this.aiCuratorQueue.add(jobName, payload, { priority: 5 });
+    return job.id ?? randomUUID();
+  }
+
+  async syncDailyCuratorSchedule(hour: number, timezone: string): Promise<void> {
+    const safeHour = Math.min(23, Math.max(0, Math.floor(hour)));
+    await this.aiCuratorQueue.upsertJobScheduler(
+      'sonara-daily-curator',
+      {
+        pattern: `0 ${safeHour} * * *`,
+        tz: timezone || 'Asia/Ho_Chi_Minh',
+      },
+      {
+        name: 'daily-curator',
+        data: { kind: 'daily_curator' },
+      },
+    );
+  }
+
   async close(): Promise<void> {
-    await Promise.all([this.ingestQueue.close(), this.mixQueue.close()]);
+    await Promise.all([
+      this.ingestQueue.close(),
+      this.mixQueue.close(),
+      this.aiCuratorQueue.close(),
+    ]);
   }
 }
 
 export class InMemoryQueueDispatcher implements QueueDispatcher {
   public readonly ingestJobs: Array<{ id: string; payload: IngestFastJobPayload }> = [];
   public readonly mixJobs: Array<{ id: string; payload: MixRenderJobPayload }> = [];
+  public readonly aiCuratorJobs: Array<{ id: string; payload: AiCuratorJobPayload }> = [];
+  public dailySchedule: { hour: number; timezone: string } | null = null;
 
   async enqueueIngestFast(payload: IngestFastJobPayload): Promise<string> {
     const id = `ingest_${this.ingestJobs.length + 1}`;
@@ -92,6 +143,16 @@ export class InMemoryQueueDispatcher implements QueueDispatcher {
     const id = `mix_${this.mixJobs.length + 1}`;
     this.mixJobs.push({ id, payload });
     return id;
+  }
+
+  async enqueueAiCurator(payload: AiCuratorJobPayload): Promise<string> {
+    const id = `ai_${this.aiCuratorJobs.length + 1}`;
+    this.aiCuratorJobs.push({ id, payload });
+    return id;
+  }
+
+  async syncDailyCuratorSchedule(hour: number, timezone: string): Promise<void> {
+    this.dailySchedule = { hour, timezone };
   }
 
   async close(): Promise<void> {}

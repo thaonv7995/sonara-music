@@ -191,6 +191,9 @@ export function connectRealtimeEvents(
     'mix.progress',
     'mix.ready',
     'player.handoff',
+    'ai.review_ready',
+    'ai.digest_ready',
+    'ai.discovery_ready',
   ];
   for (const type of eventTypes) {
     es.addEventListener(type, (evt) => {

@@ -88,6 +88,9 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@sonara.com}
       ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      AI_PROVIDER_DATA_DIR: /data/ai-providers
+    volumes:
+      - ai_provider_home:/data/ai-providers
     depends_on:
       postgres:
         condition: service_healthy
@@ -179,3 +182,4 @@ volumes:
   meili_data:
   caddy_data:
   caddy_config:
+  ai_provider_home:

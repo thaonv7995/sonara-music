@@ -39,6 +39,8 @@ import {
 } from '@music/contracts';
 import { streamSSE } from 'hono/streaming';
 import type { ApiConfig } from '../config.js';
+import { AiCuratorService } from '../lib/ai/curator.js';
+import { AiProviderRegistry } from '../lib/ai/providers.js';
 import type { QueueDispatcher } from '../lib/queues.js';
 import type { RealtimeHub } from '../lib/realtime.js';
 import type { StoragePresigner } from '../lib/s3.js';
@@ -51,7 +53,9 @@ import {
   verifyAccessToken,
   verifyPassword,
 } from '../lib/security.js';
+import { type AiRepository, InMemoryAiRepository } from '../repositories/aiStore.js';
 import type { MusicRepository, TrackRecord, UserEntity } from '../repositories/store.js';
+import { createAiRouter } from './ai.js';
 
 export interface AppDependencies {
   config: ApiConfig;
@@ -59,6 +63,9 @@ export interface AppDependencies {
   queues: QueueDispatcher;
   storage: StoragePresigner;
   realtime: RealtimeHub;
+  aiRepo?: AiRepository;
+  aiProviders?: AiProviderRegistry;
+  aiCurator?: AiCuratorService;
 }
 
 type HonoEnv = {
@@ -1287,6 +1294,8 @@ export function createV2Router(deps: AppDependencies) {
           coverUrl: null,
           blurhash: null,
           trackCount: p.trackCount,
+          isAiManaged: p.isAiManaged,
+          aiSlug: p.aiSlug,
           updatedAt: p.updatedAt.toISOString(),
         })),
       },
@@ -1338,6 +1347,8 @@ export function createV2Router(deps: AppDependencies) {
         coverUrl: null,
         blurhash: null,
         trackCount: 0,
+        isAiManaged: false,
+        aiSlug: null,
         updatedAt: created.updatedAt.toISOString(),
       },
       201,
@@ -1434,6 +1445,8 @@ export function createV2Router(deps: AppDependencies) {
           coverUrl: null,
           blurhash: null,
           trackCount: detail.playlist.trackCount,
+          isAiManaged: detail.playlist.isAiManaged,
+          aiSlug: detail.playlist.aiSlug,
           updatedAt: detail.playlist.updatedAt.toISOString(),
         },
         tracks: detail.tracks.map((t) =>
@@ -1493,6 +1506,8 @@ export function createV2Router(deps: AppDependencies) {
           coverUrl: null,
           blurhash: null,
           trackCount: detail.playlist.trackCount,
+          isAiManaged: detail.playlist.isAiManaged,
+          aiSlug: detail.playlist.aiSlug,
           updatedAt: detail.playlist.updatedAt.toISOString(),
         },
         tracks: detail.tracks.map((t) => serializeTrack(t, deps.config)),
@@ -1976,6 +1991,41 @@ export function createV2Router(deps: AppDependencies) {
       });
     });
   });
+
+  // ==========================================================
+  // 8. PERSONAL AI MUSIC ASSISTANT (PROVIDERS, CURATOR, DISCOVERY)
+  // ==========================================================
+  const aiRepo = deps.aiRepo ?? new InMemoryAiRepository();
+  const aiProviders =
+    deps.aiProviders ??
+    new AiProviderRegistry({
+      baseDataDir: deps.config.aiProviderDataDir,
+    });
+  const aiCurator =
+    deps.aiCurator ??
+    new AiCuratorService({
+      config: deps.config,
+      repo: deps.repo,
+      aiRepo,
+      providers: aiProviders,
+      queues: deps.queues,
+      storage: deps.storage,
+      realtime: deps.realtime,
+    });
+
+  router.route(
+    '/ai',
+    createAiRouter({
+      config: deps.config,
+      repo: deps.repo,
+      aiRepo,
+      providers: aiProviders,
+      curator: aiCurator,
+      queues: deps.queues,
+      resolveMediaBaseUrl,
+      serializeTrack,
+    }),
+  );
 
   return router;
 }
