@@ -338,6 +338,17 @@ public actor MusicAPIClient {
         try await request(path: "/api/v2/ai/actions/\(actionId)/dismiss", method: "POST")
     }
 
+    public func resolveAiActionsBatch(mode: String) async throws -> AiActionBatchResolveResponse {
+        struct Payload: Encodable {
+            let mode: String
+        }
+        return try await request(
+            path: "/api/v2/ai/actions/resolve-batch",
+            method: "POST",
+            body: Payload(mode: mode)
+        )
+    }
+
     public func fetchAiDiscoverySeeds(query: String? = nil, limit: Int = 150) async throws -> AiDiscoverySeedsResponse {
         var items = [URLQueryItem(name: "limit", value: String(limit))]
         if let query, !query.isEmpty {

@@ -24,13 +24,21 @@ import { apiFetch } from '../api/client.js';
 import { getArtworkGradient } from '../themes.js';
 
 const ACTION_LABELS: Record<AiActionItem['actionType'], string> = {
-  rename_track: 'Làm sạch tên',
+  rename_track: 'Đổi tên',
   enrich_metadata: 'Bổ sung thông tin',
   add_to_playlist: 'Thêm vào Playlist',
-  remove_duplicate: 'Xoá bản trùng',
+  remove_duplicate: 'Bài trùng',
   archive_low_engagement: 'Giảm ưu tiên',
   fetch_missing_track: 'Gợi ý bổ sung',
 };
+
+function formatDurationMsShort(ms: unknown): string {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms <= 0) return '';
+  const totalSec = Math.round(ms / 1000);
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
 
 const SEED_KIND_LABELS: Record<AiDiscoverySeedType, string> = {
   artist: 'Ca sĩ',
@@ -80,6 +88,8 @@ export function AiAssistantView({
   const [selectedCandidateMap, setSelectedCandidateMap] = useState<Record<number, number>>({});
   const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
   const [busyActionIds, setBusyActionIds] = useState<Set<number>>(new Set());
+  const [showAllActions, setShowAllActions] = useState(false);
+  const [batchActionBusy, setBatchActionBusy] = useState(false);
 
   const searchBoxRef = useRef<HTMLDivElement | null>(null);
 
@@ -289,7 +299,35 @@ export function AiAssistantView({
     }
   };
 
+  const handleBatchResolveActions = async (mode: 'apply_safe' | 'dismiss_all') => {
+    setBatchActionBusy(true);
+    try {
+      const res = await apiFetch<{
+        processedCount: number;
+        appliedIds: number[];
+        dismissedIds: number[];
+      }>('/api/v2/ai/actions/resolve-batch', {
+        method: 'POST',
+        body: JSON.stringify({ mode }),
+      });
+      onNotify(
+        mode === 'apply_safe'
+          ? `Đã làm sạch tên ${res.appliedIds.length} bài hát.`
+          : `Đã bỏ qua ${res.dismissedIds.length} đề xuất.`,
+      );
+      setShowAllActions(false);
+      await Promise.all([loadAll(), onRefreshLibrary()]);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Không thể xử lý hàng loạt.', 'error');
+    } finally {
+      setBatchActionBusy(false);
+    }
+  };
+
   const pendingActions = overview?.pendingActions ?? [];
+  const renameActionCount = pendingActions.filter((a) => a.actionType === 'rename_track').length;
+  const visibleActions = showAllActions ? pendingActions : pendingActions.slice(0, 3);
+  const hiddenActionCount = Math.max(0, pendingActions.length - visibleActions.length);
   const quickChips = catalogSeeds.slice(0, 8);
 
   if (loading && !overview) {
@@ -351,15 +389,45 @@ export function AiAssistantView({
         </div>
       </div>
 
-      {/* SECTION 1: COMPACT ASSISTANT INBOX (ONLY SHOWN WHEN THERE ARE PENDING ITEMS) */}
+      {/* SECTION 1: COMPACT, HIGH-PRECISION LIBRARY HYGIENE INBOX (MAX 3 BY DEFAULT) */}
       {pendingActions.length > 0 && (
         <section className="space-y-3">
-          <h3
-            className="text-sm font-bold tracking-tight"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            Cần bạn duyệt ({pendingActions.length})
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3
+              className="text-sm font-bold tracking-tight"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Cần bạn duyệt ({pendingActions.length})
+            </h3>
+            <div className="flex items-center gap-2">
+              {renameActionCount >= 2 && (
+                <button
+                  type="button"
+                  disabled={batchActionBusy}
+                  onClick={() => void handleBatchResolveActions('apply_safe')}
+                  className="inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition hover:border-[var(--accent)] disabled:opacity-50"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--accent)',
+                  }}
+                >
+                  <CheckCheck className="h-3.5 w-3.5" />
+                  Duyệt đổi tên ({renameActionCount})
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={batchActionBusy}
+                onClick={() => void handleBatchResolveActions('dismiss_all')}
+                className="rounded-full px-2.5 py-1 text-xs font-medium transition hover:bg-[var(--bg-hover)] disabled:opacity-50"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Bỏ qua hết
+              </button>
+            </div>
+          </div>
+
           <div
             className="divide-y overflow-hidden rounded-2xl border"
             style={{
@@ -367,19 +435,102 @@ export function AiAssistantView({
               borderColor: 'var(--border-subtle)',
             }}
           >
-            {pendingActions.map((act) => {
-              const busy = busyActionIds.has(act.id);
+            {visibleActions.map((act) => {
+              const busy = busyActionIds.has(act.id) || batchActionBusy;
+              const p = act.payload ?? {};
+              const isRename = act.actionType === 'rename_track';
+              const isDup = act.actionType === 'remove_duplicate';
+
+              const currentTitle = typeof p.currentTitle === 'string' ? p.currentTitle : '';
+              const suggestedTitle = typeof p.suggestedTitle === 'string' ? p.suggestedTitle : '';
+              const suggestedArtist =
+                typeof p.suggestedArtist === 'string' && p.suggestedArtist.trim()
+                  ? p.suggestedArtist.trim()
+                  : null;
+
+              const keepTitle = typeof p.keepTitle === 'string' ? p.keepTitle : '';
+              const keepQuality = typeof p.keepQuality === 'string' ? p.keepQuality : '';
+              const keepDur = formatDurationMsShort(p.keepDurationMs);
+              const deleteTitle = typeof p.deleteTitle === 'string' ? p.deleteTitle : '';
+              const deleteQuality = typeof p.deleteQuality === 'string' ? p.deleteQuality : '';
+              const deleteDur = formatDurationMsShort(p.deleteDurationMs);
+
               return (
                 <div
                   key={act.id}
                   className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
                   style={{ borderColor: 'var(--border-subtle)' }}
                 >
-                  <div className="min-w-0 flex-1 text-sm">
-                    <span className="mr-2 text-xs font-semibold" style={{ color: 'var(--accent)' }}>
-                      {ACTION_LABELS[act.actionType]}
-                    </span>
-                    <span>{act.reason}</span>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    {isRename && currentTitle && suggestedTitle ? (
+                      <>
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                            style={{
+                              backgroundColor: 'var(--accent-soft)',
+                              color: 'var(--accent)',
+                            }}
+                          >
+                            {ACTION_LABELS.rename_track}
+                          </span>
+                          <span
+                            className="truncate text-xs line-through opacity-75"
+                            style={{ color: 'var(--text-muted)' }}
+                          >
+                            {currentTitle}
+                          </span>
+                        </div>
+                        <p className="truncate text-sm font-semibold">
+                          → {suggestedTitle}
+                          {suggestedArtist && (
+                            <span
+                              className="ml-1.5 font-normal"
+                              style={{ color: 'var(--text-secondary)' }}
+                            >
+                              · {suggestedArtist}
+                            </span>
+                          )}
+                        </p>
+                      </>
+                    ) : isDup && keepTitle && deleteTitle ? (
+                      <>
+                        <div className="flex items-center gap-2">
+                          <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-400">
+                            {ACTION_LABELS.remove_duplicate}
+                          </span>
+                          <span className="truncate text-xs">
+                            <span className="font-semibold text-emerald-400">Giữ:</span>{' '}
+                            <span className="font-medium">{keepTitle}</span>
+                            {(keepQuality || keepDur) && (
+                              <span style={{ color: 'var(--text-muted)' }}>
+                                {' '}
+                                · {[keepQuality, keepDur].filter(Boolean).join(' · ')}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                        <p className="truncate text-xs" style={{ color: 'var(--text-secondary)' }}>
+                          <span className="font-semibold text-red-400">Xoá:</span> {deleteTitle}
+                          {(deleteQuality || deleteDur) && (
+                            <span style={{ color: 'var(--text-muted)' }}>
+                              {' '}
+                              · {[deleteQuality, deleteDur].filter(Boolean).join(' · ')}
+                            </span>
+                          )}
+                        </p>
+                      </>
+                    ) : (
+                      <div className="text-sm">
+                        <span
+                          className="mr-2 text-xs font-semibold"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          {ACTION_LABELS[act.actionType]}
+                        </span>
+                        <span>{act.reason}</span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1.5">
@@ -389,12 +540,12 @@ export function AiAssistantView({
                       onClick={() => void handleResolveAction(act, 'apply')}
                       className="inline-flex items-center gap-1 rounded-full px-3.5 py-1.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
                       style={{
-                        backgroundColor: 'var(--accent)',
-                        color: 'var(--accent-contrast)',
+                        backgroundColor: isDup ? 'rgba(239, 68, 68, 0.14)' : 'var(--accent)',
+                        color: isDup ? '#f87171' : 'var(--accent-contrast)',
                       }}
                     >
                       <Check className="h-3.5 w-3.5" />
-                      Đồng ý
+                      {isDup ? 'Xoá bản trùng' : 'Đồng ý'}
                     </button>
                     <button
                       type="button"
@@ -410,6 +561,20 @@ export function AiAssistantView({
                 </div>
               );
             })}
+
+            {pendingActions.length > 3 && (
+              <button
+                type="button"
+                onClick={() => setShowAllActions((v) => !v)}
+                className="flex w-full items-center justify-center py-2.5 text-xs font-semibold transition hover:bg-[var(--bg-hover)]"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
+              >
+                {showAllActions ? 'Thu gọn' : `Xem thêm ${hiddenActionCount} mục nữa`}
+              </button>
+            )}
           </div>
         </section>
       )}

@@ -7,7 +7,7 @@ import { loadConfig } from './config.js';
 import { decryptApiConfigs, encryptApiConfigs, maskApiKey } from './lib/ai/crypto.js';
 import { AiCuratorService } from './lib/ai/curator.js';
 import { type DiscoverySearchService, scoreDiscoveryCandidate } from './lib/ai/discoverySearch.js';
-import { cleanNoisyTrackTitle } from './lib/ai/enrichment.js';
+import { cleanNoisyTrackTitle, isPlausibleArtistName } from './lib/ai/enrichment.js';
 import { AiProviderRegistry } from './lib/ai/providers.js';
 import type { CommandExecResult, CommandRunner, FetchLike } from './lib/ai/types.js';
 import { InMemoryQueueDispatcher } from './lib/queues.js';
@@ -525,6 +525,136 @@ describe('Sonara AI Personal Music Assistant', () => {
       expect(approved.item.status).toBe('ingesting');
       expect(queues.ingestJobs.length).toBe(1);
       expect(queues.ingestJobs[0]?.payload.mode).toBe('external_link');
+    } finally {
+      await fsp.rm(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('rejects reversed YouTube remix strings as artist names, prunes legacy fetch_missing_track actions, deduplicates pairs, and supports safe batch resolve', async () => {
+    // Reversed Vietnamese YouTube format: "Song Title Remix (Bản Viral TikTok) - Artist"
+    expect(isPlausibleArtistName('Thương Nhau Đến Thế Remix (Bản Viral TikTok)')).toBe(false);
+    expect(isPlausibleArtistName('Vũ Phụng Tiên')).toBe(true);
+    const reversed = cleanNoisyTrackTitle(
+      'Thương Nhau Đến Thế Remix (Bản Viral TikTok) - Vũ Phụng Tiên',
+    );
+    expect(reversed.extractedArtist).toBe('Vũ Phụng Tiên');
+    expect(reversed.cleanedTitle).toContain('Thương Nhau Đến Thế');
+
+    const tmpDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'sonara-ai-hygiene-'));
+    try {
+      const config = loadConfig({
+        JWT_ACCESS_SECRET: 'test_jwt_secret_at_least_32_characters_long',
+        MEDIA_SIGNING_SECRET: 'test_hmac_media_secret_32_characters_long',
+        PUBLIC_API_URL: 'http://localhost:22795',
+        PUBLIC_MEDIA_URL: 'http://localhost:22795/media',
+        ALLOW_REGISTRATION: 'true',
+        AI_PROVIDER_DATA_DIR: tmpDir,
+      });
+      const repo = new InMemoryMusicRepository();
+      const aiRepo = new InMemoryAiRepository();
+      const queues = new InMemoryQueueDispatcher();
+      const storage = new MockStoragePresigner();
+      const realtime = new RealtimeHub();
+      const fakeRunner = new FakeTmuxRunner();
+      fakeRunner.installedBinaries.clear();
+
+      const aiProviders = new AiProviderRegistry({ baseDataDir: tmpDir, runner: fakeRunner });
+      const aiCurator = new AiCuratorService({
+        config,
+        repo,
+        aiRepo,
+        providers: aiProviders,
+        queues,
+        storage,
+        realtime,
+      });
+      const app = createApp({
+        config,
+        repo,
+        queues,
+        storage,
+        realtime,
+        aiRepo,
+        aiProviders,
+        aiCurator,
+      });
+
+      const regRes = await app.request('/api/v2/auth/register', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          email: 'hygiene@sonara.com',
+          username: 'hygiene',
+          password: 'Password123!',
+        }),
+      });
+      const { accessToken, user } = await regRes.json();
+      const authHeaders = {
+        authorization: `Bearer ${accessToken}`,
+        'content-type': 'application/json',
+      };
+
+      const t1 = await repo.createTrack({
+        ownerId: user.id,
+        visibility: 'shared',
+        title: 'Hà Anh Tuấn - Tháng Tư Là Lời Nói Dối Của Em (Official MV)',
+        status: 'ready',
+        sourceType: 'youtube',
+        losslessKey: 'audio/master/1/alac.m4a',
+        durationMs: 260_000,
+      });
+      const t2 = await repo.createTrack({
+        ownerId: user.id,
+        visibility: 'shared',
+        title: 'Hà Anh Tuấn - Tháng Tư Là Lời Nói Dối Của Em [Lyrics]',
+        status: 'ready',
+        sourceType: 'youtube',
+        durationMs: 258_000,
+      });
+
+      // Seed a legacy fetch_missing_track action (should be auto-pruned on overview)
+      await aiRepo.createAction({
+        ownerId: user.id,
+        trackId: null,
+        actionType: 'fetch_missing_track',
+        payloadJson: { title: 'Lối Nhỏ', artistName: 'Đen' },
+        reason: 'Legacy blind fetch suggestion',
+      });
+
+      await aiCurator.reviewTrack(user.id, t1.id, { skipExternalLlm: true });
+      await aiCurator.reviewTrack(user.id, t2.id, { skipExternalLlm: true });
+
+      const ovRes = await app.request('/api/v2/ai/overview', { headers: authHeaders });
+      expect(ovRes.status).toBe(200);
+      const ov = await ovRes.json();
+
+      // Legacy fetch_missing_track was auto-pruned
+      expect(ov.pendingActions.some((a: any) => a.actionType === 'fetch_missing_track')).toBe(
+        false,
+      );
+      // Duplicate pair created ONLY ONCE (never symmetric 2 rows) with structured Keep vs Delete metadata
+      const dupActions = ov.pendingActions.filter((a: any) => a.actionType === 'remove_duplicate');
+      expect(dupActions).toHaveLength(1);
+      expect(dupActions[0].payload.keepTrackId).toBe(t1.id);
+      expect(dupActions[0].payload.keepQuality).toBe('Lossless');
+      expect(dupActions[0].payload.targetDeleteTrackId).toBe(t2.id);
+
+      // Safe batch apply applies ONLY rename_track actions and leaves remove_duplicate untouched
+      const batchRes = await app.request('/api/v2/ai/actions/resolve-batch', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({ mode: 'apply_safe' }),
+      });
+      expect(batchRes.status).toBe(200);
+      const batch = await batchRes.json();
+      expect(batch.appliedIds.length).toBeGreaterThanOrEqual(1);
+
+      const ovAfterRes = await app.request('/api/v2/ai/overview', { headers: authHeaders });
+      const ovAfter = await ovAfterRes.json();
+      expect(ovAfter.pendingActions.some((a: any) => a.actionType === 'rename_track')).toBe(false);
+      expect(
+        ovAfter.pendingActions.filter((a: any) => a.actionType === 'remove_duplicate'),
+      ).toHaveLength(1);
     } finally {
       await fsp.rm(tmpDir, { recursive: true, force: true });
     }

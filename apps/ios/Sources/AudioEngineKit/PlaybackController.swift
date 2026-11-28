@@ -192,6 +192,7 @@ public final class PlaybackController {
     public var discoverySeedInput: String = ""
     public var discoveryPlatform: String = "youtube"
     public var discoveryCandidateChoices: [Int: Int] = [:]
+    public var showAllPendingAiActions: Bool = false
 
     private let player = AVQueuePlayer()
     private let apiClient: MusicAPIClient
@@ -892,6 +893,22 @@ public final class PlaybackController {
             await refreshAiAssistantData()
         } catch {
             statusBanner = "Không thể xử lý đề xuất AI."
+        }
+    }
+
+    public func resolveAiActionsBatch(mode: String) async {
+        do {
+            let res = try await apiClient.resolveAiActionsBatch(mode: mode)
+            if mode == "apply_safe" {
+                statusBanner = "Đã làm sạch tên \(res.appliedIds.count) bài hát."
+            } else {
+                statusBanner = "Đã bỏ qua \(res.dismissedIds.count) đề xuất."
+            }
+            showAllPendingAiActions = false
+            await refreshAllTabs()
+            await refreshAiAssistantData()
+        } catch {
+            statusBanner = "Không thể xử lý hàng loạt đề xuất."
         }
     }
 

@@ -1,5 +1,7 @@
 import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import {
+  AiActionBatchResolveRequestSchema,
+  AiActionBatchResolveResponseSchema,
   AiActionSchema,
   AiCollectionCompleteResponseSchema,
   AiDailyDigestSchema,
@@ -743,7 +745,7 @@ export function createAiRouter(deps: AiRouterDeps) {
       deps.aiRepo.getOrCreateSettings(auth.userId),
       deps.aiRepo.getLatestDailyDigest(auth.userId),
       deps.repo.listPlaylistsForViewer(auth.userId),
-      deps.aiRepo.listActions(auth.userId, 'pending'),
+      deps.curator.listActivePendingActions(auth.userId),
       deps.aiRepo.listTrackReviews(auth.userId, 50),
       deps.repo.listTracks({ viewerUserId: auth.userId, onlyMine: true, page: 1, limit: 300 }),
       deps.curator.computeCompleteness(auth.userId),
@@ -957,6 +959,38 @@ export function createAiRouter(deps: AiRouterDeps) {
     const resolved = await deps.curator.dismissAction(auth.userId, actionId);
     if (!resolved) return c.json({ code: 'NOT_FOUND', message: 'Action not found' }, 404);
     return c.json(serializeAction(resolved), 200);
+  });
+
+  const resolveActionsBatchRoute = createRoute({
+    method: 'post',
+    path: '/actions/resolve-batch',
+    operationId: 'resolveAiActionsBatch',
+    tags: ['AiAssistant'],
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        content: { 'application/json': { schema: AiActionBatchResolveRequestSchema } },
+        required: true,
+      },
+    },
+    responses: {
+      200: {
+        description: 'Batch resolved pending AI hygiene actions (apply_safe or dismiss_all)',
+        content: { 'application/json': { schema: AiActionBatchResolveResponseSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(resolveActionsBatchRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
+    const { mode } = c.req.valid('json');
+    const result = await deps.curator.resolveActionsBatch(auth.userId, mode);
+    return c.json(result, 200);
   });
 
   // ==========================================================

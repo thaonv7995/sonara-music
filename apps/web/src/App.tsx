@@ -1,5 +1,6 @@
 import {
   Check,
+  ChevronDown,
   Clock3,
   CloudUpload,
   FileText,
@@ -11,6 +12,7 @@ import {
   Link2,
   ListMusic,
   LogOut,
+  MoreHorizontal,
   Music2,
   Palette,
   Pencil,
@@ -24,7 +26,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AiHomeResponse } from './api/aiTypes.js';
 import {
   type WebTrackItem,
@@ -1938,6 +1940,34 @@ function TrackListTable({
   onDeleteTrack: (t: WebTrackItem) => void;
   onEmptyAction: () => void;
 }) {
+  const [openMenuTrackId, setOpenMenuTrackId] = useState<number | null>(null);
+  const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
+  const tableRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (openMenuTrackId === null) return;
+    const onPointerDown = (ev: MouseEvent) => {
+      if (tableRef.current && !tableRef.current.contains(ev.target as Node)) {
+        setOpenMenuTrackId(null);
+        setPlaylistMenuOpen(false);
+      }
+    };
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        setOpenMenuTrackId(null);
+        setPlaylistMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [openMenuTrackId]);
+
+  const manualPlaylists = playlists.filter((pl) => !pl.isAiManaged);
+
   if (tracks.length === 0) {
     return (
       <div
@@ -1966,7 +1996,8 @@ function TrackListTable({
 
   return (
     <div
-      className="overflow-hidden rounded-2xl border"
+      ref={tableRef}
+      className="rounded-2xl border"
       style={{
         backgroundColor: 'var(--bg-surface)',
         borderColor: 'var(--border-subtle)',
@@ -1974,7 +2005,7 @@ function TrackListTable({
     >
       {/* Table Header */}
       <div
-        className="hidden grid-cols-[2.5rem_1fr_auto_auto] items-center gap-4 border-b px-4 py-2.5 text-[11px] font-semibold tracking-wider uppercase sm:grid"
+        className="hidden grid-cols-[2.5rem_1fr_auto_auto] items-center gap-4 rounded-t-2xl border-b px-4 py-2.5 text-[11px] font-semibold tracking-wider uppercase sm:grid"
         style={{
           borderColor: 'var(--border-subtle)',
           color: 'var(--text-muted)',
@@ -1982,7 +2013,7 @@ function TrackListTable({
       >
         <span className="text-center">#</span>
         <span>Tiêu đề</span>
-        <span className="pr-2">Thao tác</span>
+        <span />
         <span className="flex w-12 justify-end">
           <Clock3 className="h-3.5 w-3.5" />
         </span>
@@ -1992,12 +2023,15 @@ function TrackListTable({
       <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
         {tracks.map((track, idx) => {
           const isCurrent = currentTrackId === track.id;
+          const isMenuOpen = openMenuTrackId === track.id;
+          const openUpward = tracks.length >= 4 && idx >= tracks.length - 2;
+          const isLastRow = idx === tracks.length - 1;
           const artistLine = track.artists.map((a) => a.name).join(', ') || 'Thư viện cá nhân';
 
           return (
             <div
               key={track.id}
-              className="group flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-[var(--bg-hover)] sm:grid sm:grid-cols-[2.5rem_1fr_auto_auto] sm:gap-4"
+              className={`group relative flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-[var(--bg-hover)] sm:grid sm:grid-cols-[2.5rem_1fr_auto_auto] sm:gap-4 ${isLastRow ? 'rounded-b-2xl' : ''}`}
               style={{
                 backgroundColor: isCurrent ? 'var(--bg-active)' : undefined,
                 borderColor: 'var(--border-subtle)',
@@ -2078,84 +2112,172 @@ function TrackListTable({
                 </div>
               </button>
 
-              {/* Inline Actions */}
-              <div className="flex items-center gap-1">
-                {playlists.length > 0 && (
-                  <select
-                    defaultValue=""
-                    onChange={(e) => {
-                      const pid = Number(e.target.value);
-                      if (pid) onAddToPlaylist(pid, track.id);
-                      e.target.value = '';
-                    }}
-                    className="hidden rounded-lg border px-2 py-1 text-[11px] outline-none sm:block"
-                    style={{
-                      backgroundColor: 'var(--bg-elevated)',
-                      borderColor: 'var(--border-subtle)',
-                      color: 'var(--text-secondary)',
-                    }}
-                    title="Thêm vào playlist"
-                  >
-                    <option value="">+ Playlist</option>
-                    {playlists.map((pl) => (
-                      <option key={pl.id} value={pl.id}>
-                        {pl.title}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => onRenameTrack(track)}
-                  className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
-                  style={{ color: 'var(--text-muted)' }}
-                  title="Đổi tên bài hát"
-                >
-                  <Pencil className="h-4 w-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onEditLyrics(track)}
-                  className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
-                  style={{ color: 'var(--text-muted)' }}
-                  title="Lời bài hát"
-                >
-                  <FileText className="h-4 w-4" />
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => onPlaySimilar(track)}
-                  className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
-                  style={{ color: 'var(--text-muted)' }}
-                  title="Phát nhạc tương tự"
-                >
-                  <Radio className="h-4 w-4" />
-                </button>
-
+              {/* Minimal Row Actions: Favorite + More Dropdown */}
+              <div className="relative flex items-center gap-0.5">
                 <button
                   type="button"
                   onClick={() => onToggleFav(track)}
-                  className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+                  className={`rounded-full p-2 transition hover:bg-[var(--bg-elevated)] ${
+                    track.isFavorite ? 'opacity-100' : 'opacity-60 group-hover:opacity-100'
+                  }`}
                   style={{
                     color: track.isFavorite ? 'var(--accent)' : 'var(--text-muted)',
                   }}
                   title={track.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
+                  aria-label={track.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
                 >
                   <Heart className="h-4 w-4" fill={track.isFavorite ? 'currentColor' : 'none'} />
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => onDeleteTrack(track)}
-                  className="rounded-lg p-2 transition hover:bg-red-500/10 hover:text-red-500"
-                  style={{ color: 'var(--text-muted)' }}
-                  title="Xoá bài hát"
+                  onClick={() => {
+                    if (isMenuOpen) {
+                      setOpenMenuTrackId(null);
+                      setPlaylistMenuOpen(false);
+                    } else {
+                      setOpenMenuTrackId(track.id);
+                      setPlaylistMenuOpen(false);
+                    }
+                  }}
+                  className={`rounded-full p-2 transition hover:bg-[var(--bg-elevated)] ${
+                    isMenuOpen ? 'opacity-100' : 'opacity-65 group-hover:opacity-100'
+                  }`}
+                  style={{
+                    color: isMenuOpen ? 'var(--text-primary)' : 'var(--text-muted)',
+                    backgroundColor: isMenuOpen ? 'var(--bg-elevated)' : undefined,
+                  }}
+                  title="Tùy chọn khác"
+                  aria-label="Tùy chọn khác"
+                  aria-expanded={isMenuOpen}
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <MoreHorizontal className="h-4 w-4" />
                 </button>
+
+                {isMenuOpen && (
+                  <div
+                    className={`absolute right-0 z-30 w-56 rounded-xl border p-1.5 shadow-2xl ${
+                      openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                    }`}
+                    style={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-strong)',
+                    }}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenuTrackId(null);
+                        onPlaySimilar(track);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition hover:bg-[var(--bg-hover)]"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <Radio className="h-3.5 w-3.5" style={{ color: 'var(--text-secondary)' }} />
+                      Phát nhạc tương tự
+                    </button>
+
+                    {manualPlaylists.length > 0 && (
+                      <div>
+                        <button
+                          type="button"
+                          onClick={() => setPlaylistMenuOpen((v) => !v)}
+                          className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-left text-xs font-medium transition hover:bg-[var(--bg-hover)]"
+                          style={{ color: 'var(--text-primary)' }}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <ListMusic
+                              className="h-3.5 w-3.5"
+                              style={{ color: 'var(--text-secondary)' }}
+                            />
+                            Thêm vào playlist
+                          </span>
+                          <ChevronDown
+                            className={`h-3.5 w-3.5 transition-transform ${playlistMenuOpen ? 'rotate-180' : ''}`}
+                            style={{ color: 'var(--text-muted)' }}
+                          />
+                        </button>
+                        {playlistMenuOpen && (
+                          <div
+                            className="mx-1.5 my-1 max-h-40 space-y-0.5 overflow-y-auto rounded-lg border p-1"
+                            style={{
+                              backgroundColor: 'var(--bg-surface)',
+                              borderColor: 'var(--border-subtle)',
+                            }}
+                          >
+                            {manualPlaylists.map((pl) => (
+                              <button
+                                key={pl.id}
+                                type="button"
+                                onClick={() => {
+                                  onAddToPlaylist(pl.id, track.id);
+                                  setOpenMenuTrackId(null);
+                                  setPlaylistMenuOpen(false);
+                                }}
+                                className="flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-xs transition hover:bg-[var(--bg-hover)]"
+                                style={{ color: 'var(--text-primary)' }}
+                              >
+                                <span className="truncate">{pl.title}</span>
+                                <span
+                                  className="ml-2 shrink-0 text-[10px]"
+                                  style={{ color: 'var(--text-muted)' }}
+                                >
+                                  {pl.trackCount}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenuTrackId(null);
+                        onRenameTrack(track);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition hover:bg-[var(--bg-hover)]"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <Pencil className="h-3.5 w-3.5" style={{ color: 'var(--text-secondary)' }} />
+                      Đổi tên bài hát
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenuTrackId(null);
+                        onEditLyrics(track);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition hover:bg-[var(--bg-hover)]"
+                      style={{ color: 'var(--text-primary)' }}
+                    >
+                      <FileText
+                        className="h-3.5 w-3.5"
+                        style={{ color: 'var(--text-secondary)' }}
+                      />
+                      Lời bài hát
+                    </button>
+
+                    <div
+                      className="my-1 border-t"
+                      style={{ borderColor: 'var(--border-subtle)' }}
+                    />
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpenMenuTrackId(null);
+                        onDeleteTrack(track);
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium text-red-400 transition hover:bg-red-500/10"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Xoá bài hát
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Duration */}

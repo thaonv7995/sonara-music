@@ -845,3 +845,17 @@ export const AiDiscoveryBatchApproveRequestSchema = z
     targetPlaylistId: z.number().int().positive().optional(),
   })
   .openapi('AiDiscoveryBatchApproveRequest');
+
+export const AiActionBatchResolveRequestSchema = z
+  .object({
+    mode: z.enum(['apply_safe', 'dismiss_all']),
+  })
+  .openapi('AiActionBatchResolveRequest');
+
+export const AiActionBatchResolveResponseSchema = z
+  .object({
+    processedCount: z.number().int(),
+    appliedIds: z.array(z.number().int()),
+    dismissedIds: z.array(z.number().int()),
+  })
+  .openapi('AiActionBatchResolveResponse');

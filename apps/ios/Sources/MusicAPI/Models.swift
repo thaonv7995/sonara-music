@@ -374,14 +374,33 @@ public struct AiTrackReview: Codable, Sendable, Identifiable, Equatable {
     public let reviewedAt: String
 }
 
+public struct AiActionPayload: Codable, Sendable, Equatable {
+    public let currentTitle: String?
+    public let suggestedTitle: String?
+    public let suggestedArtist: String?
+    public let keepTitle: String?
+    public let keepQuality: String?
+    public let keepDurationMs: Int?
+    public let deleteTitle: String?
+    public let deleteQuality: String?
+    public let deleteDurationMs: Int?
+}
+
 public struct AiActionItem: Codable, Sendable, Identifiable, Equatable {
     public let id: Int
     public let trackId: Int?
     public let actionType: String
+    public let payload: AiActionPayload?
     public let reason: String
     public let status: String
     public let createdAt: String
     public let resolvedAt: String?
+}
+
+public struct AiActionBatchResolveResponse: Codable, Sendable, Equatable {
+    public let processedCount: Int
+    public let appliedIds: [Int]
+    public let dismissedIds: [Int]
 }
 
 public struct AiDailyDigest: Codable, Sendable, Identifiable, Equatable {

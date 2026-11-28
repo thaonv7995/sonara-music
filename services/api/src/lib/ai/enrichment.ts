@@ -12,6 +12,19 @@ const NOISE_BRACKET_RE =
 const NOISE_SUFFIX_RE =
   /\s*(\||\/\/|—)\s*(official\s*(music\s*video|mv|audio|video)|lyrics?\s*video|m\/v|4k|hd).*$/i;
 
+const ARTIST_JUNK_RE =
+  /(remix|tiktok|viral|lyrics?|official|m\/v|\bmv\b|mashup|version|cover|karaoke|beat\b|playlist|lofi|lo-fi|\bhour\b|\b1h\b|\bmix\b|video|audio|full\s*hd|\b4k\b|nhạc\s|nhac\s|bản\s|ban\s|sped\s*up|speed\s*up|slowed|nightcore|instrumental|visualizer|studio\s*test|hi-res|alac|cmaf|flac|soundtrack|\bost\b)/i;
+
+export function isPlausibleArtistName(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  const trimmed = raw.trim();
+  if (trimmed.length < 2 || trimmed.length > 36) return false;
+  if (trimmed.split(/\s+/).length > 6) return false;
+  if (/[()[\]{}|]/.test(trimmed)) return false;
+  if (ARTIST_JUNK_RE.test(trimmed)) return false;
+  return true;
+}
+
 export function cleanNoisyTrackTitle(rawTitle: string): CleanedTitleResult {
   const original = rawTitle.trim();
   let working = original
@@ -29,9 +42,15 @@ export function cleanNoisyTrackTitle(rawTitle: string): CleanedTitleResult {
   if (dashSplit.length === 2) {
     const left = dashSplit[0]?.trim() ?? '';
     const right = dashSplit[1]?.trim() ?? '';
-    if (left.length >= 2 && left.length <= 60 && right.length >= 2) {
+    const leftPlausible = isPlausibleArtistName(left);
+    const rightPlausible = isPlausibleArtistName(right);
+    if (leftPlausible && right.length >= 2) {
       extractedArtist = left;
       working = right;
+    } else if (!leftPlausible && rightPlausible && left.length >= 2) {
+      // Vietnamese YouTube videos often use "Song Title (Remix...) - Artist Name"
+      extractedArtist = right;
+      working = left;
     }
   }
 

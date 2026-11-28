@@ -46,21 +46,51 @@ public struct AiAssistantSheet: View {
                     .disabled(player.isRunningAiJob)
                 }
 
-                // Compact approval inbox — only shown when pending actions exist
+                // Compact, high-precision library hygiene inbox — max 3 visible by default
                 let actions = player.aiOverview?.pendingActions ?? []
                 if !actions.isEmpty {
-                    Section("Cần bạn duyệt (\(actions.count))") {
-                        ForEach(actions) { action in
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(action.reason)
-                                    .font(.subheadline)
+                    let visibleActions = player.showAllPendingAiActions ? actions : Array(actions.prefix(3))
+                    let renameCount = actions.filter { $0.actionType == "rename_track" }.count
+
+                    Section {
+                        ForEach(visibleActions) { action in
+                            let isRename = action.actionType == "rename_track"
+                            let isDup = action.actionType == "remove_duplicate"
+                            VStack(alignment: .leading, spacing: 6) {
+                                if isRename,
+                                   let cur = action.payload?.currentTitle,
+                                   let sug = action.payload?.suggestedTitle {
+                                    Text(cur)
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                        .strikethrough()
+                                        .lineLimit(1)
+                                    Text("→ \(sug)\(action.payload?.suggestedArtist.map { " · \($0)" } ?? "")")
+                                        .font(.subheadline.weight(.semibold))
+                                        .lineLimit(2)
+                                } else if isDup,
+                                          let keep = action.payload?.keepTitle,
+                                          let del = action.payload?.deleteTitle {
+                                    Text("Giữ: \(keep)\(action.payload?.keepQuality.map { " · \($0)" } ?? "")")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.green)
+                                        .lineLimit(1)
+                                    Text("Xoá: \(del)\(action.payload?.deleteQuality.map { " · \($0)" } ?? "")")
+                                        .font(.caption)
+                                        .foregroundStyle(.red)
+                                        .lineLimit(1)
+                                } else {
+                                    Text(action.reason)
+                                        .font(.subheadline)
+                                }
+
                                 HStack(spacing: 10) {
-                                    Button("Đồng ý") {
+                                    Button(isDup ? "Xoá bản trùng" : "Đồng ý") {
                                         Task { await player.resolveAiAction(action, apply: true) }
                                     }
                                     .buttonStyle(.borderedProminent)
                                     .controlSize(.small)
-                                    .tint(theme.accentColor)
+                                    .tint(isDup ? .red : theme.accentColor)
 
                                     Button("Bỏ qua") {
                                         Task { await player.resolveAiAction(action, apply: false) }
@@ -71,6 +101,31 @@ public struct AiAssistantSheet: View {
                             }
                             .padding(.vertical, 4)
                         }
+
+                        if actions.count > 3 {
+                            Button(player.showAllPendingAiActions ? "Thu gọn" : "Xem thêm \(actions.count - 3) mục nữa") {
+                                player.showAllPendingAiActions.toggle()
+                            }
+                            .font(.caption.weight(.semibold))
+                        }
+
+                        HStack(spacing: 12) {
+                            if renameCount >= 2 {
+                                Button("Duyệt đổi tên (\(renameCount))") {
+                                    Task { await player.resolveAiActionsBatch(mode: "apply_safe") }
+                                }
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(theme.accentColor)
+                            }
+                            Spacer()
+                            Button("Bỏ qua hết") {
+                                Task { await player.resolveAiActionsBatch(mode: "dismiss_all") }
+                            }
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+                    } header: {
+                        Text("Cần bạn duyệt (\(actions.count))")
                     }
                 }
 

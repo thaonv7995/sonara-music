@@ -32,6 +32,7 @@ import {
   downloadArtworkToS3,
   fetchItunesMetadata,
   fetchLrclibLyrics,
+  isPlausibleArtistName,
 } from './enrichment.js';
 import type { AiProviderRegistry } from './providers.js';
 
@@ -488,12 +489,13 @@ Trả JSON với các trường:
       rawJson,
     });
 
-    // Safe metadata enrichment (genres + artist if missing)
+    // Safe metadata enrichment (genres + plausible artist if missing)
+    const safeArtist = isPlausibleArtistName(cleanedArtist) ? cleanedArtist!.trim() : null;
     const missingGenres = track.genres.length === 0 && genres.length > 0;
-    const missingArtist = track.artists.length === 0 && Boolean(cleanedArtist);
+    const missingArtist = track.artists.length === 0 && Boolean(safeArtist);
     if (missingGenres || missingArtist) {
       await this.deps.repo.enrichTrackMetadata(track.id, ownerId, {
-        ...(missingArtist && cleanedArtist ? { artistName: cleanedArtist } : {}),
+        ...(missingArtist && safeArtist ? { artistName: safeArtist } : {}),
         ...(missingGenres ? { genres } : {}),
       });
     }
@@ -513,28 +515,57 @@ Trả JSON với các trường:
           payloadJson: {
             currentTitle: track.title,
             suggestedTitle: cleanedTitle,
-            suggestedArtist: cleanedArtist,
+            suggestedArtist: safeArtist,
           },
-          reason: `Làm sạch tiêu đề thành "${cleanedTitle}"${cleanedArtist ? ` · ${cleanedArtist}` : ''}`,
+          reason: `${track.title} → ${cleanedTitle}${safeArtist ? ` · ${safeArtist}` : ''}`,
         });
       }
     }
 
-    // Always ask 1-click confirmation before deleting a possible duplicate
-    if (possibleDuplicateTrackId && !hasPendingAction('remove_duplicate')) {
+    // Always ask 1-click confirmation before deleting a possible duplicate — never create symmetric pairs
+    if (possibleDuplicateTrackId) {
       const dupTrack = libraryRes.items.find((t) => t.id === possibleDuplicateTrackId);
-      if (dupTrack) {
+      const hasPairAction =
+        dupTrack &&
+        existingActions.some((a) => {
+          if (a.actionType !== 'remove_duplicate') return false;
+          const otherId = Number(a.payloadJson?.duplicateOfTrackId ?? a.payloadJson?.keepTrackId);
+          const delId = Number(a.payloadJson?.targetDeleteTrackId ?? a.trackId);
+          const pairIds = new Set([a.trackId, otherId, delId].filter(Boolean));
+          return pairIds.has(track.id) && pairIds.has(dupTrack.id);
+        });
+
+      if (dupTrack && !hasPairAction) {
+        const keepCurrent =
+          (Boolean(track.losslessKey) && !dupTrack.losslessKey) ||
+          (Boolean(track.losslessKey) === Boolean(dupTrack.losslessKey) &&
+            (track.durationMs ?? 0) > (dupTrack.durationMs ?? 0));
+        const keepTrack = keepCurrent ? track : dupTrack;
+        const deleteTrack = keepCurrent ? dupTrack : track;
+        const keepQuality = keepTrack.losslessKey ? 'Lossless' : 'Chuẩn';
+        const deleteQuality = deleteTrack.losslessKey ? 'Lossless' : 'Chuẩn';
+
         await this.deps.aiRepo.createAction({
           ownerId,
-          trackId: track.id,
+          trackId: deleteTrack.id,
           actionType: 'remove_duplicate',
           payloadJson: {
-            duplicateOfTrackId: dupTrack.id,
-            duplicateTitle: dupTrack.title,
-            targetDeleteTrackId:
-              track.losslessKey && !dupTrack.losslessKey ? dupTrack.id : track.id,
+            duplicateOfTrackId: keepTrack.id,
+            duplicateTitle: keepTrack.title,
+            keepTrackId: keepTrack.id,
+            keepTitle: keepTrack.title,
+            keepArtist: keepTrack.artists.map((a) => a.name).join(', ') || null,
+            keepQuality,
+            keepDurationMs: keepTrack.durationMs,
+            keepSourceType: keepTrack.sourceType,
+            targetDeleteTrackId: deleteTrack.id,
+            deleteTitle: deleteTrack.title,
+            deleteArtist: deleteTrack.artists.map((a) => a.name).join(', ') || null,
+            deleteQuality,
+            deleteDurationMs: deleteTrack.durationMs,
+            deleteSourceType: deleteTrack.sourceType,
           },
-          reason: `Phát hiện trùng với "${dupTrack.title}" (#${dupTrack.id}). Đề xuất giữ bản chất lượng cao hơn.`,
+          reason: `Trùng bài "${keepTrack.title}" — giữ bản ${keepQuality}, xoá bản ${deleteQuality}.`,
         });
       }
     }
@@ -879,31 +910,6 @@ Trả JSON:
       headline = llm.data.headline;
       summary = llm.data.summary;
       if (llm.data.tasteSummary) tasteSummary = llm.data.tasteSummary;
-
-      // Queue up to 3 missing track recommendations as 1-click fetch_missing_track actions
-      const existingTitlesNorm = new Set(readyTracks.map((t) => normalizeSearchText(t.title)));
-      for (const sug of llm.data.missingSuggestions.slice(0, 3)) {
-        const norm = normalizeSearchText(sug.title);
-        if (!norm || existingTitlesNorm.has(norm)) continue;
-        const alreadyAction = pendingActions.some(
-          (a) =>
-            a.actionType === 'fetch_missing_track' &&
-            normalizeSearchText(String(a.payloadJson.title ?? '')) === norm,
-        );
-        if (!alreadyAction) {
-          await this.deps.aiRepo.createAction({
-            ownerId,
-            trackId: null,
-            actionType: 'fetch_missing_track',
-            payloadJson: {
-              title: sug.title,
-              artistName: sug.artistName,
-              searchQuery: `${sug.artistName} - ${sug.title} official audio`,
-            },
-            reason: `Bổ sung mảnh ghép còn thiếu: ${sug.artistName} - ${sug.title} (${sug.reason})`,
-          });
-        }
-      }
     } catch {
       // Heuristic digest already populated cleanly
     }
@@ -966,7 +972,7 @@ Trả JSON:
       this.deps.aiRepo.listTrackReviews(ownerId, 300),
       this.deps.aiRepo.getLatestDailyDigest(ownerId),
       this.deps.repo.listPlaylistsForViewer(ownerId),
-      this.deps.aiRepo.listActions(ownerId, 'pending'),
+      this.listActivePendingActions(ownerId),
       this.deps.aiRepo.listDiscoveryItems(ownerId, 'pending'),
     ]);
 
@@ -1108,7 +1114,7 @@ Trả JSON:
     let lyricsAdded = 0;
     let metadataUpdated = 0;
     let reviewsCreated = 0;
-    let missingTrackActionsCreated = 0;
+    const missingTrackActionsCreated = 0;
 
     // Limit external network lookups per run to keep response snappy
     const batch = readyTracks.slice(0, 20);
@@ -1170,40 +1176,8 @@ Trả JSON:
       }
     }
 
-    // Detect top artist missing tracks & propose 1-click fetch_missing_track actions
-    const seeds = await this.getDiscoverySeeds(ownerId);
-    const topArtist = seeds.artists[0];
-    if (topArtist) {
-      const existingNorm = new Set(readyTracks.map((t) => normalizeSearchText(t.title)));
-      const pendingActions = await this.deps.aiRepo.listActions(ownerId, 'pending');
-      const itunesList = await this.fetchItunesArtistTopTracks(topArtist.value, 6, 'artist');
-      for (const item of itunesList) {
-        if (missingTrackActionsCreated >= 3) break;
-        const norm = normalizeSearchText(item.title);
-        if (!norm || existingNorm.has(norm)) continue;
-        const dupAction = pendingActions.some(
-          (a) =>
-            a.actionType === 'fetch_missing_track' &&
-            normalizeSearchText(String(a.payloadJson.title ?? '')) === norm,
-        );
-        if (dupAction) continue;
-        await this.deps.aiRepo.createAction({
-          ownerId,
-          trackId: null,
-          actionType: 'fetch_missing_track',
-          payloadJson: {
-            title: item.title,
-            artistName: item.artistName,
-            albumName: item.albumName,
-            releaseYear: item.releaseYear,
-            searchQuery: `${item.artistName} - ${item.title} official audio`,
-          },
-          reason: `Hoàn thiện bộ sưu tập nghệ sĩ ${topArtist.value}: bổ sung bài "${item.title}"`,
-        });
-        missingTrackActionsCreated += 1;
-      }
-    }
-
+    // Keep the approval inbox focused on library hygiene (rename / deduplicate);
+    // new music recommendations live exclusively in Discovery ("Tìm & thêm nhạc mới").
     const completeness = await this.computeCompleteness(ownerId);
     return {
       scannedTracks: batch.length,
@@ -1234,19 +1208,6 @@ Trả JSON:
     const artistCountByNorm = new Map<string, number>();
     const moodCounts = new Map<string, number>();
 
-    const isCleanArtistName = (raw: string): boolean => {
-      const trimmed = raw.trim();
-      if (trimmed.length < 2 || trimmed.length > 34) return false;
-      if (
-        /(remix|tiktok|viral|lyrics?|official|m\/v|\bmv\b|mashup|version|cover|karaoke|beat|playlist|lofi|lo-fi|hour|1h|mix|video|audio|full\s*hd|4k|nhạc)/i.test(
-          trimmed,
-        )
-      ) {
-        return false;
-      }
-      return true;
-    };
-
     const bumpArtist = (name: string) => {
       artistCounts.set(name, (artistCounts.get(name) ?? 0) + 1);
       const norm = normalizeSearchText(name);
@@ -1256,18 +1217,18 @@ Trả JSON:
     for (const track of allTracks) {
       if (track.artists.length > 0) {
         for (const a of track.artists) {
-          if (isCleanArtistName(a.name)) bumpArtist(a.name);
+          if (isPlausibleArtistName(a.name)) bumpArtist(a.name);
         }
       } else {
         const cleaned = cleanNoisyTrackTitle(track.title);
-        if (cleaned.extractedArtist && isCleanArtistName(cleaned.extractedArtist)) {
+        if (cleaned.extractedArtist && isPlausibleArtistName(cleaned.extractedArtist)) {
           bumpArtist(cleaned.extractedArtist);
         }
       }
     }
 
     for (const rev of reviews) {
-      if (rev.suggestedArtist && isCleanArtistName(rev.suggestedArtist)) {
+      if (rev.suggestedArtist && isPlausibleArtistName(rev.suggestedArtist)) {
         bumpArtist(rev.suggestedArtist);
       }
       for (const m of rev.moods) {
@@ -1396,11 +1357,27 @@ Trả JSON:
       const baseTitleKey = (raw: string) =>
         normalizeSearchText(raw.replace(/\s*(\([^)]*\)|\[[^\]]*\])/g, ' ').trim());
 
+      const matchesArtistQuery = (candidateArtist: string, targetNorm: string): boolean => {
+        const normArt = normalizeSearchText(candidateArtist);
+        if (!normArt || !targetNorm) return false;
+        if (normArt === targetNorm) return true;
+        // Split collaborating artists ("Đen & Vũ.", "AMEE, Hoàng Dũng")
+        const segments = candidateArtist
+          .split(/\s*(?:,|&|x|feat\.?|ft\.?|và)\s*/i)
+          .map((s) => normalizeSearchText(s))
+          .filter(Boolean);
+        if (segments.includes(targetNorm)) return true;
+        // Guard against short substring false positives (e.g. "den" inside "thuong nhau den the...")
+        const minLen = Math.min(normArt.length, targetNorm.length);
+        const maxLen = Math.max(normArt.length, targetNorm.length);
+        if (minLen / maxLen < 0.6) return false;
+        return normArt.includes(targetNorm) || targetNorm.includes(normArt);
+      };
+
       for (const r of json.results ?? []) {
         if (!r.trackName || !r.artistName) continue;
         if (seedType === 'artist' && normQuery.length >= 2) {
-          const normArt = normalizeSearchText(r.artistName);
-          if (!normArt.includes(normQuery) && !normQuery.includes(normArt)) {
+          if (!matchesArtistQuery(r.artistName, normQuery)) {
             continue;
           }
         }
@@ -1598,7 +1575,11 @@ Trả JSON chính xác:
     }
 
     // Remember valid searched artist/composer in `music_catalog_seeds` for future auto-suggestion
-    if (createdItems.length > 0 && input.seedValue.trim().length >= 2) {
+    if (
+      createdItems.length > 0 &&
+      input.seedValue.trim().length >= 2 &&
+      (input.seedType !== 'artist' || isPlausibleArtistName(input.seedValue))
+    ) {
       await this.deps.aiRepo
         .upsertCatalogSeed({
           kind: input.seedType === 'daily_taste' ? 'mood' : input.seedType,
@@ -1808,6 +1789,148 @@ Trả JSON chính xác:
     }
 
     return this.deps.aiRepo.resolveAction(ownerId, actionId, 'applied');
+  }
+
+  /**
+   * Returns clean, de-duplicated, up-to-date pending library-hygiene actions.
+   * Automatically dismisses legacy `fetch_missing_track` rows (moved to Discovery),
+   * stale actions whose target tracks were deleted or already renamed, and symmetric duplicate pairs.
+   */
+  async listActivePendingActions(ownerId: number): Promise<AiActionRecord[]> {
+    const [pending, libraryRes] = await Promise.all([
+      this.deps.aiRepo.listActions(ownerId, 'pending'),
+      this.deps.repo.listTracks({ viewerUserId: ownerId, onlyMine: true, page: 1, limit: 500 }),
+    ]);
+
+    const trackMap = new Map(libraryRes.items.map((t) => [t.id, t]));
+    const seenDupPairs = new Set<string>();
+    const active: AiActionRecord[] = [];
+
+    for (const act of pending) {
+      // Retire legacy blind `fetch_missing_track` rows from the approval inbox
+      if (act.actionType === 'fetch_missing_track') {
+        await this.deps.aiRepo.resolveAction(ownerId, act.id, 'dismissed');
+        continue;
+      }
+
+      if (act.actionType === 'rename_track') {
+        const track = act.trackId ? trackMap.get(act.trackId) : undefined;
+        const suggestedTitle = String(act.payloadJson?.suggestedTitle ?? '').trim();
+        const rawArtist = String(act.payloadJson?.suggestedArtist ?? '').trim();
+        const safeArtist = isPlausibleArtistName(rawArtist) ? rawArtist : null;
+
+        if (
+          !track ||
+          !suggestedTitle ||
+          track.title.toLowerCase() === suggestedTitle.toLowerCase()
+        ) {
+          await this.deps.aiRepo.resolveAction(ownerId, act.id, 'dismissed');
+          continue;
+        }
+
+        active.push({
+          ...act,
+          payloadJson: {
+            ...act.payloadJson,
+            currentTitle: track.title,
+            suggestedTitle,
+            suggestedArtist: safeArtist,
+          },
+          reason: `${track.title} → ${suggestedTitle}${safeArtist ? ` · ${safeArtist}` : ''}`,
+        });
+        continue;
+      }
+
+      if (act.actionType === 'remove_duplicate') {
+        const p = act.payloadJson ?? {};
+        const deleteId = Number(p.targetDeleteTrackId ?? act.trackId ?? 0);
+        const keepId = Number(p.keepTrackId ?? p.duplicateOfTrackId ?? 0);
+        // Handle legacy actions where trackId was the keep track and targetDeleteTrackId was dupTrack
+        const resolvedKeepId = keepId === deleteId ? Number(act.trackId ?? 0) : keepId;
+        const keepTrack = trackMap.get(resolvedKeepId);
+        const deleteTrack = trackMap.get(deleteId);
+
+        if (!keepTrack || !deleteTrack || keepTrack.id === deleteTrack.id) {
+          await this.deps.aiRepo.resolveAction(ownerId, act.id, 'dismissed');
+          continue;
+        }
+
+        const pairKey = [
+          Math.min(keepTrack.id, deleteTrack.id),
+          Math.max(keepTrack.id, deleteTrack.id),
+        ].join(':');
+        if (seenDupPairs.has(pairKey)) {
+          await this.deps.aiRepo.resolveAction(ownerId, act.id, 'dismissed');
+          continue;
+        }
+        seenDupPairs.add(pairKey);
+
+        const keepQuality = keepTrack.losslessKey ? 'Lossless' : 'Chuẩn';
+        const deleteQuality = deleteTrack.losslessKey ? 'Lossless' : 'Chuẩn';
+
+        active.push({
+          ...act,
+          payloadJson: {
+            ...p,
+            duplicateOfTrackId: keepTrack.id,
+            duplicateTitle: keepTrack.title,
+            keepTrackId: keepTrack.id,
+            keepTitle: keepTrack.title,
+            keepArtist: keepTrack.artists.map((a) => a.name).join(', ') || null,
+            keepQuality,
+            keepDurationMs: keepTrack.durationMs,
+            keepSourceType: keepTrack.sourceType,
+            targetDeleteTrackId: deleteTrack.id,
+            deleteTitle: deleteTrack.title,
+            deleteArtist: deleteTrack.artists.map((a) => a.name).join(', ') || null,
+            deleteQuality,
+            deleteDurationMs: deleteTrack.durationMs,
+            deleteSourceType: deleteTrack.sourceType,
+          },
+          reason: `Trùng bài "${keepTrack.title}" — giữ bản ${keepQuality}, xoá bản ${deleteQuality}.`,
+        });
+        continue;
+      }
+
+      // Other track-bound actions: prune if track was deleted
+      if (act.trackId && !trackMap.has(act.trackId)) {
+        await this.deps.aiRepo.resolveAction(ownerId, act.id, 'dismissed');
+        continue;
+      }
+
+      active.push(act);
+    }
+
+    return active;
+  }
+
+  async resolveActionsBatch(
+    ownerId: number,
+    mode: 'apply_safe' | 'dismiss_all',
+  ): Promise<{ processedCount: number; appliedIds: number[]; dismissedIds: number[] }> {
+    const active = await this.listActivePendingActions(ownerId);
+    const appliedIds: number[] = [];
+    const dismissedIds: number[] = [];
+
+    if (mode === 'dismiss_all') {
+      for (const act of active) {
+        const res = await this.dismissAction(ownerId, act.id);
+        if (res) dismissedIds.push(act.id);
+      }
+    } else {
+      // Safe batch apply: only reversible metadata cleanups (`rename_track`), NEVER bulk-delete tracks
+      for (const act of active) {
+        if (act.actionType !== 'rename_track') continue;
+        const res = await this.applyAction(ownerId, act.id);
+        if (res) appliedIds.push(act.id);
+      }
+    }
+
+    return {
+      processedCount: appliedIds.length + dismissedIds.length,
+      appliedIds,
+      dismissedIds,
+    };
   }
 
   async dismissAction(ownerId: number, actionId: number): Promise<AiActionRecord | null> {
