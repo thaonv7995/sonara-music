@@ -140,6 +140,7 @@ export interface AiRepository {
       'id' | 'status' | 'ingestedTrackId' | 'createdAt' | 'resolvedAt'
     >,
   ): Promise<AiDiscoveryItemRecord>;
+  clearPendingDiscoveryItems(ownerId: number): Promise<void>;
   listDiscoveryItems(ownerId: number, status?: AiDiscoveryStatus): Promise<AiDiscoveryItemRecord[]>;
   getDiscoveryItem(ownerId: number, itemId: number): Promise<AiDiscoveryItemRecord | null>;
   updateDiscoveryItem(
@@ -374,6 +375,12 @@ export class DrizzleAiRepository implements AiRepository {
     return row!;
   }
 
+  async clearPendingDiscoveryItems(ownerId: number): Promise<void> {
+    await this.db
+      .delete(aiDiscoveryItems)
+      .where(and(eq(aiDiscoveryItems.ownerId, ownerId), eq(aiDiscoveryItems.status, 'pending')));
+  }
+
   async listDiscoveryItems(
     ownerId: number,
     status?: AiDiscoveryStatus,
@@ -571,6 +578,15 @@ export class InMemoryAiRepository implements AiRepository {
     };
     this.discoveryList.unshift(record);
     return record;
+  }
+
+  async clearPendingDiscoveryItems(ownerId: number): Promise<void> {
+    for (let i = this.discoveryList.length - 1; i >= 0; i -= 1) {
+      const item = this.discoveryList[i];
+      if (item && item.ownerId === ownerId && item.status === 'pending') {
+        this.discoveryList.splice(i, 1);
+      }
+    }
   }
 
   async listDiscoveryItems(

@@ -1240,14 +1240,29 @@ Trả JSON:
     const artistCounts = new Map<string, number>();
     const moodCounts = new Map<string, number>();
 
+    const isCleanArtistName = (raw: string): boolean => {
+      const trimmed = raw.trim();
+      if (trimmed.length < 2 || trimmed.length > 34) return false;
+      if (
+        /(remix|tiktok|viral|lyrics?|official|m\/v|\bmv\b|mashup|version|cover|karaoke|beat|playlist|lofi|lo-fi|hour|1h|mix|video|audio|full\s*hd|4k|nhạc)/i.test(
+          trimmed,
+        )
+      ) {
+        return false;
+      }
+      return true;
+    };
+
     for (const track of allTracks) {
       if (track.artists.length > 0) {
         for (const a of track.artists) {
-          artistCounts.set(a.name, (artistCounts.get(a.name) ?? 0) + 1);
+          if (isCleanArtistName(a.name)) {
+            artistCounts.set(a.name, (artistCounts.get(a.name) ?? 0) + 1);
+          }
         }
       } else {
         const cleaned = cleanNoisyTrackTitle(track.title);
-        if (cleaned.extractedArtist) {
+        if (cleaned.extractedArtist && isCleanArtistName(cleaned.extractedArtist)) {
           artistCounts.set(
             cleaned.extractedArtist,
             (artistCounts.get(cleaned.extractedArtist) ?? 0) + 1,
@@ -1257,7 +1272,7 @@ Trả JSON:
     }
 
     for (const rev of reviews) {
-      if (rev.suggestedArtist) {
+      if (rev.suggestedArtist && isCleanArtistName(rev.suggestedArtist)) {
         artistCounts.set(rev.suggestedArtist, (artistCounts.get(rev.suggestedArtist) ?? 0) + 1);
       }
       for (const m of rev.moods) {
@@ -1336,6 +1351,9 @@ Trả JSON:
         tasteMatchScore: number;
         reason: string;
       }> = [];
+      const baseTitleKey = (raw: string) =>
+        normalizeSearchText(raw.replace(/\s*(\([^)]*\)|\[[^\]]*\])/g, ' ').trim());
+
       for (const r of json.results ?? []) {
         if (!r.trackName || !r.artistName) continue;
         if (seedType === 'artist' && normQuery.length >= 2) {
@@ -1344,7 +1362,7 @@ Trả JSON:
             continue;
           }
         }
-        const norm = normalizeSearchText(r.trackName);
+        const norm = baseTitleKey(r.trackName);
         if (!norm || seen.has(norm)) continue;
         seen.add(norm);
         const yearMatch = r.releaseDate?.match(/^(\d{4})/);
@@ -1378,23 +1396,32 @@ Trả JSON:
     const platform = input.platform ?? 'youtube';
     const limit = Math.min(10, Math.max(1, input.limit ?? 6));
 
+    // Replace previous pending discovery batch while remembering dismissed/ingested items forever
+    await this.deps.aiRepo.clearPendingDiscoveryItems(ownerId);
+
     const [settings, libraryRes, existingDiscovery] = await Promise.all([
       this.deps.aiRepo.getOrCreateSettings(ownerId),
       this.deps.repo.listTracks({ viewerUserId: ownerId, onlyMine: true, page: 1, limit: 500 }),
       this.deps.aiRepo.listDiscoveryItems(ownerId),
     ]);
 
-    // Strict dedup set: every normalized existing library track + already suggested/dismissed item
+    const baseTitleKey = (raw: string) =>
+      normalizeSearchText(raw.replace(/\s*(\([^)]*\)|\[[^\]]*\])/g, ' ').trim());
+
+    // Strict dedup set: every normalized existing library track + dismissed/ingested discovery items
     const excludedNorm = new Set<string>();
     const existingListPreview: string[] = [];
     for (const t of libraryRes.items) {
       const cleaned = cleanNoisyTrackTitle(t.title).cleanedTitle;
       excludedNorm.add(normalizeSearchText(t.title));
       excludedNorm.add(normalizeSearchText(cleaned));
+      excludedNorm.add(baseTitleKey(cleaned));
       existingListPreview.push(`${t.artists[0]?.name ? `${t.artists[0].name} - ` : ''}${cleaned}`);
     }
     for (const d of existingDiscovery) {
+      if (d.status === 'pending') continue;
       excludedNorm.add(normalizeSearchText(d.title));
+      excludedNorm.add(baseTitleKey(d.title));
       excludedNorm.add(normalizeSearchText(`${d.artistName} ${d.title}`));
     }
 
@@ -1453,12 +1480,25 @@ Trả JSON chính xác:
       );
     }
 
-    // Filter duplicates cleanly
+    // Filter duplicates cleanly (including variants like "(2018)" / "(Acoustic Version)" in the same batch)
+    const seenInBatch = new Set<string>();
     const dedupedProposals = rawProposals
       .filter((p) => {
         const normTitle = normalizeSearchText(p.title);
+        const normBase = baseTitleKey(p.title);
         const normBoth = normalizeSearchText(`${p.artistName} ${p.title}`);
-        return Boolean(normTitle) && !excludedNorm.has(normTitle) && !excludedNorm.has(normBoth);
+        if (
+          !normTitle ||
+          !normBase ||
+          excludedNorm.has(normTitle) ||
+          excludedNorm.has(normBase) ||
+          excludedNorm.has(normBoth) ||
+          seenInBatch.has(normBase)
+        ) {
+          return false;
+        }
+        seenInBatch.add(normBase);
+        return true;
       })
       .slice(0, limit);
 

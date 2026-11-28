@@ -904,6 +904,8 @@ public final class PlaybackController {
         }
         discoverySeedType = chosenType
         discoverySeedInput = chosenValue
+        discoveryCandidateChoices = [:]
+        aiDiscoveryItems = []
         isRunningAiJob = true
         defer { isRunningAiJob = false }
         do {
@@ -913,10 +915,10 @@ public final class PlaybackController {
                 platform: discoveryPlatform,
                 limit: 6
             )
+            aiDiscoveryItems = created
             statusBanner = created.isEmpty
                 ? "Không còn bài thiếu mới cho \"\(chosenValue)\"."
                 : "Tìm thấy \(created.count) bài mới cho \"\(chosenValue)\" chờ bạn duyệt tải!"
-            await refreshAiAssistantData()
         } catch {
             statusBanner = "Khám phá AI thất bại: \(error.localizedDescription)"
         }

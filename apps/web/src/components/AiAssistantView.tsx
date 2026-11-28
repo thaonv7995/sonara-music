@@ -55,6 +55,7 @@ export function AiAssistantView({
   const [searching, setSearching] = useState(false);
 
   const [seedInput, setSeedInput] = useState('');
+  const [activeSearchLabel, setActiveSearchLabel] = useState<string | null>(null);
   const [selectedCandidateMap, setSelectedCandidateMap] = useState<Record<number, number>>({});
   const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
   const [busyActionIds, setBusyActionIds] = useState<Set<number>>(new Set());
@@ -70,6 +71,9 @@ export function AiAssistantView({
       setOverview(ov);
       setSeeds(sd);
       setDiscoveryItems(items.items);
+      if (items.items[0]?.seedValue) {
+        setActiveSearchLabel(items.items[0].seedValue);
+      }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Không thể tải dữ liệu Trợ lý.', 'error');
     } finally {
@@ -102,7 +106,11 @@ export function AiAssistantView({
       return;
     }
     setSeedInput(query);
+    setActiveSearchLabel(query);
     setSearching(true);
+    setCheckedIds(new Set());
+    setSelectedCandidateMap({});
+    setDiscoveryItems([]);
     try {
       const res = await apiFetch<{ items: AiDiscoveryItem[] }>('/api/v2/ai/discovery/run', {
         method: 'POST',
@@ -113,12 +121,12 @@ export function AiAssistantView({
           limit: 6,
         }),
       });
+      setDiscoveryItems(res.items);
       if (res.items.length === 0) {
         onNotify(`Bạn đã có đủ các bài tiêu biểu của "${query}".`);
       } else {
         onNotify(`Tìm thấy ${res.items.length} bài mới cho "${query}" chờ bạn duyệt thêm.`);
       }
-      await loadAll();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Không thể tìm bài mới lúc này.', 'error');
     } finally {
@@ -390,61 +398,93 @@ export function AiAssistantView({
           </button>
         </form>
 
-        {/* Clean Single Row of Quick Suggestions */}
+        {/* Clean Wrapped Quick Suggestions (no clunky scrollbar) */}
         {quickChips.length > 0 && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            {quickChips.map((chip) => (
-              <button
-                key={`${chip.seedType}-${chip.value}`}
-                type="button"
-                disabled={searching}
-                onClick={() => void handleDiscover(chip.seedType, chip.value)}
-                className="shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                {chip.label}
-              </button>
-            ))}
+          <div className="flex flex-wrap items-center gap-2">
+            {quickChips.map((chip) => {
+              const isSelected = activeSearchLabel?.toLowerCase() === chip.value.toLowerCase();
+              return (
+                <button
+                  key={`${chip.seedType}-${chip.value}`}
+                  type="button"
+                  disabled={searching}
+                  onClick={() => void handleDiscover(chip.seedType, chip.value)}
+                  className="rounded-full border px-3.5 py-1.5 text-xs font-medium transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+                  style={
+                    isSelected
+                      ? {
+                          backgroundColor: 'var(--accent-soft)',
+                          borderColor: 'var(--accent)',
+                          color: 'var(--accent)',
+                        }
+                      : {
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-secondary)',
+                        }
+                  }
+                >
+                  {chip.label}
+                </button>
+              );
+            })}
           </div>
         )}
 
         {/* Discovery Results Ready to Approve */}
-        {discoveryItems.length > 0 ? (
+        {searching ? (
+          <div
+            className="flex items-center justify-center gap-2.5 rounded-2xl border py-14 text-xs"
+            style={{
+              backgroundColor: 'var(--bg-surface)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-secondary)',
+            }}
+          >
+            <Loader2 className="h-4 w-4 animate-spin" style={{ color: 'var(--accent)' }} />
+            <span>
+              Đang tìm bài hay còn thiếu cho <strong>{activeSearchLabel}</strong>...
+            </span>
+          </div>
+        ) : discoveryItems.length > 0 ? (
           <div className="space-y-3 pt-1">
-            {discoveryItems.length >= 2 && (
-              <div className="flex items-center justify-between px-1 text-xs">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (checkedIds.size === discoveryItems.length) {
-                      setCheckedIds(new Set());
-                    } else {
-                      setCheckedIds(new Set(discoveryItems.map((d) => d.id)));
-                    }
-                  }}
-                  className="font-medium hover:underline"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  {checkedIds.size === discoveryItems.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
-                </button>
-
-                {checkedIds.size > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-xs">
+              <div className="flex items-center gap-3">
+                {activeSearchLabel && (
+                  <span className="font-semibold">
+                    Gợi ý cho "{activeSearchLabel}" ({discoveryItems.length})
+                  </span>
+                )}
+                {discoveryItems.length >= 2 && (
                   <button
                     type="button"
-                    onClick={() => void handleApproveBatch()}
-                    className="inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold"
-                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+                    onClick={() => {
+                      if (checkedIds.size === discoveryItems.length) {
+                        setCheckedIds(new Set());
+                      } else {
+                        setCheckedIds(new Set(discoveryItems.map((d) => d.id)));
+                      }
+                    }}
+                    className="font-medium hover:underline"
+                    style={{ color: 'var(--text-secondary)' }}
                   >
-                    <CheckCheck className="h-3.5 w-3.5" />
-                    Thêm {checkedIds.size} bài đã chọn
+                    {checkedIds.size === discoveryItems.length ? 'Bỏ chọn tất cả' : 'Chọn tất cả'}
                   </button>
                 )}
               </div>
-            )}
+
+              {checkedIds.size > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void handleApproveBatch()}
+                  className="inline-flex items-center gap-1.5 rounded-full px-4 py-1.5 text-xs font-semibold"
+                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+                >
+                  <CheckCheck className="h-3.5 w-3.5" />
+                  Thêm {checkedIds.size} bài đã chọn
+                </button>
+              )}
+            </div>
 
             <div
               className="divide-y overflow-hidden rounded-2xl border"
