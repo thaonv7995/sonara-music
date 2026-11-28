@@ -26,6 +26,24 @@ export interface StreamDescriptor {
 const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
 const TOKEN_STORAGE_KEY = 'pm2.auth.tokens';
 
+/**
+ * Ensures relative or proxy-origin `/media/*` stream URLs always match the browser's
+ * current HTTPS origin when served behind an HTTPS reverse proxy (Nginx / Cloudflare),
+ * preventing `blocked:mixed-content` even if an external proxy omits `X-Forwarded-Proto`.
+ */
+export function resolveSameOriginMediaUrl(rawUrl: string): string {
+  if (API_BASE || typeof window === 'undefined') return rawUrl;
+  try {
+    const parsed = new URL(rawUrl, window.location.origin);
+    if (parsed.pathname.startsWith('/media/')) {
+      return `${window.location.origin}${parsed.pathname}${parsed.search}`;
+    }
+  } catch {
+    // Keep original URL if unparseable
+  }
+  return rawUrl;
+}
+
 export function loadSavedTokens(): { accessToken: string; refreshToken: string } | null {
   const raw = localStorage.getItem(TOKEN_STORAGE_KEY);
   if (!raw) return null;

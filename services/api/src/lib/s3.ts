@@ -16,6 +16,7 @@ export interface StoragePresigner {
     contentType: string;
     contentLength: number;
     expiresInSec?: number;
+    publicEndpoint?: string;
   }): Promise<{ uploadUrl: string; expiresInSec: number }>;
   deleteObject(objectKey: string): Promise<void>;
   deletePrefix(prefix: string): Promise<number>;
@@ -24,37 +25,59 @@ export interface StoragePresigner {
 /**
  * Standard S3-compatible Presigner (works with Garage, RustFS, MinIO, AWS S3, and Cloudflare R2).
  * Uses `s3Endpoint` for internal container-to-container calls (`ensureBucketExists`)
- * and `s3PublicEndpoint` so host browsers / iPhones receive reachable Presigned PUT URLs.
+ * and `s3PublicEndpoint` (or the incoming HTTPS reverse-proxy origin) so browsers / iPhones
+ * receive reachable SigV4 Presigned PUT URLs matching the active origin.
  */
 export class S3StoragePresigner implements StoragePresigner {
   private readonly internalClient: S3Client;
-  private readonly presignClient: S3Client;
+  private readonly defaultPublicEndpoint: string;
+  private readonly presignClients = new Map<string, S3Client>();
   private readonly bucket: string;
+  private readonly region: string;
+  private readonly forcePathStyle: boolean;
+  private readonly credentials: { accessKeyId: string; secretAccessKey: string };
 
   constructor(config: ApiConfig) {
     this.bucket = config.s3Bucket;
-    const credentials = {
+    this.region = config.s3Region;
+    this.forcePathStyle = config.s3ForcePathStyle;
+    this.defaultPublicEndpoint = config.s3PublicEndpoint.replace(/\/+$/, '');
+    this.credentials = {
       accessKeyId: config.s3AccessKey,
       secretAccessKey: config.s3SecretKey,
     };
 
     this.internalClient = new S3Client({
-      region: config.s3Region,
+      region: this.region,
       endpoint: config.s3Endpoint,
-      forcePathStyle: config.s3ForcePathStyle,
+      forcePathStyle: this.forcePathStyle,
       requestChecksumCalculation: 'WHEN_REQUIRED',
       responseChecksumValidation: 'WHEN_REQUIRED',
-      credentials,
+      credentials: this.credentials,
     });
 
-    this.presignClient = new S3Client({
-      region: config.s3Region,
-      endpoint: config.s3PublicEndpoint,
-      forcePathStyle: config.s3ForcePathStyle,
+    this.getPresignClient(this.defaultPublicEndpoint);
+  }
+
+  private getPresignClient(endpoint: string): S3Client {
+    const normalized = endpoint.replace(/\/+$/, '');
+    const cached = this.presignClients.get(normalized);
+    if (cached) return cached;
+
+    const client = new S3Client({
+      region: this.region,
+      endpoint: normalized,
+      forcePathStyle: this.forcePathStyle,
       requestChecksumCalculation: 'WHEN_REQUIRED',
       responseChecksumValidation: 'WHEN_REQUIRED',
-      credentials,
+      credentials: this.credentials,
     });
+    if (this.presignClients.size >= 16) {
+      const oldestKey = this.presignClients.keys().next().value;
+      if (oldestKey) this.presignClients.delete(oldestKey);
+    }
+    this.presignClients.set(normalized, client);
+    return client;
   }
 
   async ensureBucketExists(): Promise<void> {
@@ -70,6 +93,7 @@ export class S3StoragePresigner implements StoragePresigner {
     contentType: string;
     contentLength: number;
     expiresInSec?: number;
+    publicEndpoint?: string;
   }): Promise<{ uploadUrl: string; expiresInSec: number }> {
     const expiresInSec = params.expiresInSec ?? 900;
     const command = new PutObjectCommand({
@@ -78,7 +102,8 @@ export class S3StoragePresigner implements StoragePresigner {
       ContentType: params.contentType,
       ContentLength: params.contentLength,
     });
-    const uploadUrl = await getSignedUrl(this.presignClient, command, { expiresIn: expiresInSec });
+    const client = this.getPresignClient(params.publicEndpoint ?? this.defaultPublicEndpoint);
+    const uploadUrl = await getSignedUrl(client, command, { expiresIn: expiresInSec });
     return { uploadUrl, expiresInSec };
   }
 
@@ -127,10 +152,12 @@ export class MockStoragePresigner implements StoragePresigner {
     contentType: string;
     contentLength: number;
     expiresInSec?: number;
+    publicEndpoint?: string;
   }): Promise<{ uploadUrl: string; expiresInSec: number }> {
     const expiresInSec = params.expiresInSec ?? 900;
+    const base = (params.publicEndpoint ?? 'https://s3.mock.local').replace(/\/+$/, '');
     return {
-      uploadUrl: `https://s3.mock.local/music-media-v2/${params.objectKey}?X-Amz-Expires=${expiresInSec}`,
+      uploadUrl: `${base}/music-media-v2/${params.objectKey}?X-Amz-Expires=${expiresInSec}`,
       expiresInSec,
     };
   }

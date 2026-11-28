@@ -1,6 +1,11 @@
 import { type LyricLine, findActiveLyricIndex } from '@music/audio-core';
 import { create } from 'zustand';
-import { type StreamDescriptor, type WebTrackItem, apiFetch } from '../api/client.js';
+import {
+  type StreamDescriptor,
+  type WebTrackItem,
+  apiFetch,
+  resolveSameOriginMediaUrl,
+} from '../api/client.js';
 import { DualDeckAudioEngine } from '../audio/DualDeckEngine.js';
 
 interface PlayerStoreState {
@@ -78,7 +83,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     set({ currentTrack: track, queue, positionMs: 0, lyrics: [], activeLyricIdx: -1 });
 
     const stream = await apiFetch<StreamDescriptor>(`/api/v2/tracks/${track.id}/stream`);
-    await engine.loadAndPlay(stream.hlsMasterUrl, {
+    await engine.loadAndPlay(resolveSameOriginMediaUrl(stream.hlsMasterUrl), {
       loudnessLufs: stream.loudnessLufs,
       crossfadeSec: get().crossfadeSec,
     });

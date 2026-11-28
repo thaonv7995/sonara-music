@@ -425,4 +425,100 @@ describe('Core API v2 — End-to-End Integration', () => {
     expect(spec.components.schemas.StreamPlaybackDescriptor).toBeDefined();
     expect(spec.paths['/api/v2/tracks/{trackId}/stream'].get.operationId).toBe('getTrackStream');
   });
+
+  it('derives HTTPS media and presigned upload URLs dynamically behind a reverse proxy without needing domain in .env', async () => {
+    const config = loadConfig({
+      JWT_ACCESS_SECRET: 'test_jwt_secret_at_least_32_characters_long',
+      MEDIA_SIGNING_SECRET: 'test_hmac_media_secret_32_characters_long',
+      PUBLIC_API_URL: 'http://116.104.167.198:22795',
+      PUBLIC_MEDIA_URL: 'http://116.104.167.198:22795/media',
+      S3_PUBLIC_ENDPOINT: 'http://116.104.167.198:22795',
+      ALLOW_REGISTRATION: 'false',
+      ADMIN_EMAIL: 'admin@sonara.com',
+      ADMIN_PASSWORD: 'InitPassword1234',
+    });
+    const repo = new InMemoryMusicRepository();
+    await ensureBootstrapAdmin(repo, config);
+    const app = createApp({
+      config,
+      repo,
+      queues: new InMemoryQueueDispatcher(),
+      storage: new MockStoragePresigner(),
+      realtime: new RealtimeHub(),
+    });
+
+    const loginRes = await app.request('/api/v2/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ emailOrUsername: 'admin@sonara.com', password: 'InitPassword1234' }),
+    });
+    const { accessToken, user } = await loginRes.json();
+
+    const track = await repo.createTrack({
+      ownerId: user.id,
+      visibility: 'private',
+      title: 'HTTPS Proxy Stream Test',
+      status: 'ready',
+      sourceType: 'upload',
+      hlsCmafMasterKey: 'audio/cmaf/1/master.m3u8',
+      losslessKey: 'audio/master/1/lossless.alac.m4a',
+    });
+
+    // Case A: Nginx/Cloudflare sets X-Forwarded-Proto: https (forwarded by Caddy as X-Client-Proto)
+    const streamViaProxy = await app.request(`/api/v2/tracks/${track.id}/stream`, {
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        host: 'music.thaonv.site',
+        'x-client-proto': 'https',
+      },
+    });
+    expect(streamViaProxy.status).toBe(200);
+    const s1 = await streamViaProxy.json();
+    expect(s1.hlsMasterUrl).toMatch(/^https:\/\/music\.thaonv\.site\/media\/s\//);
+    expect(s1.losslessDirectUrl).toMatch(/^https:\/\/music\.thaonv\.site\/media\/s\//);
+
+    // Case B: Proxy omits X-Forwarded-Proto, fallback infers HTTPS from browser Referer/Origin
+    const streamViaReferer = await app.request(`/api/v2/tracks/${track.id}/stream`, {
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        host: 'music.thaonv.site',
+        'x-forwarded-proto': 'http',
+        referer: 'https://music.thaonv.site/',
+      },
+    });
+    expect(streamViaReferer.status).toBe(200);
+    const s2 = await streamViaReferer.json();
+    expect(s2.hlsMasterUrl).toMatch(/^https:\/\/music\.thaonv\.site\/media\/s\//);
+
+    // Case C: Presigned S3 PUT upload URL also switches to the active HTTPS proxy origin
+    const presignViaProxy = await app.request('/api/v2/ingest/presign', {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        'content-type': 'application/json',
+        host: 'music.thaonv.site',
+        'x-client-proto': 'https',
+      },
+      body: JSON.stringify({
+        fileName: 'track.flac',
+        mimeType: 'audio/flac',
+        fileSizeBytes: 1024,
+      }),
+    });
+    expect(presignViaProxy.status).toBe(200);
+    const p1 = await presignViaProxy.json();
+    expect(p1.uploadUrl).toMatch(/^https:\/\/music\.thaonv\.site\/music-media-v2\//);
+
+    // Case D: Minimal reverse proxy omits both Host and X-Forwarded-Proto (raw IP Host + HTTPS Referer)
+    const streamBareProxy = await app.request(`/api/v2/tracks/${track.id}/stream`, {
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        host: '116.104.167.198:22795',
+        referer: 'https://music.thaonv.site/library',
+      },
+    });
+    expect(streamBareProxy.status).toBe(200);
+    const s3 = await streamBareProxy.json();
+    expect(s3.hlsMasterUrl).toMatch(/^https:\/\/music\.thaonv\.site\/media\/s\//);
+  });
 });

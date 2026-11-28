@@ -1,6 +1,7 @@
 {
   servers {
     protocols h1 h2 h3
+    trusted_proxies static private_ranges 100.64.0.0/10
   }
 }
 
@@ -11,18 +12,29 @@
   handle /api/v2/events* {
     reverse_proxy api:8080 {
       flush_interval -1
+      header_up X-Client-Proto {http.request.header.X-Forwarded-Proto}
+      header_up X-Client-Host {http.request.header.X-Forwarded-Host}
     }
   }
 
   # Core API v2, OpenAPI spec & Scalar Docs
   handle /api/* {
-    reverse_proxy api:8080
+    reverse_proxy api:8080 {
+      header_up X-Client-Proto {http.request.header.X-Forwarded-Proto}
+      header_up X-Client-Host {http.request.header.X-Forwarded-Host}
+    }
   }
   handle /openapi.json {
-    reverse_proxy api:8080
+    reverse_proxy api:8080 {
+      header_up X-Client-Proto {http.request.header.X-Forwarded-Proto}
+      header_up X-Client-Host {http.request.header.X-Forwarded-Host}
+    }
   }
   handle /docs* {
-    reverse_proxy api:8080
+    reverse_proxy api:8080 {
+      header_up X-Client-Proto {http.request.header.X-Forwarded-Proto}
+      header_up X-Client-Host {http.request.header.X-Forwarded-Host}
+    }
   }
   handle /healthz {
     reverse_proxy api:8080

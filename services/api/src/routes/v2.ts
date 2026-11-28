@@ -66,13 +66,125 @@ type HonoEnv = {
   };
 };
 
-function serializeUser(u: UserEntity, config: ApiConfig) {
+type HeaderReader = {
+  req: {
+    header(name: string): string | undefined;
+  };
+};
+
+function firstHeaderToken(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const first = raw.split(',')[0]?.trim();
+  return first ? first : null;
+}
+
+function isIpOrLoopbackHost(host: string): boolean {
+  const bare = host
+    .replace(/^\[|\]$/g, '')
+    .replace(/:\d+$/, '')
+    .toLowerCase();
+  return bare === 'localhost' || /^(\d{1,3}\.){3}\d{1,3}$/.test(bare) || bare === '::1';
+}
+
+function isIpOrLoopbackHost(host: string): boolean {
+  const bare = host.replace(/^\[|\]$/g, '').replace(/:\d+$/, '').toLowerCase();
+  return bare === 'localhost' || /^(\d{1,3}\.){3}\d{1,3}$/.test(bare) || bare === '::1';
+}
+
+/**
+ * Resolves the external origin (`https://music.example.com` or `http://<ip>:22795`)
+ * that the caller actually reached, honoring upstream reverse proxies (Nginx, Cloudflare,
+ * Traefik, Caddy) as well as browser Origin/Referer headers so HTTPS clients never suffer
+ * mixed-content blocks on media or presigned upload URLs.
+ */
+function resolveRequestOrigin(c: HeaderReader, fallbackUrl: string): string | null {
+  const host =
+    firstHeaderToken(c.req.header('x-client-host')) ??
+    firstHeaderToken(c.req.header('x-forwarded-host')) ??
+    firstHeaderToken(c.req.header('host'));
+  if (!host) return null;
+
+  let proto: string | null = null;
+
+  for (const candidate of [
+    firstHeaderToken(c.req.header('x-client-proto')),
+    firstHeaderToken(c.req.header('x-forwarded-proto')),
+    firstHeaderToken(c.req.header('x-forwarded-scheme')),
+  ]) {
+    if (candidate === 'https' || candidate === 'http') {
+      proto = candidate;
+      break;
+    }
+  }
+
+  if (!proto) {
+    const cfVisitor = c.req.header('cf-visitor');
+    if (cfVisitor?.includes('"https"')) {
+      proto = 'https';
+    }
+  }
+
+  const reqHostname = host.replace(/:\d+$/, '').toLowerCase();
+  for (const refHeader of [c.req.header('origin'), c.req.header('referer')]) {
+    if (!refHeader) continue;
+    try {
+      const refUrl = new URL(refHeader);
+      if (refUrl.protocol === 'https:') {
+        if (refUrl.hostname.toLowerCase() === reqHostname || isIpOrLoopbackHost(host)) {
+          return refUrl.origin;
+        }
+      }
+    } catch {
+      // Ignore malformed Origin/Referer headers
+    }
+  }
+
+  if (!proto) {
+    try {
+      proto = new URL(fallbackUrl).protocol.replace(':', '');
+    } catch {
+      proto = 'http';
+    }
+  }
+
+  return `${proto}://${host}`;
+}
+
+function resolveMediaBaseUrl(c: HeaderReader, config: ApiConfig): string {
+  const requestOrigin = resolveRequestOrigin(c, config.publicMediaUrl);
+  if (!requestOrigin) return config.publicMediaUrl;
+  try {
+    const parsed = new URL(config.publicMediaUrl);
+    const mediaPath = parsed.pathname.replace(/\/+$/, '') || '/media';
+    return `${requestOrigin}${mediaPath}`;
+  } catch {
+    return `${requestOrigin}/media`;
+  }
+}
+
+function resolveS3PublicEndpoint(c: HeaderReader, config: ApiConfig): string {
+  const requestOrigin = resolveRequestOrigin(c, config.s3PublicEndpoint);
+  if (!requestOrigin) return config.s3PublicEndpoint;
+  try {
+    const apiOrigin = new URL(config.publicApiUrl).origin;
+    const s3Origin = new URL(config.s3PublicEndpoint).origin;
+    // Only follow the incoming request origin when using the built-in single-port gateway
+    if (apiOrigin === s3Origin) {
+      return requestOrigin;
+    }
+  } catch {
+    // Keep configured S3 endpoint when custom external bucket URL is set
+  }
+  return config.s3PublicEndpoint;
+}
+
+function serializeUser(u: UserEntity, config: ApiConfig, mediaBaseUrl = config.publicMediaUrl) {
   return {
     id: u.id,
     email: u.email,
     username: u.username,
     displayName: u.displayName,
-    avatarUrl: u.avatarKey ? `${config.publicMediaUrl}/${u.avatarKey}` : null,
+    avatarUrl: u.avatarKey ? `${mediaBaseUrl}/${u.avatarKey}` : null,
     role: u.role,
     storageQuotaBytes: u.storageQuotaBytes,
     preferences: u.preferences,
@@ -80,7 +192,7 @@ function serializeUser(u: UserEntity, config: ApiConfig) {
   };
 }
 
-function serializeTrack(t: TrackRecord, config: ApiConfig) {
+function serializeTrack(t: TrackRecord, config: ApiConfig, mediaBaseUrl = config.publicMediaUrl) {
   return {
     id: t.id,
     ownerId: t.ownerId,
@@ -94,7 +206,7 @@ function serializeTrack(t: TrackRecord, config: ApiConfig) {
     status: t.status,
     analysisStatus: t.analysisStatus,
     sourceType: t.sourceType,
-    artworkUrl: t.artworkKey ? `${config.publicMediaUrl}/${t.artworkKey}` : null,
+    artworkUrl: t.artworkKey ? `${mediaBaseUrl}/${t.artworkKey}` : null,
     blurhash: t.blurhash,
     isFavorite: t.isFavorite,
     hasSyncedLyrics: t.hasSyncedLyrics,
@@ -108,7 +220,7 @@ function serializeTrack(t: TrackRecord, config: ApiConfig) {
           introEndSec: t.audioFeatures.introEndSec,
           outroStartSec: t.audioFeatures.outroStartSec,
           waveformUrl: t.audioFeatures.waveformKey
-            ? `${config.publicMediaUrl}/${t.audioFeatures.waveformKey}`
+            ? `${mediaBaseUrl}/${t.audioFeatures.waveformKey}`
             : null,
           hasStems: Boolean(t.audioFeatures.stemsPrefixKey),
         }
@@ -674,19 +786,7 @@ export function createV2Router(deps: AppDependencies) {
       return c.json({ code: 'STREAM_NOT_READY', message: 'Track stream is not ready' }, 404);
     }
 
-    let mediaBaseUrl = deps.config.publicMediaUrl;
-    try {
-      const parsed = new URL(mediaBaseUrl);
-      if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
-        const reqHost = c.req.header('x-forwarded-host') ?? c.req.header('host');
-        if (reqHost) {
-          const reqProto = c.req.header('x-forwarded-proto') ?? parsed.protocol.replace(':', '');
-          mediaBaseUrl = `${reqProto}://${reqHost}${parsed.pathname.replace(/\/+$/, '')}`;
-        }
-      }
-    } catch {
-      // Keep configured mediaBaseUrl
-    }
+    const mediaBaseUrl = resolveMediaBaseUrl(c, deps.config);
 
     const prefix = path.posix.dirname(track.hlsCmafMasterKey);
     const signedHls = buildSignedMediaUrl({
@@ -926,6 +1026,7 @@ export function createV2Router(deps: AppDependencies) {
       objectKey,
       contentType: body.mimeType,
       contentLength: body.fileSizeBytes,
+      publicEndpoint: resolveS3PublicEndpoint(c, deps.config),
     });
 
     return c.json(
