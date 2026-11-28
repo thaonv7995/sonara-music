@@ -31,6 +31,7 @@ public actor MusicAPIClient {
     private let tokenVault: any TokenVault
     private let decoder = JSONDecoder()
     private let encoder = JSONEncoder()
+    private var activeRefreshTask: Task<Bool, Never>?
 
     public init(
         baseURL: URL,
@@ -383,7 +384,7 @@ public actor MusicAPIClient {
             throw MusicAPIError.serverError(statusCode: 0, message: "Invalid HTTP response")
         }
 
-        if http.statusCode == 401, authenticated, allowRetryOn401, try await attemptTokenRefresh() {
+        if http.statusCode == 401, authenticated, allowRetryOn401, await attemptTokenRefresh() {
             return try await request(
                 path: path,
                 method: method,
@@ -406,26 +407,42 @@ public actor MusicAPIClient {
         return try decoder.decode(T.self, from: data)
     }
 
-    private func attemptTokenRefresh() async throws -> Bool {
-        guard let tokens = await tokenVault.loadTokens() else { return false }
-        struct RefreshPayload: Encodable { let refreshToken: String }
-        do {
-            let rotated: AuthSessionResponse = try await request(
-                path: "/api/v2/auth/refresh",
-                method: "POST",
-                body: RefreshPayload(refreshToken: tokens.refreshToken),
-                authenticated: false,
-                allowRetryOn401: false
-            )
-            await tokenVault.saveTokens(
-                accessToken: rotated.accessToken,
-                refreshToken: rotated.refreshToken
-            )
-            return true
-        } catch {
-            await tokenVault.clearTokens()
-            return false
+    /// Single-flight token refresh coalescing: concurrent 401 requests await the exact same
+    /// rotation call so single-use refresh tokens are never raced or accidentally cleared.
+    private func attemptTokenRefresh() async -> Bool {
+        if let inFlight = activeRefreshTask {
+            return await inFlight.value
         }
+
+        let task = Task<Bool, Never> {
+            guard let tokens = await self.tokenVault.loadTokens() else { return false }
+            struct RefreshPayload: Encodable { let refreshToken: String }
+            do {
+                let rotated: AuthSessionResponse = try await self.request(
+                    path: "/api/v2/auth/refresh",
+                    method: "POST",
+                    body: RefreshPayload(refreshToken: tokens.refreshToken),
+                    authenticated: false,
+                    allowRetryOn401: false
+                )
+                await self.tokenVault.saveTokens(
+                    accessToken: rotated.accessToken,
+                    refreshToken: rotated.refreshToken
+                )
+                return true
+            } catch MusicAPIError.unauthorized {
+                await self.tokenVault.clearTokens()
+                return false
+            } catch {
+                // Keep saved tokens intact on transient offline / timeout errors
+                return false
+            }
+        }
+
+        activeRefreshTask = task
+        let result = await task.value
+        activeRefreshTask = nil
+        return result
     }
 }
 

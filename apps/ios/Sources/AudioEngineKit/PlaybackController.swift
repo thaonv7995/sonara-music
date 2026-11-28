@@ -46,6 +46,7 @@ public final class PlaybackController {
     public var serverUrlInput: String = ""
     public var authEmailOrUser: String = ""
     public var authPassword: String = ""
+    public var rememberCredentials: Bool = UserDefaults.standard.object(forKey: "pm_remember_credentials") as? Bool ?? true
     public var currentPasswordInput: String = ""
     public var newPasswordInput: String = ""
     public var confirmPasswordInput: String = ""
@@ -97,6 +98,14 @@ public final class PlaybackController {
         } else {
             self.isAuthenticated = false
             self.authState = .checking
+        }
+
+        // Pre-fill saved login credentials from Apple Keychain if the user enabled Remember Login
+        if self.rememberCredentials,
+           let savedCreds = KeychainTokenVault.loadRememberedCredentials()
+        {
+            self.authEmailOrUser = savedCreds.emailOrUsername
+            self.authPassword = savedCreds.password
         }
 
         configureAppleAudioSession()
@@ -257,24 +266,43 @@ public final class PlaybackController {
         }
     }
 
+    public func setRememberCredentials(_ enabled: Bool) {
+        rememberCredentials = enabled
+        UserDefaults.standard.set(enabled, forKey: "pm_remember_credentials")
+        if !enabled {
+            KeychainTokenVault.clearRememberedCredentials()
+        }
+    }
+
     public func submitAuth() async {
         let cleanedUrl = serverUrlInput.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cleanedUrl.isEmpty, let parsedUrl = URL(string: cleanedUrl) {
             await apiClient.setBaseURL(parsedUrl)
             UserDefaults.standard.set(cleanedUrl, forKey: "pm_server_url")
         }
+        let cleanedEmail = authEmailOrUser.trimmingCharacters(in: .whitespacesAndNewlines)
+        let enteredPassword = authPassword
         do {
             let session = try await apiClient.login(
-                emailOrUsername: authEmailOrUser.trimmingCharacters(in: .whitespacesAndNewlines),
-                password: authPassword,
+                emailOrUsername: cleanedEmail,
+                password: enteredPassword,
                 deviceName: deviceName
             )
             currentUser = session.user
             cacheUserProfile(session.user)
+            UserDefaults.standard.set(rememberCredentials, forKey: "pm_remember_credentials")
+            if rememberCredentials {
+                KeychainTokenVault.saveRememberedCredentials(
+                    emailOrUsername: cleanedEmail,
+                    password: enteredPassword
+                )
+            } else {
+                KeychainTokenVault.clearRememberedCredentials()
+                authPassword = ""
+            }
             isAuthenticated = true
             authState = .authenticated
             statusBanner = nil
-            authPassword = ""
             await refreshAllTabs()
         } catch {
             statusBanner = error.localizedDescription
@@ -310,11 +338,21 @@ public final class PlaybackController {
         defer { isUpdatingPassword = false }
 
         do {
+            let updatedPassword = newPasswordInput
             let session = try await apiClient.changePassword(
                 currentPassword: currentPasswordInput,
-                newPassword: newPasswordInput
+                newPassword: updatedPassword
             )
             currentUser = session.user
+            cacheUserProfile(session.user)
+            if rememberCredentials {
+                KeychainTokenVault.saveRememberedCredentials(
+                    emailOrUsername: session.user.email,
+                    password: updatedPassword
+                )
+                authEmailOrUser = session.user.email
+                authPassword = updatedPassword
+            }
             currentPasswordInput = ""
             newPasswordInput = ""
             confirmPasswordInput = ""
@@ -346,6 +384,12 @@ public final class PlaybackController {
         authState = .unauthenticated
         offlineBypassEnabled = false
         currentUser = nil
+        if rememberCredentials, let savedCreds = KeychainTokenVault.loadRememberedCredentials() {
+            authEmailOrUser = savedCreds.emailOrUsername
+            authPassword = savedCreds.password
+        } else {
+            authPassword = ""
+        }
     }
 
     private func cacheUserProfile(_ profile: UserProfile) {

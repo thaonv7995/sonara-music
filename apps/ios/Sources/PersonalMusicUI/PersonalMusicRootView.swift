@@ -90,10 +90,31 @@ public struct PersonalMusicRootView: View {
                                 #if os(iOS)
                                 .textInputAutocapitalization(.never)
                                 .keyboardType(.emailAddress)
+                                .textContentType(.username)
                                 #endif
 
                             SecureField("Mật khẩu", text: $player.authPassword)
                                 .textFieldStyle(.roundedBorder)
+                                #if os(iOS)
+                                .textContentType(.password)
+                                #endif
+
+                            Button {
+                                player.setRememberCredentials(!player.rememberCredentials)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Image(systemName: player.rememberCredentials ? "checkmark.square.fill" : "square")
+                                        .font(.body)
+                                        .foregroundStyle(player.rememberCredentials ? theme.accentColor : .white.opacity(0.65))
+                                    Text("Lưu thông tin đăng nhập")
+                                        .font(.footnote.weight(.medium))
+                                        .foregroundStyle(.white.opacity(0.88))
+                                    Spacer()
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 2)
                         }
 
                         if let banner = player.statusBanner {

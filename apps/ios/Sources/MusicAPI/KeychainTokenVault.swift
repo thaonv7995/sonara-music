@@ -37,6 +37,78 @@ public actor KeychainTokenVault: TokenVault {
         return SecItemCopyMatching(query as CFDictionary, nil) == errSecSuccess
     }
 
+    /// Saves login credentials securely inside Apple Keychain when the user enables "Lưu thông tin đăng nhập".
+    public static func saveRememberedCredentials(
+        emailOrUsername: String,
+        password: String,
+        service: String = "site.thaonv.music.auth.v2",
+        accessGroup: String? = nil
+    ) {
+        struct RememberedPair: Codable {
+            let emailOrUsername: String
+            let password: String
+        }
+        guard let encoded = try? JSONEncoder().encode(
+            RememberedPair(emailOrUsername: emailOrUsername, password: password)
+        ) else { return }
+
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: "remembered_credentials",
+        ]
+        if let accessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+        SecItemDelete(query as CFDictionary)
+        query[kSecValueData as String] = encoded
+        query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        SecItemAdd(query as CFDictionary, nil)
+    }
+
+    public static func loadRememberedCredentials(
+        service: String = "site.thaonv.music.auth.v2",
+        accessGroup: String? = nil
+    ) -> (emailOrUsername: String, password: String)? {
+        struct RememberedPair: Codable {
+            let emailOrUsername: String
+            let password: String
+        }
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: "remembered_credentials",
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        if let accessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let data = result as? Data,
+              let decoded = try? JSONDecoder().decode(RememberedPair.self, from: data)
+        else {
+            return nil
+        }
+        return (decoded.emailOrUsername, decoded.password)
+    }
+
+    public static func clearRememberedCredentials(
+        service: String = "site.thaonv.music.auth.v2",
+        accessGroup: String? = nil
+    ) {
+        var query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: "remembered_credentials",
+        ]
+        if let accessGroup {
+            query[kSecAttrAccessGroup as String] = accessGroup
+        }
+        SecItemDelete(query as CFDictionary)
+    }
+
     public func loadTokens() -> (accessToken: String, refreshToken: String)? {
         guard let data = readData(account: "session_tokens"),
               let decoded = try? JSONDecoder().decode(StoredPair.self, from: data)

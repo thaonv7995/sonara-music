@@ -71,6 +71,42 @@ export async function computeFileSha256Hex(file: File): Promise<string> {
     .join('');
 }
 
+let inFlightRefresh: Promise<boolean> | null = null;
+
+async function refreshTokensSingleFlight(): Promise<boolean> {
+  if (inFlightRefresh) return inFlightRefresh;
+
+  inFlightRefresh = (async () => {
+    const tokens = loadSavedTokens();
+    if (!tokens?.refreshToken) return false;
+    try {
+      const refreshRes = await fetch(`${API_BASE}/api/v2/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: tokens.refreshToken }),
+      });
+      if (refreshRes.ok) {
+        const session = (await refreshRes.json()) as {
+          accessToken: string;
+          refreshToken: string;
+        };
+        saveTokens({ accessToken: session.accessToken, refreshToken: session.refreshToken });
+        return true;
+      }
+      if (refreshRes.status === 401) {
+        saveTokens(null);
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      inFlightRefresh = null;
+    }
+  })();
+
+  return inFlightRefresh;
+}
+
 export async function apiFetch<T>(
   path: string,
   init: RequestInit = {},
@@ -87,20 +123,10 @@ export async function apiFetch<T>(
 
   const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
   if (res.status === 401 && retryOn401 && tokens?.refreshToken) {
-    const refreshRes = await fetch(`${API_BASE}/api/v2/auth/refresh`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ refreshToken: tokens.refreshToken }),
-    });
-    if (refreshRes.ok) {
-      const session = (await refreshRes.json()) as {
-        accessToken: string;
-        refreshToken: string;
-      };
-      saveTokens({ accessToken: session.accessToken, refreshToken: session.refreshToken });
+    const refreshed = await refreshTokensSingleFlight();
+    if (refreshed) {
       return apiFetch<T>(path, init, false);
     }
-    saveTokens(null);
   }
 
   if (!res.ok) {
