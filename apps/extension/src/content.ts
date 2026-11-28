@@ -69,7 +69,13 @@ const MODAL_ID = 'sonara-batch-playlist-modal';
 const TOAST_ID = 'sonara-toast-banner';
 
 const SONARA_ICON_SVG =
-  '<svg width="18" height="18" viewBox="0 0 64 64" fill="none" style="flex-shrink:0;border-radius:4px;"><defs><linearGradient id="sb" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FF2E55"/><stop offset="100%" stop-color="#350E36"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#sb)"/><path d="M16 23.5C13.5 28.5 13.5 35.5 16 40.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M48 23.5C50.5 28.5 50.5 35.5 48 40.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M27.5 41.5V22.8L40 20.2V38.2" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M27.5 26.8L40 24.2" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/><ellipse cx="24.5" cy="42.2" rx="4.6" ry="3.6" transform="rotate(-14 24.5 42.2)" fill="#fff"/><ellipse cx="37" cy="39.2" rx="4.6" ry="3.6" transform="rotate(-14 37 39.2)" fill="#fff"/></svg>';
+  '<svg width="20" height="20" viewBox="0 0 64 64" fill="none" style="display:block;flex-shrink:0;border-radius:5px;"><defs><linearGradient id="sb" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FF2E55"/><stop offset="100%" stop-color="#350E36"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#sb)"/><path d="M16 23.5C13.5 28.5 13.5 35.5 16 40.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M48 23.5C50.5 28.5 50.5 35.5 48 40.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M27.5 41.5V22.8L40 20.2V38.2" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M27.5 26.8L40 24.2" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/><ellipse cx="24.5" cy="42.2" rx="4.6" ry="3.6" transform="rotate(-14 24.5 42.2)" fill="#fff"/><ellipse cx="37" cy="39.2" rx="4.6" ry="3.6" transform="rotate(-14 37 39.2)" fill="#fff"/></svg>';
+
+const PLAYLIST_ICON_SVG =
+  '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block;"><path d="M21 15V6"/><path d="M18.5 18a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/><path d="M12 12H3"/><path d="M16 6H3"/><path d="M12 18H3"/></svg>';
+
+const CHECK_BADGE_HTML =
+  '<span style="position:absolute;right:-2px;bottom:-2px;width:14px;height:14px;border-radius:999px;background:#10b981;color:#fff;display:flex;align-items:center;justify-content:center;font-size:9px;font-weight:800;box-shadow:0 1px 4px rgba(0,0,0,0.45);">✓</span>';
 
 let activeTheme: DockThemeColors = THEME_MAP.obsidian!;
 let mountTimerIds: number[] = [];
@@ -411,35 +417,31 @@ function buildActionButtons(mode: 'youtube' | 'soundcloud' | 'floating'): {
     });
   }
 
-  const heightPx = mode === 'youtube' ? '36px' : mode === 'soundcloud' ? '32px' : '38px';
-  const radiusPx = mode === 'soundcloud' ? '16px' : '18px';
-  const fontSizePx = mode === 'soundcloud' ? '12px' : '13px';
+  const sizePx = mode === 'youtube' ? '36px' : mode === 'soundcloud' ? '32px' : '42px';
 
-  const styleButton = (btn: HTMLButtonElement, primary = false) => {
+  const styleIconButton = (btn: HTMLButtonElement, primary = false) => {
     Object.assign(btn.style, {
+      position: 'relative',
       display: 'inline-flex',
       alignItems: 'center',
-      gap: '7px',
-      height: heightPx,
-      padding: '0 14px',
-      borderRadius: radiusPx,
-      border: `1px solid ${primary ? activeTheme.accent : activeTheme.border}`,
+      justifyContent: 'center',
+      width: sizePx,
+      height: sizePx,
+      padding: '0',
+      borderRadius: '9999px',
+      border: `1.5px solid ${primary ? activeTheme.accent : activeTheme.border}`,
       background: primary ? activeTheme.accent : activeTheme.surface,
       backdropFilter: mode === 'floating' ? 'blur(18px)' : 'none',
       color: primary ? activeTheme.accentContrast : activeTheme.text,
-      fontSize: fontSizePx,
-      fontWeight: '600',
-      lineHeight: '1',
-      whiteSpace: 'nowrap',
       cursor: 'pointer',
       boxShadow: mode === 'floating' ? '0 10px 26px rgba(0,0,0,0.35)' : 'none',
       transition: 'transform 0.14s ease, opacity 0.14s ease, border-color 0.2s ease',
     });
     btn.addEventListener('mouseenter', () => {
-      btn.style.opacity = '0.9';
+      btn.style.transform = 'scale(1.06)';
     });
     btn.addEventListener('mouseleave', () => {
-      btn.style.opacity = '1';
+      btn.style.transform = 'scale(1)';
     });
   };
 
@@ -449,13 +451,16 @@ function buildActionButtons(mode: 'youtube' | 'soundcloud' | 'floating'): {
 
   const mainBtn = document.createElement('button');
   mainBtn.type = 'button';
-  styleButton(mainBtn, false);
+  styleIconButton(mainBtn, false);
 
-  const setMainLabel = (text: string) => {
-    mainBtn.innerHTML = `${SONARA_ICON_SVG}<span>${text}</span>`;
+  const setIconState = (tooltip: string, saved = false, loading = false) => {
+    mainBtn.title = tooltip;
+    mainBtn.setAttribute('aria-label', tooltip);
+    mainBtn.style.opacity = loading ? '0.62' : '1';
+    mainBtn.innerHTML = saved ? `${SONARA_ICON_SVG}${CHECK_BADGE_HTML}` : SONARA_ICON_SVG;
   };
 
-  setMainLabel('Sonara...');
+  setIconState('Đang kiểm tra Sonara...', false, true);
   wrapper.appendChild(mainBtn);
 
   chrome.runtime.sendMessage(
@@ -468,13 +473,13 @@ function buildActionButtons(mode: 'youtube' | 'soundcloud' | 'floating'): {
         mainBtn.style.borderColor = activeTheme.border;
       }
       if (res?.exists) {
-        setMainLabel('Đã có trong Sonara');
+        setIconState('Đã có trong thư viện Sonara', true, false);
         mainBtn.style.borderColor = '#10b981';
-        mainBtn.style.color = '#10b981';
       } else if (res?.authenticated === false) {
-        setMainLabel('Đăng nhập Sonara');
+        setIconState('Đăng nhập tiện ích Sonara', false, false);
+        mainBtn.style.borderColor = activeTheme.border;
       } else {
-        setMainLabel('Lưu vào Sonara');
+        setIconState('Lưu vào thư viện Sonara', false, false);
         mainBtn.style.borderColor = activeTheme.accent;
       }
     },
@@ -483,7 +488,7 @@ function buildActionButtons(mode: 'youtube' | 'soundcloud' | 'floating'): {
   mainBtn.addEventListener('click', () => {
     if (mainBtn.dataset.loading === '1') return;
     mainBtn.dataset.loading = '1';
-    setMainLabel('Đang lưu...');
+    setIconState('Đang lưu vào Sonara...', false, true);
 
     chrome.runtime.sendMessage(
       {
@@ -494,9 +499,8 @@ function buildActionButtons(mode: 'youtube' | 'soundcloud' | 'floating'): {
       (resp: { ok?: boolean; error?: string; data?: { status?: string } }) => {
         delete mainBtn.dataset.loading;
         if (resp?.ok) {
-          setMainLabel('Đã lưu vào Sonara');
+          setIconState('Đã lưu vào thư viện Sonara', true, false);
           mainBtn.style.borderColor = '#10b981';
-          mainBtn.style.color = '#10b981';
           showToast(
             resp.data?.status === 'already_ready'
               ? 'Bài hát này đã có sẵn trong thư viện Sonara.'
@@ -504,7 +508,7 @@ function buildActionButtons(mode: 'youtube' | 'soundcloud' | 'floating'): {
             'success',
           );
         } else {
-          setMainLabel('Lưu vào Sonara');
+          setIconState('Lưu vào thư viện Sonara', false, false);
           showToast(resp?.error || 'Vui lòng mở tiện ích Sonara để đăng nhập trước.', 'error');
         }
       },
@@ -528,26 +532,32 @@ function attachPlaylistButtonIfAvailable(
     const batchBtn = document.createElement('button');
     batchBtn.type = 'button';
     batchBtn.dataset.sonaraBatch = '1';
-    const heightPx = mode === 'youtube' ? '36px' : mode === 'soundcloud' ? '32px' : '38px';
-    const radiusPx = mode === 'soundcloud' ? '16px' : '18px';
+    const sizePx = mode === 'youtube' ? '36px' : mode === 'soundcloud' ? '32px' : '42px';
     Object.assign(batchBtn.style, {
+      position: 'relative',
       display: 'inline-flex',
       alignItems: 'center',
-      gap: '6px',
-      height: heightPx,
-      padding: '0 14px',
-      borderRadius: radiusPx,
-      border: `1px solid ${activeTheme.accent}`,
+      justifyContent: 'center',
+      width: sizePx,
+      height: sizePx,
+      padding: '0',
+      borderRadius: '9999px',
+      border: `1.5px solid ${activeTheme.accent}`,
       background: activeTheme.accent,
       color: activeTheme.accentContrast,
-      fontSize: mode === 'soundcloud' ? '12px' : '13px',
-      fontWeight: '700',
-      lineHeight: '1',
-      whiteSpace: 'nowrap',
       cursor: 'pointer',
       boxShadow: mode === 'floating' ? '0 10px 26px rgba(0,0,0,0.35)' : 'none',
+      transition: 'transform 0.14s ease',
     });
-    batchBtn.textContent = `Lưu Playlist (${playlistItems.length})`;
+    batchBtn.title = `Lưu Playlist (${playlistItems.length} bài) vào Sonara`;
+    batchBtn.setAttribute('aria-label', batchBtn.title);
+    batchBtn.innerHTML = `${PLAYLIST_ICON_SVG}<span style="position:absolute;top:-4px;right:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:999px;background:#111114;color:#fff;border:1px solid rgba(255,255,255,0.22);display:flex;align-items:center;justify-content:center;font-size:9.5px;font-weight:700;">${playlistItems.length}</span>`;
+    batchBtn.addEventListener('mouseenter', () => {
+      batchBtn.style.transform = 'scale(1.06)';
+    });
+    batchBtn.addEventListener('mouseleave', () => {
+      batchBtn.style.transform = 'scale(1)';
+    });
     batchBtn.addEventListener('click', () => openBatchModal(playlistItems));
     wrapper.appendChild(batchBtn);
   }, 1100);
