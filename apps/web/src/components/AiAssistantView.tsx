@@ -669,7 +669,7 @@ export function AiAssistantView({
           {/* Auto-Suggestion Popover */}
           {showSuggestions && (suggestions.length > 0 || seedInput.trim().length > 0) && (
             <div
-              className="absolute right-0 left-0 z-30 mt-2 max-h-80 overflow-y-auto rounded-2xl border p-1.5 shadow-2xl"
+              className="pm-popover-enter absolute right-0 left-0 z-30 mt-2 max-h-80 origin-top overflow-y-auto rounded-2xl border p-1.5 shadow-2xl backdrop-blur-xl"
               style={{
                 backgroundColor: 'var(--bg-surface)',
                 borderColor: 'var(--border-strong)',
@@ -778,17 +778,37 @@ export function AiAssistantView({
         {/* Discovery Results Ready to Approve */}
         {searching ? (
           <div
-            className="flex items-center justify-center gap-2.5 rounded-2xl border py-14 text-xs"
+            className="divide-y overflow-hidden rounded-2xl border"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-subtle)',
-              color: 'var(--text-secondary)',
             }}
           >
-            <Loader2 className="h-4 w-4 animate-spin" style={{ color: 'var(--accent)' }} />
-            <span>
-              Đang tìm bài hay còn thiếu cho <strong>{activeSearchLabel}</strong>...
-            </span>
+            <div
+              className="flex items-center gap-2 px-4 py-3 text-xs"
+              style={{ color: 'var(--text-secondary)', borderColor: 'var(--border-subtle)' }}
+            >
+              <Loader2 className="h-3.5 w-3.5 animate-spin" style={{ color: 'var(--accent)' }} />
+              <span>
+                Đang tìm bài hay còn thiếu cho <strong>{activeSearchLabel}</strong>...
+              </span>
+            </div>
+            {[0, 1, 2, 3].map((sk) => (
+              <div
+                key={`disc-skeleton-${sk}`}
+                className="flex items-center justify-between gap-4 p-4"
+                style={{ borderColor: 'var(--border-subtle)' }}
+              >
+                <div className="flex flex-1 items-center gap-3.5">
+                  <div className="pm-shimmer h-12 w-12 shrink-0 rounded-xl" />
+                  <div className="flex-1 space-y-2">
+                    <div className="pm-shimmer h-3.5 w-48 max-w-[65%] rounded-full" />
+                    <div className="pm-shimmer h-2.5 w-32 max-w-[45%] rounded-full" />
+                  </div>
+                </div>
+                <div className="pm-shimmer h-8 w-20 shrink-0 rounded-full" />
+              </div>
+            ))}
           </div>
         ) : discoveryItems.length > 0 ? (
           <div className="space-y-3 pt-1">
@@ -837,15 +857,20 @@ export function AiAssistantView({
                 borderColor: 'var(--border-subtle)',
               }}
             >
-              {discoveryItems.map((item) => {
+              {discoveryItems.map((item, itemIdx) => {
                 const chosenIdx = selectedCandidateMap[item.id] ?? item.selectedCandidateIdx ?? 0;
                 const activeCandidate = item.candidates[chosenIdx];
                 const isChecked = checkedIds.has(item.id);
                 return (
                   <div
                     key={item.id}
-                    className="flex flex-col gap-3 p-4 transition hover:bg-[var(--bg-hover)] sm:flex-row sm:items-center sm:justify-between"
-                    style={{ borderColor: 'var(--border-subtle)' }}
+                    className="pm-stagger group flex flex-col gap-3 p-4 transition hover:bg-[var(--bg-hover)] sm:flex-row sm:items-center sm:justify-between"
+                    style={
+                      {
+                        '--i': itemIdx,
+                        borderColor: 'var(--border-subtle)',
+                      } as React.CSSProperties
+                    }
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3.5">
                       <input
@@ -863,12 +888,14 @@ export function AiAssistantView({
                       />
 
                       {activeCandidate?.thumbnailUrl ? (
-                        <img
-                          src={activeCandidate.thumbnailUrl}
-                          alt={item.title}
-                          className="h-12 w-12 shrink-0 rounded-xl object-cover"
-                          loading="lazy"
-                        />
+                        <div className="h-12 w-12 shrink-0 overflow-hidden rounded-xl">
+                          <img
+                            src={activeCandidate.thumbnailUrl}
+                            alt={item.title}
+                            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            loading="lazy"
+                          />
+                        </div>
                       ) : (
                         <div
                           className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white"

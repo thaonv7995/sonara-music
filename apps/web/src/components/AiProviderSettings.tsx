@@ -454,7 +454,8 @@ export function AiProviderSettings({
       {/* Single Focused Provider Card */}
       {activeProvider && activeMeta && (
         <div
-          className="space-y-4 rounded-2xl border p-5 transition"
+          key={activeProvider.id}
+          className="pm-view-enter space-y-4 rounded-2xl border p-5 transition"
           style={{
             backgroundColor: 'var(--bg-canvas)',
             borderColor: 'var(--border-subtle)',
@@ -852,7 +853,7 @@ export function AiProviderSettings({
       {/* Shared In-UI CLI Login Modal (OpenDocs parity) */}
       {activeLoginProvider && loginState && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md"
+          className="pm-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-md"
           onClick={(e) => {
             if (e.target === e.currentTarget) void handleCloseLoginModal();
           }}
@@ -861,7 +862,7 @@ export function AiProviderSettings({
           }}
         >
           <div
-            className="w-full max-w-lg rounded-3xl border p-6 shadow-2xl"
+            className="pm-modal-enter w-full max-w-lg rounded-3xl border p-6 shadow-2xl"
             style={{
               backgroundColor: 'var(--bg-surface)',
               borderColor: 'var(--border-strong)',

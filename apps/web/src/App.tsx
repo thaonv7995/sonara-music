@@ -130,6 +130,7 @@ export function App() {
     currentTrack,
     isPlaying,
     playTrack,
+    togglePlay,
     seekTo,
     handleTrackDeleted,
     reloadCurrentLyrics,
@@ -151,17 +152,35 @@ export function App() {
     applyTheme(theme);
   }, [theme]);
 
-  // Global Cmd+K / Ctrl+K shortcut
+  // Global Cmd+K / Ctrl+K shortcut & Spacebar play/pause when not typing
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setShowCommandPalette((v) => !v);
+        return;
+      }
+      if (e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName;
+        if (
+          tag === 'INPUT' ||
+          tag === 'TEXTAREA' ||
+          tag === 'SELECT' ||
+          tag === 'BUTTON' ||
+          target?.isContentEditable
+        ) {
+          return;
+        }
+        if (currentTrack) {
+          e.preventDefault();
+          togglePlay();
+        }
       }
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, []);
+  }, [currentTrack, togglePlay]);
 
   const refreshAllData = useCallback(async () => {
     const params = new URLSearchParams();
@@ -532,9 +551,11 @@ export function App() {
           <button
             type="button"
             onClick={() => setSection('home')}
-            className="flex items-center gap-3 rounded-xl px-2 py-1 text-left"
+            className="group flex items-center gap-3 rounded-xl px-2 py-1 text-left transition hover:bg-[var(--bg-hover)]"
           >
-            <SonaraBrandMark size={36} />
+            <span className="transition-transform duration-200 group-hover:scale-105">
+              <SonaraBrandMark size={36} />
+            </span>
             <div>
               <p className="text-sm font-extrabold tracking-tight">Sonara</p>
               <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
@@ -560,13 +581,19 @@ export function App() {
                   key={id}
                   type="button"
                   onClick={() => setSection(id)}
-                  className="flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition"
+                  className="pm-press relative flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold hover:bg-[var(--bg-hover)]"
                   style={
                     active
                       ? { backgroundColor: 'var(--bg-active)', color: 'var(--accent)' }
                       : { color: 'var(--text-secondary)' }
                   }
                 >
+                  {active && (
+                    <span
+                      className="absolute top-1/2 left-1 h-4 w-1 -translate-y-1/2 rounded-full"
+                      style={{ backgroundColor: 'var(--accent)' }}
+                    />
+                  )}
                   <span className="flex items-center gap-3">
                     <Icon className="h-4 w-4" />
                     <span>{label}</span>
@@ -741,25 +768,32 @@ export function App() {
         </header>
 
         <main className="relative mx-auto max-w-6xl px-5 pt-7 pb-10 lg:px-8">
-          {/* Toast Notification */}
+          {/* Floating Glass Toast Notification (zero layout shift) */}
           {toast && (
-            <div
-              className="mb-6 flex items-center justify-between rounded-2xl border px-4 py-3 text-xs font-medium shadow-sm"
+            <output
+              className="pm-toast-enter fixed right-5 bottom-24 z-50 flex max-w-md items-center gap-3 rounded-2xl border px-4 py-3 text-xs font-medium shadow-2xl backdrop-blur-2xl"
               style={{
-                borderColor: 'var(--accent)',
-                backgroundColor: 'var(--accent-soft)',
+                borderColor:
+                  toast.tone === 'error' ? 'rgba(239, 68, 68, 0.45)' : 'var(--border-strong)',
+                backgroundColor: 'var(--bg-glass)',
                 color: 'var(--text-primary)',
               }}
             >
-              <span>{toast.text}</span>
+              <span
+                className="h-2 w-2 shrink-0 rounded-full"
+                style={{
+                  backgroundColor: toast.tone === 'error' ? '#f87171' : 'var(--accent)',
+                }}
+              />
+              <span className="leading-snug">{toast.text}</span>
               <button
                 type="button"
                 onClick={() => setToast(null)}
-                className="ml-4 text-[11px] font-semibold opacity-75 hover:opacity-100"
+                className="ml-2 shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-semibold opacity-65 transition hover:bg-[var(--bg-hover)] hover:opacity-100"
               >
                 Đóng
               </button>
-            </div>
+            </output>
           )}
 
           {/* Cross-Device Continue Listening Banner */}
@@ -806,7 +840,7 @@ export function App() {
           {/* VIEW 1: TRANG CHỦ (SILENT AI-CURATED, ZERO CLUTTER) */}
           {/* ========================================================== */}
           {section === 'home' && (
-            <div className="space-y-9">
+            <div key="view-home" className="pm-view-enter space-y-9">
               <div>
                 <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
                   {getGreetingByHour()}
@@ -826,7 +860,7 @@ export function App() {
                     {(aiHome?.shelves[0]?.tracks.length
                       ? aiHome.shelves[0].tracks.slice(0, 6)
                       : quickAccessTracks
-                    ).map((item, _, arr) => {
+                    ).map((item, cardIdx, arr) => {
                       const active = currentTrack?.id === item.id;
                       return (
                         <button
@@ -834,11 +868,14 @@ export function App() {
                           type="button"
                           disabled={item.status !== 'ready'}
                           onClick={() => void playTrack(item, arr)}
-                          className="group flex items-center gap-3.5 overflow-hidden rounded-xl border pr-3.5 text-left transition hover:border-[var(--border-strong)] disabled:opacity-50"
-                          style={{
-                            backgroundColor: active ? 'var(--bg-active)' : 'var(--bg-surface)',
-                            borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
-                          }}
+                          className="pm-card-lift pm-stagger group flex items-center gap-3.5 overflow-hidden rounded-xl border pr-3.5 text-left hover:border-[var(--border-strong)] disabled:opacity-50"
+                          style={
+                            {
+                              '--i': cardIdx,
+                              backgroundColor: active ? 'var(--bg-active)' : 'var(--bg-surface)',
+                              borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                            } as React.CSSProperties
+                          }
                         >
                           <div
                             className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden text-white"
@@ -848,11 +885,11 @@ export function App() {
                               <img
                                 src={resolveSameOriginMediaUrl(item.artworkUrl)}
                                 alt={item.title}
-                                className="h-full w-full object-cover"
+                                className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                                 loading="lazy"
                               />
                             ) : (
-                              <Music2 className="h-6 w-6 opacity-90" />
+                              <Music2 className="h-6 w-6 opacity-90 transition-transform duration-300 group-hover:scale-110" />
                             )}
                           </div>
                           <div className="min-w-0 flex-1 py-2">
@@ -869,15 +906,47 @@ export function App() {
                               {item.artists.map((a) => a.name).join(', ') || 'Thư viện cá nhân'}
                             </p>
                           </div>
-                          <span
-                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full opacity-0 shadow-md transition group-hover:opacity-100"
-                            style={{
-                              backgroundColor: 'var(--accent)',
-                              color: 'var(--accent-contrast)',
-                            }}
-                          >
-                            <Play className="h-4 w-4 translate-x-0.5" fill="currentColor" />
-                          </span>
+                          {active && isPlaying ? (
+                            <span
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+                              style={{ backgroundColor: 'var(--accent-soft)' }}
+                            >
+                              <span className="flex h-3.5 items-end gap-0.5">
+                                <span
+                                  className="eq-bar h-full w-0.5 rounded-full"
+                                  style={{
+                                    backgroundColor: 'var(--accent)',
+                                    animationDelay: '0ms',
+                                  }}
+                                />
+                                <span
+                                  className="eq-bar h-full w-0.5 rounded-full"
+                                  style={{
+                                    backgroundColor: 'var(--accent)',
+                                    animationDelay: '200ms',
+                                  }}
+                                />
+                                <span
+                                  className="eq-bar h-full w-0.5 rounded-full"
+                                  style={{
+                                    backgroundColor: 'var(--accent)',
+                                    animationDelay: '380ms',
+                                  }}
+                                />
+                              </span>
+                            </span>
+                          ) : (
+                            <span
+                              className="flex h-9 w-9 shrink-0 translate-y-1 items-center justify-center rounded-full opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100"
+                              style={{
+                                backgroundColor: 'var(--accent)',
+                                color: 'var(--accent-contrast)',
+                                boxShadow: '0 6px 16px var(--accent-glow)',
+                              }}
+                            >
+                              <Play className="h-4 w-4 translate-x-0.5" fill="currentColor" />
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -892,22 +961,34 @@ export function App() {
                     <h3 className="text-lg font-bold tracking-tight">Dành cho bạn hôm nay</h3>
                   </div>
                   <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                    {aiHome.dailyMixes.map((pl) => (
+                    {aiHome.dailyMixes.map((pl, idx) => (
                       <button
                         key={pl.id}
                         type="button"
                         onClick={() => void openPlaylistDetail(pl.id)}
-                        className="group rounded-2xl border p-3.5 text-left transition hover:border-[var(--border-strong)]"
-                        style={{
-                          backgroundColor: 'var(--bg-surface)',
-                          borderColor: 'var(--border-subtle)',
-                        }}
+                        className="pm-card-lift pm-stagger group rounded-2xl border p-3.5 text-left hover:border-[var(--border-strong)]"
+                        style={
+                          {
+                            '--i': idx,
+                            backgroundColor: 'var(--bg-surface)',
+                            borderColor: 'var(--border-subtle)',
+                          } as React.CSSProperties
+                        }
                       >
                         <div
-                          className="mb-3 flex aspect-square w-full items-center justify-center rounded-xl text-white shadow-sm transition group-hover:scale-[1.02]"
+                          className="relative mb-3 flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl text-white shadow-sm"
                           style={{ background: getArtworkGradient(pl.id + 23) }}
                         >
-                          <ListMusic className="h-9 w-9 opacity-90" />
+                          <ListMusic className="h-9 w-9 opacity-90 transition-transform duration-300 group-hover:scale-110" />
+                          <span
+                            className="absolute right-2.5 bottom-2.5 flex h-9 w-9 translate-y-2 items-center justify-center rounded-full opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100"
+                            style={{
+                              backgroundColor: 'var(--accent)',
+                              color: 'var(--accent-contrast)',
+                            }}
+                          >
+                            <Play className="h-4 w-4 translate-x-0.5" fill="currentColor" />
+                          </span>
                         </div>
                         <p className="truncate text-sm font-bold">
                           {pl.title.replace(/^AI\s*·\s*/i, '')}
@@ -939,22 +1020,34 @@ export function App() {
                     {playlists
                       .filter((p) => !p.isAiManaged)
                       .slice(0, 5)
-                      .map((pl) => (
+                      .map((pl, idx) => (
                         <button
                           key={pl.id}
                           type="button"
                           onClick={() => void openPlaylistDetail(pl.id)}
-                          className="group rounded-2xl border p-3.5 text-left transition hover:border-[var(--border-strong)]"
-                          style={{
-                            backgroundColor: 'var(--bg-surface)',
-                            borderColor: 'var(--border-subtle)',
-                          }}
+                          className="pm-card-lift pm-stagger group rounded-2xl border p-3.5 text-left hover:border-[var(--border-strong)]"
+                          style={
+                            {
+                              '--i': idx,
+                              backgroundColor: 'var(--bg-surface)',
+                              borderColor: 'var(--border-subtle)',
+                            } as React.CSSProperties
+                          }
                         >
                           <div
-                            className="mb-3 flex aspect-square w-full items-center justify-center rounded-xl text-white shadow-sm transition group-hover:scale-[1.02]"
+                            className="relative mb-3 flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl text-white shadow-sm"
                             style={{ background: getArtworkGradient(pl.id + 11) }}
                           >
-                            <ListMusic className="h-9 w-9 opacity-90" />
+                            <ListMusic className="h-9 w-9 opacity-90 transition-transform duration-300 group-hover:scale-110" />
+                            <span
+                              className="absolute right-2.5 bottom-2.5 flex h-9 w-9 translate-y-2 items-center justify-center rounded-full opacity-0 shadow-lg transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100"
+                              style={{
+                                backgroundColor: 'var(--accent)',
+                                color: 'var(--accent-contrast)',
+                              }}
+                            >
+                              <Play className="h-4 w-4 translate-x-0.5" fill="currentColor" />
+                            </span>
                           </div>
                           <p className="truncate text-sm font-bold">{pl.title}</p>
                           <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
@@ -1012,18 +1105,20 @@ export function App() {
           {/* VIEW 1B: TRỢ LÝ (MINIMAL INBOX + FIND NEW MUSIC) */}
           {/* ========================================================== */}
           {section === 'assistant' && (
-            <AiAssistantView
-              onOpenSettings={() => setSection('settings')}
-              onRefreshLibrary={refreshAllData}
-              onNotify={notify}
-            />
+            <div key="view-assistant" className="pm-view-enter">
+              <AiAssistantView
+                onOpenSettings={() => setSection('settings')}
+                onRefreshLibrary={refreshAllData}
+                onNotify={notify}
+              />
+            </div>
           )}
 
           {/* ========================================================== */}
           {/* VIEW 2: THƯ VIỆN (LIBRARY) */}
           {/* ========================================================== */}
           {section === 'library' && (
-            <div className="space-y-6">
+            <div key="view-library" className="pm-view-enter space-y-6">
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
                   <h2 className="text-2xl font-extrabold tracking-tight">Thư viện nhạc</h2>
@@ -1084,7 +1179,7 @@ export function App() {
           {/* VIEW 3: PLAYLIST */}
           {/* ========================================================== */}
           {section === 'playlists' && (
-            <div className="space-y-6">
+            <div key="view-playlists" className="pm-view-enter space-y-6">
               <div>
                 <h2 className="text-2xl font-extrabold tracking-tight">Playlist</h2>
                 <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
@@ -1289,10 +1384,19 @@ export function App() {
                                   {index + 1}
                                 </span>
                                 <div
-                                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
+                                  className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg text-white"
                                   style={{ background: getArtworkGradient(t.id) }}
                                 >
-                                  <Music2 className="h-4 w-4" />
+                                  {t.artworkUrl ? (
+                                    <img
+                                      src={resolveSameOriginMediaUrl(t.artworkUrl)}
+                                      alt={t.title}
+                                      className="h-full w-full object-cover"
+                                      loading="lazy"
+                                    />
+                                  ) : (
+                                    <Music2 className="h-4 w-4" />
+                                  )}
                                 </div>
                                 <div className="min-w-0">
                                   <p className="truncate text-sm font-semibold">{t.title}</p>
@@ -1348,7 +1452,7 @@ export function App() {
           {/* VIEW 4: THÊM NHẠC (UPLOAD & IMPORT LINK) */}
           {/* ========================================================== */}
           {section === 'add' && (
-            <div className="space-y-6">
+            <div key="view-add" className="pm-view-enter space-y-6">
               <div>
                 <h2 className="text-2xl font-extrabold tracking-tight">Thêm nhạc vào thư viện</h2>
                 <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
@@ -1488,7 +1592,7 @@ export function App() {
           {/* VIEW 5: CÀI ĐẶT (HỒ SƠ, CHỦ ĐỀ, THỐNG KÊ & PHÁT NHẠC) */}
           {/* ========================================================== */}
           {section === 'settings' && (
-            <div className="space-y-7">
+            <div key="view-settings" className="pm-view-enter space-y-7">
               <div>
                 <h2 className="text-2xl font-extrabold tracking-tight">Cài đặt</h2>
                 <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
@@ -1942,6 +2046,7 @@ function TrackListTable({
 }) {
   const [openMenuTrackId, setOpenMenuTrackId] = useState<number | null>(null);
   const [playlistMenuOpen, setPlaylistMenuOpen] = useState(false);
+  const [popHeartTrackId, setPopHeartTrackId] = useState<number | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -2037,7 +2142,7 @@ function TrackListTable({
                 borderColor: 'var(--border-subtle)',
               }}
             >
-              {/* Index / Animated Playing Equalizer */}
+              {/* Index / Hover Play / Animated Playing Equalizer */}
               <div className="hidden items-center justify-center sm:flex">
                 {isCurrent && isPlaying ? (
                   <div className="flex h-3.5 items-end gap-0.5">
@@ -2055,12 +2160,25 @@ function TrackListTable({
                     />
                   </div>
                 ) : (
-                  <span
-                    className="text-xs tabular-nums"
-                    style={{ color: isCurrent ? 'var(--accent)' : 'var(--text-muted)' }}
+                  <button
+                    type="button"
+                    disabled={track.status !== 'ready'}
+                    onClick={() => onPlay(track)}
+                    className="relative flex h-6 w-6 items-center justify-center disabled:opacity-40"
+                    aria-label={`Phát ${track.title}`}
                   >
-                    {idx + 1}
-                  </span>
+                    <span
+                      className="text-xs tabular-nums transition-opacity duration-150 group-hover:opacity-0"
+                      style={{ color: isCurrent ? 'var(--accent)' : 'var(--text-muted)' }}
+                    >
+                      {idx + 1}
+                    </span>
+                    <Play
+                      className="absolute h-3.5 w-3.5 translate-x-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100"
+                      style={{ color: 'var(--accent)' }}
+                      fill="currentColor"
+                    />
+                  </button>
                 )}
               </div>
 
@@ -2079,17 +2197,17 @@ function TrackListTable({
                     <img
                       src={resolveSameOriginMediaUrl(track.artworkUrl)}
                       alt={track.title}
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                       loading="lazy"
                     />
                   ) : (
-                    <Music2 className="h-4 w-4 opacity-90" />
+                    <Music2 className="h-4 w-4 opacity-90 transition-transform duration-300 group-hover:scale-110" />
                   )}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <p
-                      className="truncate text-sm font-semibold"
+                      className="truncate text-sm font-semibold transition-colors"
                       style={{ color: isCurrent ? 'var(--accent)' : 'var(--text-primary)' }}
                     >
                       {track.title}
@@ -2116,9 +2234,16 @@ function TrackListTable({
               <div className="relative flex items-center gap-0.5">
                 <button
                   type="button"
-                  onClick={() => onToggleFav(track)}
-                  className={`rounded-full p-2 transition hover:bg-[var(--bg-elevated)] ${
-                    track.isFavorite ? 'opacity-100' : 'opacity-60 group-hover:opacity-100'
+                  onClick={() => {
+                    setPopHeartTrackId(track.id);
+                    window.setTimeout(
+                      () => setPopHeartTrackId((cur) => (cur === track.id ? null : cur)),
+                      340,
+                    );
+                    onToggleFav(track);
+                  }}
+                  className={`pm-press rounded-full p-2 hover:bg-[var(--bg-elevated)] ${
+                    track.isFavorite ? 'opacity-100' : 'opacity-55 group-hover:opacity-100'
                   }`}
                   style={{
                     color: track.isFavorite ? 'var(--accent)' : 'var(--text-muted)',
@@ -2126,7 +2251,10 @@ function TrackListTable({
                   title={track.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
                   aria-label={track.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
                 >
-                  <Heart className="h-4 w-4" fill={track.isFavorite ? 'currentColor' : 'none'} />
+                  <Heart
+                    className={`h-4 w-4 ${popHeartTrackId === track.id ? 'pm-heart-pop' : ''}`}
+                    fill={track.isFavorite ? 'currentColor' : 'none'}
+                  />
                 </button>
 
                 <button
@@ -2140,8 +2268,8 @@ function TrackListTable({
                       setPlaylistMenuOpen(false);
                     }
                   }}
-                  className={`rounded-full p-2 transition hover:bg-[var(--bg-elevated)] ${
-                    isMenuOpen ? 'opacity-100' : 'opacity-65 group-hover:opacity-100'
+                  className={`pm-press rounded-full p-2 hover:bg-[var(--bg-elevated)] ${
+                    isMenuOpen ? 'opacity-100' : 'opacity-60 group-hover:opacity-100'
                   }`}
                   style={{
                     color: isMenuOpen ? 'var(--text-primary)' : 'var(--text-muted)',
@@ -2156,8 +2284,10 @@ function TrackListTable({
 
                 {isMenuOpen && (
                   <div
-                    className={`absolute right-0 z-30 w-56 rounded-xl border p-1.5 shadow-2xl ${
-                      openUpward ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                    className={`pm-popover-enter absolute right-0 z-30 w-56 rounded-xl border p-1.5 shadow-2xl backdrop-blur-xl ${
+                      openUpward
+                        ? 'bottom-full mb-1.5 origin-bottom-right'
+                        : 'top-full mt-1.5 origin-top-right'
                     }`}
                     style={{
                       backgroundColor: 'var(--bg-elevated)',

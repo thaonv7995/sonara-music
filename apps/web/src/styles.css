@@ -9,16 +9,18 @@
   --bg-elevated: #1c1c24;
   --bg-hover: rgba(255, 255, 255, 0.06);
   --bg-active: rgba(250, 45, 72, 0.14);
-  --bg-glass: rgba(16, 16, 21, 0.86);
+  --bg-glass: rgba(16, 16, 21, 0.84);
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.15);
+  --border-strong: rgba(255, 255, 255, 0.16);
   --text-primary: #f8fafc;
   --text-secondary: #a1a1aa;
   --text-muted: #71717a;
   --accent: #fa2d48;
   --accent-hover: #ff4760;
   --accent-soft: rgba(250, 45, 72, 0.16);
+  --accent-glow: rgba(250, 45, 72, 0.32);
   --accent-contrast: #ffffff;
+  --shadow-card: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
   --hero-glow: radial-gradient(ellipse 80% 55% at 20% 0%, rgba(250, 45, 72, 0.22), transparent 70%);
 }
 
@@ -30,16 +32,18 @@
   --bg-elevated: #1b241f;
   --bg-hover: rgba(255, 255, 255, 0.06);
   --bg-active: rgba(30, 215, 96, 0.14);
-  --bg-glass: rgba(14, 19, 16, 0.88);
+  --bg-glass: rgba(14, 19, 16, 0.86);
   --border-subtle: rgba(255, 255, 255, 0.08);
-  --border-strong: rgba(255, 255, 255, 0.14);
+  --border-strong: rgba(255, 255, 255, 0.15);
   --text-primary: #f4f7f5;
   --text-secondary: #9fb0a6;
   --text-muted: #6c7c72;
   --accent: #1ed760;
   --accent-hover: #3be477;
   --accent-soft: rgba(30, 215, 96, 0.16);
+  --accent-glow: rgba(30, 215, 96, 0.3);
   --accent-contrast: #06210e;
+  --shadow-card: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
   --hero-glow: radial-gradient(ellipse 80% 55% at 20% 0%, rgba(30, 215, 96, 0.2), transparent 70%);
 }
 
@@ -51,7 +55,7 @@
   --bg-elevated: #18233a;
   --bg-hover: rgba(255, 255, 255, 0.06);
   --bg-active: rgba(99, 102, 241, 0.18);
-  --bg-glass: rgba(12, 18, 32, 0.88);
+  --bg-glass: rgba(12, 18, 32, 0.86);
   --border-subtle: rgba(148, 163, 184, 0.12);
   --border-strong: rgba(148, 163, 184, 0.22);
   --text-primary: #f1f5f9;
@@ -60,7 +64,9 @@
   --accent: #6366f1;
   --accent-hover: #818cf8;
   --accent-soft: rgba(99, 102, 241, 0.18);
+  --accent-glow: rgba(99, 102, 241, 0.34);
   --accent-contrast: #ffffff;
+  --shadow-card: 0 10px 30px -12px rgba(0, 0, 0, 0.6);
   --hero-glow: radial-gradient(ellipse 80% 55% at 20% 0%, rgba(99, 102, 241, 0.24), transparent 70%);
 }
 
@@ -72,7 +78,7 @@
   --bg-elevated: #2b231d;
   --bg-hover: rgba(245, 232, 212, 0.07);
   --bg-active: rgba(229, 169, 60, 0.16);
-  --bg-glass: rgba(25, 20, 17, 0.9);
+  --bg-glass: rgba(25, 20, 17, 0.88);
   --border-subtle: rgba(245, 232, 212, 0.09);
   --border-strong: rgba(245, 232, 212, 0.18);
   --text-primary: #f7f1e8;
@@ -81,7 +87,9 @@
   --accent: #e5a93c;
   --accent-hover: #f0bc58;
   --accent-soft: rgba(229, 169, 60, 0.18);
+  --accent-glow: rgba(229, 169, 60, 0.3);
   --accent-contrast: #1a1207;
+  --shadow-card: 0 10px 30px -12px rgba(0, 0, 0, 0.55);
   --hero-glow: radial-gradient(ellipse 80% 55% at 20% 0%, rgba(229, 169, 60, 0.2), transparent 70%);
 }
 
@@ -93,7 +101,7 @@
   --bg-elevated: #ececf0;
   --bg-hover: rgba(15, 23, 42, 0.045);
   --bg-active: rgba(225, 29, 72, 0.1);
-  --bg-glass: rgba(255, 255, 255, 0.88);
+  --bg-glass: rgba(255, 255, 255, 0.86);
   --border-subtle: rgba(15, 23, 42, 0.08);
   --border-strong: rgba(15, 23, 42, 0.16);
   --text-primary: #111114;
@@ -102,7 +110,9 @@
   --accent: #e11d48;
   --accent-hover: #be123c;
   --accent-soft: rgba(225, 29, 72, 0.12);
+  --accent-glow: rgba(225, 29, 72, 0.24);
   --accent-contrast: #ffffff;
+  --shadow-card: 0 12px 28px -14px rgba(15, 23, 42, 0.16);
   --hero-glow: radial-gradient(ellipse 80% 55% at 20% 0%, rgba(225, 29, 72, 0.1), transparent 70%);
 }
 
@@ -110,17 +120,42 @@
   box-sizing: border-box;
 }
 
+html {
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
 body {
   margin: 0;
   background-color: var(--bg-canvas);
   color: var(--text-primary);
   font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  transition: background-color 0.2s ease, color 0.2s ease;
+  transition: background-color 0.28s cubic-bezier(0.16, 1, 0.3, 1), color 0.22s ease;
 }
 
+/* Tactile focus ring without ugly default outlines */
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+/* Subtle slim scrollbars */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 6px;
+  height: 6px;
 }
 
 ::-webkit-scrollbar-track {
@@ -128,16 +163,29 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
+  background: transparent;
   border-radius: 9999px;
+  transition: background-color 0.2s ease;
 }
 
+*:hover::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+}
+
+/* Dynamic Progress & Volume Slider with filled accent track */
 .pm-range {
   -webkit-appearance: none;
   appearance: none;
-  background: var(--bg-elevated);
+  background: linear-gradient(
+    to right,
+    var(--accent) 0%,
+    var(--accent) var(--range-progress, 0%),
+    var(--bg-elevated) var(--range-progress, 0%),
+    var(--bg-elevated) 100%
+  );
   border-radius: 9999px;
   cursor: pointer;
+  transition: height 0.15s ease, filter 0.15s ease;
 }
 
 .pm-range::-webkit-slider-thumb {
@@ -147,13 +195,41 @@ body {
   height: 12px;
   border-radius: 9999px;
   background: var(--accent);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  border: 2px solid var(--bg-surface);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+  transform: scale(0.82);
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease;
 }
+
+.pm-range:hover::-webkit-slider-thumb,
+.pm-range:active::-webkit-slider-thumb {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 4px var(--accent-soft), 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+.pm-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 9999px;
+  background: var(--accent);
+  border: 2px solid var(--bg-surface);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.4);
+  transition: transform 0.16s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.16s ease;
+}
+
+.pm-range:hover::-moz-range-thumb {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 4px var(--accent-soft);
+}
+
+/* ============================================================
+ * Sonara Studio Motion Primitives
+ * ============================================================ */
 
 @keyframes eqBounce {
   0%,
   100% {
-    transform: scaleY(0.32);
+    transform: scaleY(0.28);
   }
   50% {
     transform: scaleY(1);
@@ -162,5 +238,212 @@ body {
 
 .eq-bar {
   transform-origin: bottom;
-  animation: eqBounce 0.9s ease-in-out infinite;
+  animation: eqBounce 0.85s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+@keyframes pmViewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pm-view-enter {
+  animation: pmViewEnter 0.26s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes pmStaggerItem {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pm-stagger {
+  animation: pmStaggerItem 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(min(var(--i, 0), 8) * 32ms);
+}
+
+@keyframes pmBackdropEnter {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.pm-backdrop-enter {
+  animation: pmBackdropEnter 0.16s ease-out both;
+}
+
+@keyframes pmModalEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pm-modal-enter {
+  animation: pmModalEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes pmPopoverEnter {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pm-popover-enter {
+  transform-origin: top right;
+  animation: pmPopoverEnter 0.15s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes pmDrawerEnter {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pm-drawer-enter {
+  animation: pmDrawerEnter 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes pmPlayerEnter {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.pm-player-enter {
+  animation: pmPlayerEnter 0.32s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes pmToastEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.pm-toast-enter {
+  animation: pmToastEnter 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes pmHeartPop {
+  0% {
+    transform: scale(1);
+  }
+  35% {
+    transform: scale(1.34);
+  }
+  70% {
+    transform: scale(0.92);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+.pm-heart-pop {
+  animation: pmHeartPop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@keyframes pmShimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.pm-shimmer {
+  background: linear-gradient(
+    90deg,
+    var(--bg-elevated) 25%,
+    var(--bg-hover) 50%,
+    var(--bg-elevated) 75%
+  );
+  background-size: 200% 100%;
+  animation: pmShimmer 1.4s ease-in-out infinite;
+}
+
+/* Interactive Card & Button Polish */
+.pm-card-lift {
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, box-shadow
+    0.24s ease, background-color 0.2s ease;
+}
+
+.pm-card-lift:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card);
+}
+
+.pm-card-lift:active {
+  transform: translateY(0) scale(0.99);
+}
+
+.pm-press {
+  transition:
+    transform 0.14s cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    opacity 0.18s ease,
+    box-shadow 0.2s ease;
+}
+
+.pm-press:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pm-view-enter,
+  .pm-stagger,
+  .pm-backdrop-enter,
+  .pm-modal-enter,
+  .pm-popover-enter,
+  .pm-drawer-enter,
+  .pm-player-enter,
+  .pm-toast-enter,
+  .pm-heart-pop,
+  .pm-shimmer,
+  .eq-bar {
+    animation: none !important;
+  }
+  .pm-card-lift:hover {
+    transform: none;
+  }
 }

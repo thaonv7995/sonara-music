@@ -1,5 +1,5 @@
 import { ArrowRight, Music2, Pencil, Search, Trash2, X } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type WebTrackItem, apiFetch, resolveSameOriginMediaUrl } from '../api/client.js';
 import { formatDurationMs, getArtworkGradient } from '../themes.js';
 
@@ -17,6 +17,8 @@ export function CommandPaletteModal({
   onNavigate: (tab: NavSection) => void;
 }) {
   const [q, setQ] = useState('');
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const lowered = q.trim().toLowerCase();
   const matched = tracks
     .filter((t) => {
@@ -29,18 +31,34 @@ export function CommandPaletteModal({
     })
     .slice(0, 8);
 
+  useEffect(() => {
+    inputRef.current?.focus();
+  }, []);
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 p-4 pt-20 backdrop-blur-md"
+      className="pm-backdrop-enter fixed inset-0 z-50 flex items-start justify-center bg-black/65 p-4 pt-20 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Escape') onClose();
+        if (e.key === 'Escape') {
+          onClose();
+        } else if (e.key === 'ArrowDown' && matched.length > 0) {
+          e.preventDefault();
+          setSelectedIdx((i) => (i + 1) % matched.length);
+        } else if (e.key === 'ArrowUp' && matched.length > 0) {
+          e.preventDefault();
+          setSelectedIdx((i) => (i <= 0 ? matched.length - 1 : i - 1));
+        } else if (e.key === 'Enter' && matched[selectedIdx]?.status === 'ready') {
+          e.preventDefault();
+          onSelectTrack(matched[selectedIdx]!);
+          onClose();
+        }
       }}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-2xl border shadow-2xl"
+        className="pm-modal-enter w-full max-w-xl overflow-hidden rounded-2xl border shadow-2xl"
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-strong)',
@@ -53,16 +71,20 @@ export function CommandPaletteModal({
         >
           <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} />
           <input
+            ref={inputRef}
             type="text"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              setQ(e.target.value);
+              setSelectedIdx(0);
+            }}
             placeholder="Tìm nhanh bài hát, nghệ sĩ hoặc chuyển trang..."
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--text-muted)]"
           />
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="pm-press rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -80,7 +102,7 @@ export function CommandPaletteModal({
               {(
                 [
                   ['home', 'Trang chủ'],
-                  ['assistant', 'Trợ lý AI'],
+                  ['assistant', 'Trợ lý'],
                   ['library', 'Thư viện'],
                   ['playlists', 'Playlist'],
                   ['add', 'Thêm nhạc'],
@@ -94,7 +116,7 @@ export function CommandPaletteModal({
                     onNavigate(key);
                     onClose();
                   }}
-                  className="flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs font-medium transition hover:border-[var(--accent)]"
+                  className="pm-press flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs font-medium hover:border-[var(--accent)]"
                   style={{
                     borderColor: 'var(--border-subtle)',
                     backgroundColor: 'var(--bg-elevated)',
@@ -120,48 +142,55 @@ export function CommandPaletteModal({
               </p>
             ) : (
               <div className="space-y-1">
-                {matched.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    disabled={t.status !== 'ready'}
-                    onClick={() => {
-                      onSelectTrack(t);
-                      onClose();
-                    }}
-                    className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-[var(--bg-hover)] disabled:opacity-45"
-                  >
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div
-                        className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg text-white"
-                        style={{ background: getArtworkGradient(t.id) }}
-                      >
-                        {t.artworkUrl ? (
-                          <img
-                            src={resolveSameOriginMediaUrl(t.artworkUrl)}
-                            alt={t.title}
-                            className="h-full w-full object-cover"
-                            loading="lazy"
-                          />
-                        ) : (
-                          <Music2 className="h-4 w-4 opacity-90" />
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{t.title}</p>
-                        <p className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>
-                          {t.artists.map((a) => a.name).join(', ') || 'Nghệ sĩ chưa rõ'}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className="shrink-0 text-xs tabular-nums"
-                      style={{ color: 'var(--text-muted)' }}
+                {matched.map((t, idx) => {
+                  const highlighted = idx === selectedIdx;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      disabled={t.status !== 'ready'}
+                      onMouseEnter={() => setSelectedIdx(idx)}
+                      onClick={() => {
+                        onSelectTrack(t);
+                        onClose();
+                      }}
+                      className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-[var(--bg-hover)] disabled:opacity-45"
+                      style={{
+                        backgroundColor: highlighted ? 'var(--bg-active)' : undefined,
+                      }}
                     >
-                      {formatDurationMs(t.durationMs)}
-                    </span>
-                  </button>
-                ))}
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div
+                          className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg text-white"
+                          style={{ background: getArtworkGradient(t.id) }}
+                        >
+                          {t.artworkUrl ? (
+                            <img
+                              src={resolveSameOriginMediaUrl(t.artworkUrl)}
+                              alt={t.title}
+                              className="h-full w-full object-cover"
+                              loading="lazy"
+                            />
+                          ) : (
+                            <Music2 className="h-4 w-4 opacity-90" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium">{t.title}</p>
+                          <p className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>
+                            {t.artists.map((a) => a.name).join(', ') || 'Nghệ sĩ chưa rõ'}
+                          </p>
+                        </div>
+                      </div>
+                      <span
+                        className="shrink-0 text-xs tabular-nums"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        {formatDurationMs(t.durationMs)}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -206,7 +235,7 @@ export function LyricsEditorModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+      className="pm-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -215,7 +244,7 @@ export function LyricsEditorModal({
       }}
     >
       <div
-        className="w-full max-w-xl rounded-2xl border p-6 shadow-2xl"
+        className="pm-modal-enter w-full max-w-xl rounded-2xl border p-6 shadow-2xl"
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-strong)',
@@ -321,7 +350,7 @@ export function DeleteTrackConfirmModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+      className="pm-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget && !deleting) onClose();
       }}
@@ -330,7 +359,7 @@ export function DeleteTrackConfirmModal({
       }}
     >
       <div
-        className="w-full max-w-md rounded-2xl border p-6 shadow-2xl"
+        className="pm-modal-enter w-full max-w-md rounded-2xl border p-6 shadow-2xl"
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-strong)',
@@ -385,6 +414,12 @@ export function EditTrackModal({
 }) {
   const [title, setTitle] = useState(track.title);
   const [saving, setSaving] = useState(false);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -401,7 +436,7 @@ export function EditTrackModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+      className="pm-backdrop-enter fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
       onClick={(e) => {
         if (e.target === e.currentTarget && !saving) onClose();
       }}
@@ -410,7 +445,7 @@ export function EditTrackModal({
       }}
     >
       <div
-        className="w-full max-w-md rounded-2xl border p-6 shadow-2xl"
+        className="pm-modal-enter w-full max-w-md rounded-2xl border p-6 shadow-2xl"
         style={{
           backgroundColor: 'var(--bg-surface)',
           borderColor: 'var(--border-strong)',
@@ -426,7 +461,7 @@ export function EditTrackModal({
             type="button"
             disabled={saving}
             onClick={onClose}
-            className="rounded-lg p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            className="pm-press rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -434,6 +469,7 @@ export function EditTrackModal({
 
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <input
+            ref={inputRef}
             type="text"
             required
             maxLength={255}

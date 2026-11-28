@@ -65,6 +65,41 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
   const [showQueueDrawer, setShowQueueDrawer] = useState(false);
   const [showQualityMenu, setShowQualityMenu] = useState(false);
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const playerRootRef = useRef<HTMLDivElement | null>(null);
+  const activeLyricBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  // Close drawers / quality popover on outside click or Escape
+  useEffect(() => {
+    if (!showLyricsDrawer && !showEqPopover && !showQueueDrawer && !showQualityMenu) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (playerRootRef.current && !playerRootRef.current.contains(e.target as Node)) {
+        setShowLyricsDrawer(false);
+        setShowEqPopover(false);
+        setShowQueueDrawer(false);
+        setShowQualityMenu(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowLyricsDrawer(false);
+        setShowEqPopover(false);
+        setShowQueueDrawer(false);
+        setShowQualityMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [showLyricsDrawer, showEqPopover, showQueueDrawer, showQualityMenu]);
+
+  // Smoothly keep the active synced lyric centered while playing
+  useEffect(() => {
+    if (!showLyricsDrawer || activeLyricIdx < 0) return;
+    activeLyricBtnRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [showLyricsDrawer, activeLyricIdx]);
 
   useEffect(() => {
     let rafId = 0;
@@ -133,17 +168,20 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
   if (!currentTrack) return null;
 
   const artistSubtitle = currentTrack.artists.map((a) => a.name).join(', ') || 'Thư viện cá nhân';
+  const progressPct =
+    durationMs > 0 ? Math.min(100, Math.max(0, (positionMs / durationMs) * 100)) : 0;
+  const volumePct = Math.min(100, Math.max(0, volume * 100));
 
   const applyPreset = (gains: [number, number, number, number, number]) => {
     gains.forEach((db, idx) => setEqGain(idx, db));
   };
 
   return (
-    <>
+    <div ref={playerRootRef}>
       {/* Lyrics Panel */}
       {showLyricsDrawer && (
         <div
-          className="fixed inset-x-4 bottom-24 z-40 mx-auto max-w-2xl rounded-3xl border p-6 shadow-2xl backdrop-blur-2xl"
+          className="pm-drawer-enter fixed inset-x-4 bottom-24 z-40 mx-auto max-w-2xl rounded-3xl border p-6 shadow-2xl backdrop-blur-2xl"
           style={{
             backgroundColor: 'var(--bg-glass)',
             borderColor: 'var(--border-strong)',
@@ -164,7 +202,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
               <button
                 type="button"
                 onClick={onOpenLyricsEditor}
-                className="rounded-lg border px-2.5 py-1 text-xs font-medium transition hover:bg-[var(--bg-hover)]"
+                className="pm-press rounded-lg border px-2.5 py-1 text-xs font-medium hover:bg-[var(--bg-hover)]"
                 style={{
                   borderColor: 'var(--border-subtle)',
                   color: 'var(--text-secondary)',
@@ -175,7 +213,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
               <button
                 type="button"
                 onClick={() => setShowLyricsDrawer(false)}
-                className="rounded-lg p-1.5 transition hover:bg-[var(--bg-hover)]"
+                className="pm-press rounded-lg p-1.5 hover:bg-[var(--bg-hover)]"
                 style={{ color: 'var(--text-muted)' }}
               >
                 <X className="h-4 w-4" />
@@ -191,7 +229,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
               <button
                 type="button"
                 onClick={onOpenLyricsEditor}
-                className="mt-3 rounded-full px-4 py-2 text-xs font-semibold transition hover:opacity-90"
+                className="pm-press mt-3 rounded-full px-4 py-2 text-xs font-semibold hover:opacity-90"
                 style={{
                   backgroundColor: 'var(--accent)',
                   color: 'var(--accent-contrast)',
@@ -201,19 +239,23 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
               </button>
             </div>
           ) : (
-            <div className="max-h-72 space-y-3 overflow-y-auto pr-2">
+            <div className="max-h-72 space-y-3 overflow-y-auto scroll-smooth pr-2">
               {lyrics.map((line, idx) => {
                 const isActive = idx === activeLyricIdx;
                 return (
                   <button
                     key={`${line.timeMs}-${idx}`}
+                    ref={isActive ? activeLyricBtnRef : null}
                     type="button"
                     onClick={() => seekTo(line.timeMs)}
-                    className={`block w-full text-left transition-all ${
-                      isActive ? 'text-xl font-bold' : 'text-base font-medium hover:opacity-90'
+                    className={`block w-full origin-left text-left transition-all duration-300 ${
+                      isActive
+                        ? 'scale-[1.01] text-xl font-extrabold'
+                        : 'text-base font-medium opacity-55 hover:opacity-90'
                     }`}
                     style={{
                       color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',
+                      textShadow: isActive ? '0 0 24px var(--accent-soft)' : undefined,
                     }}
                   >
                     {line.text || '•••'}
@@ -228,7 +270,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
       {/* Up Next Queue Drawer */}
       {showQueueDrawer && (
         <div
-          className="fixed right-4 bottom-24 z-40 w-96 max-w-[calc(100vw-2rem)] rounded-2xl border p-5 shadow-2xl backdrop-blur-2xl"
+          className="pm-drawer-enter fixed right-4 bottom-24 z-40 w-96 max-w-[calc(100vw-2rem)] rounded-2xl border p-5 shadow-2xl backdrop-blur-2xl"
           style={{
             backgroundColor: 'var(--bg-glass)',
             borderColor: 'var(--border-strong)',
@@ -240,13 +282,13 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
             <button
               type="button"
               onClick={() => setShowQueueDrawer(false)}
-              className="rounded-lg p-1 transition hover:bg-[var(--bg-hover)]"
+              className="pm-press rounded-lg p-1 hover:bg-[var(--bg-hover)]"
               style={{ color: 'var(--text-muted)' }}
             >
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="max-h-72 space-y-1 overflow-y-auto">
+          <div className="max-h-72 space-y-1 overflow-y-auto pr-1">
             {queue.map((item) => {
               const isCurrent = item.id === currentTrack.id;
               return (
@@ -263,10 +305,19 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
                     className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                   >
                     <div
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white"
+                      className="relative flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-md text-white"
                       style={{ background: getArtworkGradient(item.id) }}
                     >
-                      <Music2 className="h-3.5 w-3.5" />
+                      {item.artworkUrl ? (
+                        <img
+                          src={resolveSameOriginMediaUrl(item.artworkUrl)}
+                          alt={item.title}
+                          className="h-full w-full object-cover"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <Music2 className="h-3.5 w-3.5" />
+                      )}
                     </div>
                     <div className="min-w-0">
                       <p
@@ -301,7 +352,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
       {/* Equalizer & Smooth Transition Popover */}
       {showEqPopover && (
         <div
-          className="fixed right-4 bottom-24 z-40 w-80 rounded-2xl border p-5 shadow-2xl backdrop-blur-2xl"
+          className="pm-drawer-enter fixed right-4 bottom-24 z-40 w-80 rounded-2xl border p-5 shadow-2xl backdrop-blur-2xl"
           style={{
             backgroundColor: 'var(--bg-glass)',
             borderColor: 'var(--border-strong)',
@@ -371,6 +422,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
               value={crossfadeSec}
               onChange={(e) => setCrossfadeSec(Number(e.target.value))}
               className="pm-range h-1.5 w-full"
+              style={{ '--range-progress': `${(crossfadeSec / 12) * 100}%` } as React.CSSProperties}
             />
           </div>
         </div>
@@ -378,23 +430,32 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
 
       {/* Docked Spotify / Apple Music Style Player Bar */}
       <footer
-        className="fixed inset-x-0 bottom-0 z-50 border-t px-4 py-3 backdrop-blur-2xl md:px-6"
+        className="pm-player-enter fixed inset-x-0 bottom-0 z-50 border-t px-4 py-3 backdrop-blur-2xl transition-shadow duration-300 md:px-6"
         style={{
           backgroundColor: 'var(--bg-glass)',
           borderColor: 'var(--border-subtle)',
           color: 'var(--text-primary)',
+          boxShadow: isPlaying ? '0 -12px 40px -16px var(--accent-soft)' : undefined,
         }}
       >
+        {/* Subtle hairline progress whisper on very top edge */}
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-[1.5px] opacity-65 transition-all duration-300"
+          style={{
+            background: `linear-gradient(to right, var(--accent) ${progressPct}%, transparent ${progressPct}%)`,
+          }}
+        />
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4">
           {/* Left: Now Playing Info */}
           <div className="flex min-w-0 flex-1 items-center gap-3.5">
             <div
-              className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl text-white shadow-md transition-transform"
+              className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl text-white shadow-md transition-all duration-300"
               style={{
                 background: getArtworkGradient(currentTrack.id),
                 boxShadow: isPlaying
-                  ? '0 0 0 2px var(--accent-soft), 0 6px 16px rgba(0,0,0,0.28)'
+                  ? '0 0 0 2px var(--accent-soft), 0 8px 20px rgba(0,0,0,0.34)'
                   : undefined,
+                transform: isPlaying ? 'scale(1.02)' : 'scale(1)',
               }}
             >
               {currentTrack.artworkUrl ? (
@@ -451,7 +512,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
 
                   {showQualityMenu && qualityOptions.length > 0 && (
                     <div
-                      className="absolute bottom-8 left-0 z-50 w-52 rounded-2xl border p-2 shadow-2xl backdrop-blur-xl"
+                      className="pm-drawer-enter absolute bottom-8 left-0 z-50 w-52 rounded-2xl border p-2 shadow-2xl backdrop-blur-xl"
                       style={{
                         backgroundColor: 'var(--bg-surface)',
                         borderColor: 'var(--border-strong)',
@@ -505,18 +566,24 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
               <button
                 type="button"
                 onClick={toggleShuffle}
-                className="rounded-lg p-1 transition hover:opacity-100"
+                className="pm-press relative rounded-lg p-1.5 hover:bg-[var(--bg-hover)]"
                 style={{
                   color: shuffleEnabled ? 'var(--accent)' : 'var(--text-secondary)',
                 }}
                 title="Phát ngẫu nhiên"
               >
                 <Shuffle className="h-4 w-4" />
+                {shuffleEnabled && (
+                  <span
+                    className="absolute bottom-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full"
+                    style={{ backgroundColor: 'var(--accent)' }}
+                  />
+                )}
               </button>
               <button
                 type="button"
                 onClick={() => void playPrev()}
-                className="rounded-lg p-1 transition hover:text-[var(--text-primary)]"
+                className="pm-press rounded-lg p-1.5 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 style={{ color: 'var(--text-secondary)' }}
                 title="Bài trước"
               >
@@ -525,12 +592,13 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
               <button
                 type="button"
                 onClick={togglePlay}
-                className="flex h-10 w-10 items-center justify-center rounded-full shadow-md transition hover:scale-105"
+                className="pm-press flex h-10 w-10 items-center justify-center rounded-full shadow-md hover:scale-105"
                 style={{
                   backgroundColor: 'var(--accent)',
                   color: 'var(--accent-contrast)',
+                  boxShadow: isPlaying ? '0 4px 16px var(--accent-glow)' : undefined,
                 }}
-                title={isPlaying ? 'Tạm dừng' : 'Phát nhạc'}
+                title={isPlaying ? 'Tạm dừng (Space)' : 'Phát nhạc (Space)'}
               >
                 {isPlaying ? (
                   <Pause className="h-4 w-4" fill="currentColor" />
@@ -541,7 +609,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
               <button
                 type="button"
                 onClick={() => void playNext()}
-                className="rounded-lg p-1 transition hover:text-[var(--text-primary)]"
+                className="pm-press rounded-lg p-1.5 hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                 style={{ color: 'var(--text-secondary)' }}
                 title="Bài tiếp theo"
               >
@@ -550,7 +618,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
               <button
                 type="button"
                 onClick={cycleRepeatMode}
-                className="rounded-lg p-1 transition"
+                className="pm-press relative rounded-lg p-1.5 hover:bg-[var(--bg-hover)]"
                 style={{
                   color: repeatMode !== 'off' ? 'var(--accent)' : 'var(--text-secondary)',
                 }}
@@ -567,6 +635,12 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
                 ) : (
                   <Repeat className="h-4 w-4" />
                 )}
+                {repeatMode !== 'off' && (
+                  <span
+                    className="absolute bottom-0.5 left-1/2 h-1 w-1 -translate-x-1/2 rounded-full"
+                    style={{ backgroundColor: 'var(--accent)' }}
+                  />
+                )}
               </button>
             </div>
 
@@ -580,7 +654,8 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
                 max={Math.max(1, durationMs)}
                 value={positionMs}
                 onChange={(e) => seekTo(Number(e.target.value))}
-                className="pm-range h-1 w-44 sm:w-80 md:w-96"
+                className="pm-range h-1 w-44 hover:h-1.5 sm:w-80 md:w-96"
+                style={{ '--range-progress': `${progressPct}%` } as React.CSSProperties}
               />
               <span className="w-9" style={{ color: 'var(--text-muted)' }}>
                 {formatDurationMs(durationMs)}
@@ -598,7 +673,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
                 setShowQueueDrawer(false);
                 setShowEqPopover(false);
               }}
-              className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+              className="pm-press rounded-lg p-2 hover:bg-[var(--bg-hover)]"
               style={{
                 backgroundColor: showLyricsDrawer ? 'var(--bg-active)' : undefined,
                 color: showLyricsDrawer ? 'var(--accent)' : 'var(--text-secondary)',
@@ -615,7 +690,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
                 setShowLyricsDrawer(false);
                 setShowEqPopover(false);
               }}
-              className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+              className="pm-press rounded-lg p-2 hover:bg-[var(--bg-hover)]"
               style={{
                 backgroundColor: showQueueDrawer ? 'var(--bg-active)' : undefined,
                 color: showQueueDrawer ? 'var(--accent)' : 'var(--text-secondary)',
@@ -632,7 +707,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
                 setShowLyricsDrawer(false);
                 setShowQueueDrawer(false);
               }}
-              className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+              className="pm-press rounded-lg p-2 hover:bg-[var(--bg-hover)]"
               style={{
                 backgroundColor: showEqPopover ? 'var(--bg-active)' : undefined,
                 color: showEqPopover ? 'var(--accent)' : 'var(--text-secondary)',
@@ -646,7 +721,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
               <button
                 type="button"
                 onClick={() => setVolume(volume > 0 ? 0 : 0.9)}
-                className="rounded-lg p-1.5 transition hover:bg-[var(--bg-hover)]"
+                className="pm-press rounded-lg p-1.5 hover:bg-[var(--bg-hover)]"
                 style={{ color: 'var(--text-secondary)' }}
                 title={volume === 0 ? 'Bật âm thanh' : 'Tắt âm thanh'}
               >
@@ -659,12 +734,13 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
                 step={0.02}
                 value={volume}
                 onChange={(e) => setVolume(Number(e.target.value))}
-                className="pm-range h-1 w-24"
+                className="pm-range h-1 w-24 hover:h-1.5"
+                style={{ '--range-progress': `${volumePct}%` } as React.CSSProperties}
               />
             </div>
           </div>
         </div>
       </footer>
-    </>
+    </div>
   );
 }
