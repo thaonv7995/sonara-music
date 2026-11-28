@@ -1,13 +1,16 @@
 import { normalizeExternalSourceUrl } from '@music/audio-core';
 import {
+  type ExtensionThemeId,
   type StoredExtensionSession,
   appendCaptureHistory,
   clearCaptureHistory,
   computeCaptureStats,
   getApiBaseUrl,
   getCaptureHistory,
+  getExtensionTheme,
   getStoredSession,
   setApiBaseUrl,
+  setExtensionTheme,
   setStoredSession,
 } from './storage.js';
 
@@ -20,7 +23,6 @@ async function refreshSessionIfNeeded(force = false): Promise<StoredExtensionSes
   const session = await getStoredSession();
   if (!session) return null;
 
-  // Refresh proactively if < 2 minutes left
   if (!force && session.expiresAtMs - Date.now() > 120_000) {
     return session;
   }
@@ -57,7 +59,7 @@ async function authenticatedFetch(path: string, init: RequestInit = {}): Promise
   const apiBase = await getApiBaseUrl();
   let session = await refreshSessionIfNeeded(false);
   if (!session) {
-    throw new Error('Vui lòng đăng nhập vào tiện ích Personal Music v2 trước.');
+    throw new Error('Vui lòng đăng nhập vào tiện ích Personal Music trước.');
   }
 
   const send = (accessToken: string) => {
@@ -116,15 +118,12 @@ async function captureSingleUrl(params: {
   return typed;
 }
 
-// ==========================================================
-// Chrome MV3 Lifecycle: Alarms, Context Menu, Shortcuts & RPC
-// ==========================================================
 if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
   chrome.runtime.onInstalled.addListener(() => {
     chrome.alarms.create('pm2-token-refresh', { periodInMinutes: 5 });
     chrome.contextMenus.create({
       id: 'pm2-context-capture',
-      title: 'Lưu vào Personal Music v2 (Apple CMAF HLS)',
+      title: 'Lưu vào thư viện Personal Music',
       contexts: ['page', 'link'],
       documentUrlPatterns: [
         'https://*.youtube.com/*',
@@ -175,7 +174,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
                 body: JSON.stringify({
                   emailOrUsername: msg.emailOrUsername,
                   password: msg.password,
-                  deviceName: 'Browser Extension MV3',
+                  deviceName: 'Tiện ích trình duyệt',
                   clientPlatform: 'extension',
                 }),
               });
@@ -200,9 +199,16 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
               return;
             }
 
+            case 'PM2_SET_THEME': {
+              await setExtensionTheme(msg.theme as ExtensionThemeId);
+              sendResponse({ ok: true });
+              return;
+            }
+
             case 'PM2_GET_STATE': {
-              const [apiBase, session, history] = await Promise.all([
+              const [apiBase, theme, session, history] = await Promise.all([
                 getApiBaseUrl(),
+                getExtensionTheme(),
                 refreshSessionIfNeeded(false),
                 getCaptureHistory(),
               ]);
@@ -219,6 +225,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
               sendResponse({
                 ok: true,
                 apiBase,
+                theme,
                 session,
                 playlists,
                 history: history.slice(0, 50),
@@ -234,9 +241,9 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
             }
 
             case 'PM2_CHECK_DUPLICATE': {
-              const session = await getStoredSession();
+              const [session, theme] = await Promise.all([getStoredSession(), getExtensionTheme()]);
               if (!session) {
-                sendResponse({ ok: true, authenticated: false, exists: false });
+                sendResponse({ ok: true, authenticated: false, exists: false, theme });
                 return;
               }
               const res = await authenticatedFetch(
@@ -248,6 +255,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
                 authenticated: true,
                 exists: Boolean(data.exists),
                 track: data.track ?? null,
+                theme,
               });
               return;
             }
@@ -263,12 +271,12 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
             }
 
             default:
-              sendResponse({ ok: false, error: 'Unknown action' });
+              sendResponse({ ok: false, error: 'Thao tác không hợp lệ' });
           }
         } catch (err) {
           sendResponse({
             ok: false,
-            error: err instanceof Error ? err.message : 'Unexpected extension error',
+            error: err instanceof Error ? err.message : 'Đã xảy ra lỗi không mong muốn',
           });
         }
       })();

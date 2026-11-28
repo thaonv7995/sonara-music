@@ -8,16 +8,36 @@ function formatRelativeTime(timestampMs: number): string {
   return `${Math.floor(diffSec / 86400)} ngày trước`;
 }
 
+function formatStatusLabel(status: string): string {
+  switch (status) {
+    case 'already_ready':
+      return 'Đã có sẵn';
+    case 'deduplicated':
+      return 'Đã có sẵn';
+    default:
+      return 'Đang tải về';
+  }
+}
+
+function applyPopupTheme(themeId: string): void {
+  document.documentElement.dataset.theme = themeId;
+  for (const dot of document.querySelectorAll<HTMLButtonElement>('.theme-dot')) {
+    dot.classList.toggle('active', dot.dataset.themeId === themeId);
+  }
+}
+
 async function renderPopup(): Promise<void> {
   const state = await new Promise<any>((resolve) =>
     chrome.runtime.sendMessage({ type: 'PM2_GET_STATE' }, resolve),
   );
 
+  applyPopupTheme(state?.theme || 'obsidian');
+
   const authPane = document.getElementById('authPane')!;
   const mainShell = document.getElementById('mainShell')!;
   const loginApiBase = document.getElementById('loginApiBase') as HTMLInputElement;
 
-  loginApiBase.value = state?.apiBase || 'https://api-be-music.thaonv.site';
+  loginApiBase.value = state?.apiBase || 'http://localhost:8088';
 
   if (!state?.session) {
     authPane.classList.remove('hidden');
@@ -28,12 +48,16 @@ async function renderPopup(): Promise<void> {
   authPane.classList.add('hidden');
   mainShell.classList.remove('hidden');
 
-  document.getElementById('profileName')!.textContent =
-    state.session.user.displayName || `@${state.session.user.username}`;
+  const displayName = state.session.user.displayName || `@${state.session.user.username}`;
+  document.getElementById('profileName')!.textContent = displayName;
   document.getElementById('profileSub')!.textContent = state.session.user.email;
+  document.getElementById('profileAvatar')!.textContent = displayName
+    .replace(/^@/, '')
+    .slice(0, 1)
+    .toUpperCase();
 
   const select = document.getElementById('playlistSelect') as HTMLSelectElement;
-  select.innerHTML = '<option value="">— Chỉ lưu vào Kho nhạc chính —</option>';
+  select.innerHTML = '<option value="">— Chỉ lưu vào Thư viện chung —</option>';
   for (const pl of state.playlists ?? []) {
     const opt = document.createElement('option');
     opt.value = String(pl.id);
@@ -41,21 +65,20 @@ async function renderPopup(): Promise<void> {
     select.appendChild(opt);
   }
 
-  // History list
   const historyList = document.getElementById('historyList')!;
   historyList.innerHTML = '';
   const history = state.history ?? [];
   if (history.length === 0) {
     historyList.innerHTML =
-      '<div style="color:#71717a;text-align:center;padding:24px 0;font-size:12px;">Chưa có bài hát nào được thu nạp.</div>';
+      '<div style="color:var(--text-muted);text-align:center;padding:28px 0;font-size:12px;">Chưa có bài hát nào được lưu gần đây.</div>';
   } else {
     for (const item of history) {
       const row = document.createElement('div');
       row.className = 'history-item';
       row.innerHTML = `
         <div style="font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${item.title}</div>
-        <div style="color:#a1a1aa;margin-top:3px;display:flex;justify-content:space-between;">
-          <span>${item.provider} • ${item.status}</span>
+        <div style="color:var(--text-secondary);margin-top:4px;display:flex;justify-content:space-between;font-size:10.5px;">
+          <span>${item.provider} · ${formatStatusLabel(item.status)}</span>
           <span>${formatRelativeTime(item.capturedAtMs)}</span>
         </div>
       `;
@@ -63,7 +86,6 @@ async function renderPopup(): Promise<void> {
     }
   }
 
-  // Stats
   document.getElementById('stat24h')!.textContent = String(state.stats?.last24h ?? 0);
   document.getElementById('stat7d')!.textContent = String(state.stats?.last7d ?? 0);
   document.getElementById('statTotal')!.textContent = String(state.stats?.total ?? 0);
@@ -75,7 +97,14 @@ function wireEvents(): void {
     chrome.runtime.openOptionsPage();
   });
 
-  // Tab switching
+  for (const dot of document.querySelectorAll<HTMLButtonElement>('.theme-dot')) {
+    dot.addEventListener('click', () => {
+      const theme = dot.dataset.themeId || 'obsidian';
+      applyPopupTheme(theme);
+      chrome.runtime.sendMessage({ type: 'PM2_SET_THEME', theme });
+    });
+  }
+
   for (const btn of document.querySelectorAll<HTMLButtonElement>('.tab')) {
     btn.addEventListener('click', () => {
       for (const b of document.querySelectorAll('.tab')) b.classList.remove('active');
@@ -87,13 +116,12 @@ function wireEvents(): void {
     });
   }
 
-  // Login submit
   document.getElementById('loginSubmitBtn')?.addEventListener('click', () => {
     const apiBase = (document.getElementById('loginApiBase') as HTMLInputElement).value.trim();
     const emailOrUsername = (document.getElementById('loginUser') as HTMLInputElement).value.trim();
     const password = (document.getElementById('loginPass') as HTMLInputElement).value;
     const errEl = document.getElementById('authError')!;
-    errEl.textContent = 'Đang xác thực...';
+    errEl.textContent = 'Đang đăng nhập...';
 
     chrome.runtime.sendMessage(
       { type: 'PM2_LOGIN', apiBase, emailOrUsername, password },
@@ -122,7 +150,7 @@ function wireEvents(): void {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.url) return;
 
-    feedback.textContent = 'Đang gửi tới hàng đợi ingest-fast...';
+    feedback.textContent = 'Đang thêm bài hát vào thư viện...';
     chrome.runtime.sendMessage(
       {
         type: 'PM2_CAPTURE_URL',
@@ -132,8 +160,10 @@ function wireEvents(): void {
       },
       (res: { ok?: boolean; error?: string; data?: { status?: string } }) => {
         feedback.textContent = res?.ok
-          ? `✓ Thành công (${res.data?.status ?? 'queued'})`
-          : `Lỗi: ${res?.error ?? 'Không hỗ trợ trang này'}`;
+          ? res.data?.status === 'already_ready'
+            ? 'Bài hát này đã có sẵn trong thư viện.'
+            : 'Đã thêm vào hàng đợi tải về thư viện.'
+          : (res?.error ?? 'Trang hiện tại chưa được hỗ trợ.');
         void renderPopup();
       },
     );

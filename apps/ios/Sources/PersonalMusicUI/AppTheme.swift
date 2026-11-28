@@ -1,0 +1,130 @@
+import SwiftUI
+
+/// Shared 5-Theme Design System mirrored 1:1 across Studio Web, Native iOS, and Browser Extension.
+public enum AppTheme: String, CaseIterable, Identifiable, Sendable {
+    case obsidian
+    case emerald
+    case midnight
+    case vinyl
+    case daylight
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .obsidian: return "Đêm sâu"
+        case .emerald: return "Spotify Xanh"
+        case .midnight: return "Xanh Đêm"
+        case .vinyl: return "Đĩa Than Ấm"
+        case .daylight: return "Ánh Sáng"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .obsidian: return "Tối hiện đại · Đỏ Apple Music"
+        case .emerald: return "Tối trầm · Xanh lá đặc trưng"
+        case .midnight: return "Xanh thẫm · Tím chàm sâu lắng"
+        case .vinyl: return "Nâu trầm · Vàng hổ phách ấm áp"
+        case .daylight: return "Nền trắng tinh gọn · Ban ngày"
+        }
+    }
+
+    public var colorScheme: ColorScheme {
+        self == .daylight ? .light : .dark
+    }
+
+    public var accentColor: Color {
+        switch self {
+        case .obsidian: return Color(red: 0.98, green: 0.18, blue: 0.28)
+        case .emerald: return Color(red: 0.12, green: 0.84, blue: 0.38)
+        case .midnight: return Color(red: 0.39, green: 0.40, blue: 0.95)
+        case .vinyl: return Color(red: 0.90, green: 0.66, blue: 0.24)
+        case .daylight: return Color(red: 0.88, green: 0.11, blue: 0.28)
+        }
+    }
+
+    public var canvasColor: Color {
+        switch self {
+        case .obsidian: return Color(red: 0.04, green: 0.04, blue: 0.05)
+        case .emerald: return Color(red: 0.04, green: 0.05, blue: 0.04)
+        case .midnight: return Color(red: 0.03, green: 0.04, blue: 0.08)
+        case .vinyl: return Color(red: 0.07, green: 0.06, blue: 0.05)
+        case .daylight: return Color(red: 0.96, green: 0.96, blue: 0.97)
+        }
+    }
+
+    public var surfaceColor: Color {
+        switch self {
+        case .obsidian: return Color(red: 0.08, green: 0.08, blue: 0.10)
+        case .emerald: return Color(red: 0.07, green: 0.10, blue: 0.08)
+        case .midnight: return Color(red: 0.06, green: 0.09, blue: 0.16)
+        case .vinyl: return Color(red: 0.12, green: 0.10, blue: 0.09)
+        case .daylight: return Color.white
+        }
+    }
+
+    public var meshBaseHue: Double {
+        switch self {
+        case .obsidian: return 0.97
+        case .emerald: return 0.39
+        case .midnight: return 0.66
+        case .vinyl: return 0.10
+        case .daylight: return 0.96
+        }
+    }
+
+    public static func from(id: String) -> AppTheme {
+        AppTheme(rawValue: id) ?? .obsidian
+    }
+}
+
+/// Deterministic colorful album artwork thumbnail when a track or playlist has no embedded cover image.
+public struct TrackArtworkThumb: View {
+    public let seed: Int
+    public let size: CGFloat
+    public let cornerRadius: CGFloat
+    public let iconName: String
+
+    public init(seed: Int, size: CGFloat = 48, cornerRadius: CGFloat = 10, iconName: String = "music.note") {
+        self.seed = seed
+        self.size = size
+        self.cornerRadius = cornerRadius
+        self.iconName = iconName
+    }
+
+    private static let pairs: [(Color, Color)] = [
+        (Color(red: 0.98, green: 0.18, blue: 0.28), Color(red: 0.49, green: 0.23, blue: 0.93)),
+        (Color(red: 0.05, green: 0.65, blue: 0.91), Color(red: 0.15, green: 0.39, blue: 0.92)),
+        (Color(red: 0.06, green: 0.73, blue: 0.51), Color(red: 0.06, green: 0.46, blue: 0.43)),
+        (Color(red: 0.96, green: 0.62, blue: 0.04), Color(red: 0.86, green: 0.15, blue: 0.15)),
+        (Color(red: 0.93, green: 0.28, blue: 0.60), Color(red: 0.58, green: 0.20, blue: 0.92)),
+        (Color(red: 0.39, green: 0.40, blue: 0.95), Color(red: 0.02, green: 0.71, blue: 0.83)),
+    ]
+
+    public var body: some View {
+        let pair = Self.pairs[abs(seed) % Self.pairs.count]
+        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            .fill(
+                LinearGradient(
+                    colors: [pair.0, pair.1],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            )
+            .frame(width: size, height: size)
+            .overlay {
+                Image(systemName: iconName)
+                    .font(.system(size: size * 0.42, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.92))
+            }
+            .shadow(color: pair.0.opacity(0.25), radius: size * 0.14, y: 3)
+    }
+}
+
+public func vietnameseTimeGreeting() -> String {
+    let hour = Calendar.current.component(.hour, from: Date())
+    if hour < 12 { return "Chào buổi sáng" }
+    if hour < 18 { return "Chào buổi chiều" }
+    return "Chào buổi tối"
+}

@@ -1,86 +1,314 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-theme="obsidian">
   <head>
     <meta charset="UTF-8" />
-    <title>Personal Music v2</title>
+    <title>Personal Music</title>
     <style>
+      :root, [data-theme="obsidian"] {
+        --bg-canvas: #09090b; --bg-surface: #131318; --bg-elevated: #1c1c24;
+        --border: rgba(255,255,255,0.09); --border-strong: rgba(255,255,255,0.16);
+        --text-primary: #f8fafc; --text-secondary: #a1a1aa; --text-muted: #71717a;
+        --accent: #fa2d48; --accent-soft: rgba(250,45,72,0.16); --accent-contrast: #ffffff;
+      }
+      [data-theme="emerald"] {
+        --bg-canvas: #0a0c0b; --bg-surface: #121815; --bg-elevated: #1b241f;
+        --border: rgba(255,255,255,0.09); --border-strong: rgba(255,255,255,0.15);
+        --text-primary: #f4f7f5; --text-secondary: #9fb0a6; --text-muted: #6c7c72;
+        --accent: #1ed760; --accent-soft: rgba(30,215,96,0.16); --accent-contrast: #06210e;
+      }
+      [data-theme="midnight"] {
+        --bg-canvas: #070b14; --bg-surface: #101728; --bg-elevated: #18233a;
+        --border: rgba(148,163,184,0.14); --border-strong: rgba(148,163,184,0.24);
+        --text-primary: #f1f5f9; --text-secondary: #94a3b8; --text-muted: #64748b;
+        --accent: #6366f1; --accent-soft: rgba(99,102,241,0.18); --accent-contrast: #ffffff;
+      }
+      [data-theme="vinyl"] {
+        --bg-canvas: #13100e; --bg-surface: #1f1a16; --bg-elevated: #2b231d;
+        --border: rgba(245,232,212,0.10); --border-strong: rgba(245,232,212,0.18);
+        --text-primary: #f7f1e8; --text-secondary: #b5a796; --text-muted: #827566;
+        --accent: #e5a93c; --accent-soft: rgba(229,169,60,0.18); --accent-contrast: #1a1207;
+      }
+      [data-theme="daylight"] {
+        --bg-canvas: #f5f5f7; --bg-surface: #ffffff; --bg-elevated: #ececf0;
+        --border: rgba(15,23,42,0.09); --border-strong: rgba(15,23,42,0.16);
+        --text-primary: #111114; --text-secondary: #52525b; --text-muted: #71717a;
+        --accent: #e11d48; --accent-soft: rgba(225,29,72,0.12); --accent-contrast: #ffffff;
+      }
       * { box-sizing: border-box; }
-      body { width: 360px; margin: 0; background: #09090b; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; }
-      header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid #27272a; }
-      .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
-      .badge { font-size: 10px; padding: 2px 7px; border-radius: 99px; background: rgba(244,63,94,0.18); color: #fb7185; }
-      .tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid #27272a; background: #121215; }
-      .tab { padding: 9px 4px; text-align: center; font-size: 12px; font-weight: 600; color: #a1a1aa; background: none; border: none; border-bottom: 2px solid transparent; cursor: pointer; }
-      .tab.active { color: #fff; border-bottom-color: #f43f5e; }
+      body {
+        width: 376px;
+        margin: 0;
+        background: var(--bg-canvas);
+        color: var(--text-primary);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        transition: background 0.2s ease, color 0.2s ease;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 14px 16px;
+        background: var(--bg-surface);
+        border-bottom: 1px solid var(--border);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        font-weight: 700;
+        font-size: 14px;
+        letter-spacing: -0.01em;
+      }
+      .brand-mark {
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        background: var(--accent);
+        color: var(--accent-contrast);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .theme-dots {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        padding: 4px 7px;
+        border-radius: 999px;
+        background: var(--bg-elevated);
+        border: 1px solid var(--border);
+      }
+      .theme-dot {
+        width: 11px;
+        height: 11px;
+        border-radius: 999px;
+        border: none;
+        padding: 0;
+        cursor: pointer;
+        transition: transform 0.15s ease;
+      }
+      .theme-dot:hover { transform: scale(1.2); }
+      .theme-dot.active { box-shadow: 0 0 0 1.5px var(--bg-elevated), 0 0 0 3px var(--text-primary); }
+      .icon-btn {
+        background: none;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        color: var(--text-secondary);
+        padding: 5px 7px;
+        cursor: pointer;
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .icon-btn:hover { color: var(--text-primary); border-color: var(--border-strong); }
+      .tabs {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        background: var(--bg-surface);
+        border-bottom: 1px solid var(--border);
+      }
+      .tab {
+        padding: 10px 4px;
+        text-align: center;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text-secondary);
+        background: none;
+        border: none;
+        border-bottom: 2px solid transparent;
+        cursor: pointer;
+      }
+      .tab.active {
+        color: var(--accent);
+        border-bottom-color: var(--accent);
+      }
       .pane { padding: 16px; }
       .hidden { display: none !important; }
-      label { display: block; font-size: 11px; color: #a1a1aa; margin-bottom: 4px; }
-      input, select, button.btn { width: 100%; padding: 9px 11px; margin-bottom: 10px; border-radius: 9px; border: 1px solid #27272a; background: #18181b; color: #fff; font-size: 12px; }
-      button.primary { background: #f43f5e; border-color: #f43f5e; font-weight: 600; cursor: pointer; }
-      button.secondary { background: #18181b; color: #d4d4d8; cursor: pointer; }
-      .user-card { padding: 10px 12px; border-radius: 10px; background: #141418; border: 1px solid #27272a; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
-      .history-list { max-height: 250px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-      .history-item { padding: 8px 10px; border-radius: 8px; background: #141418; border: 1px solid #222226; font-size: 11px; }
-      .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-      .stat-box { padding: 12px; border-radius: 10px; background: #141418; border: 1px solid #27272a; }
-      .stat-val { font-size: 20px; font-weight: 700; color: #fb7185; }
-      .stat-lbl { font-size: 11px; color: #a1a1aa; margin-top: 2px; }
-      #feedback { font-size: 11px; color: #fb7185; margin-top: 4px; min-height: 15px; }
+      label {
+        display: block;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--text-secondary);
+        margin-bottom: 5px;
+      }
+      input, select, button.btn {
+        width: 100%;
+        padding: 10px 12px;
+        margin-bottom: 11px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--bg-surface);
+        color: var(--text-primary);
+        font-size: 12.5px;
+        outline: none;
+      }
+      input:focus, select:focus { border-color: var(--accent); }
+      button.primary {
+        background: var(--accent);
+        border-color: var(--accent);
+        color: var(--accent-contrast);
+        font-weight: 700;
+        cursor: pointer;
+      }
+      button.primary:hover { opacity: 0.92; }
+      button.secondary {
+        background: var(--bg-elevated);
+        color: var(--text-primary);
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .user-card {
+        padding: 11px 12px;
+        border-radius: 12px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border);
+        margin-bottom: 14px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 12px;
+      }
+      .user-avatar {
+        width: 30px;
+        height: 30px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-weight: 700;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+      .history-list {
+        max-height: 260px;
+        overflow-y: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+      .history-item {
+        padding: 9px 11px;
+        border-radius: 10px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border);
+        font-size: 11.5px;
+      }
+      .stats-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 9px;
+      }
+      .stat-box {
+        padding: 13px;
+        border-radius: 12px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border);
+      }
+      .stat-val {
+        font-size: 21px;
+        font-weight: 800;
+        color: var(--accent);
+        font-variant-numeric: tabular-nums;
+      }
+      .stat-lbl {
+        font-size: 11px;
+        color: var(--text-secondary);
+        margin-top: 3px;
+      }
+      .tip-box {
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: var(--bg-surface);
+        border: 1px solid var(--border);
+        font-size: 11px;
+        color: var(--text-secondary);
+        line-height: 1.5;
+      }
+      #feedback {
+        font-size: 11.5px;
+        font-weight: 600;
+        color: var(--accent);
+        margin-top: 8px;
+        min-height: 16px;
+      }
     </style>
   </head>
   <body>
     <header>
       <div class="brand">
+        <div class="brand-mark">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+        </div>
         <span>Personal Music</span>
-        <span class="badge">v2 CMAF</span>
       </div>
-      <button id="openOptionsBtn" style="background:none;border:none;color:#a1a1aa;cursor:pointer;font-size:12px;">⚙ Cài đặt</button>
+      <div class="header-actions">
+        <div class="theme-dots" id="themeDots">
+          <button class="theme-dot" data-theme-id="obsidian" style="background:#fa2d48;" title="Đêm sâu"></button>
+          <button class="theme-dot" data-theme-id="emerald" style="background:#1ed760;" title="Spotify Xanh"></button>
+          <button class="theme-dot" data-theme-id="midnight" style="background:#6366f1;" title="Xanh Đêm"></button>
+          <button class="theme-dot" data-theme-id="vinyl" style="background:#e5a93c;" title="Đĩa Than Ấm"></button>
+          <button class="theme-dot" data-theme-id="daylight" style="background:#e11d48;border:1px solid #d4d4d8;" title="Ánh Sáng"></button>
+        </div>
+        <button id="openOptionsBtn" class="icon-btn" title="Cài đặt">Cài đặt</button>
+      </div>
     </header>
 
-    <!-- Login View (no manual token required!) -->
+    <!-- Login View -->
     <div id="authPane" class="pane hidden">
-      <label>Máy chủ API v2</label>
-      <input id="loginApiBase" type="url" placeholder="https://api-be-music.thaonv.site" />
-      <label>Email hoặc Username</label>
-      <input id="loginUser" type="text" placeholder="thao@example.com" />
+      <div style="margin-bottom:14px;">
+        <div style="font-size:15px;font-weight:700;">Đăng nhập thư viện</div>
+        <div style="font-size:11.5px;color:var(--text-secondary);margin-top:2px;">Kết nối để lưu nhạc một chạm từ trình duyệt</div>
+      </div>
+      <label>Địa chỉ máy chủ</label>
+      <input id="loginApiBase" type="url" placeholder="http://localhost:8088" />
+      <label>Email hoặc tên đăng nhập</label>
+      <input id="loginUser" type="text" placeholder="ban@example.com" />
       <label>Mật khẩu</label>
       <input id="loginPass" type="password" placeholder="••••••••" />
-      <button id="loginSubmitBtn" class="btn primary">Đăng nhập (Tự động xoay Token)</button>
-      <div id="authError" style="font-size:11px;color:#f87171;"></div>
+      <button id="loginSubmitBtn" class="btn primary">Đăng nhập</button>
+      <div id="authError" style="font-size:11.5px;color:var(--accent);font-weight:500;"></div>
     </div>
 
     <!-- Authenticated 3-Tab Interface -->
     <div id="mainShell" class="hidden">
       <div class="tabs">
-        <button class="tab active" data-tab="overview">Tổng quan</button>
+        <button class="tab active" data-tab="overview">Lưu nhạc</button>
         <button class="tab" data-tab="history">Lịch sử</button>
         <button class="tab" data-tab="stats">Thống kê</button>
       </div>
 
       <div id="tab-overview" class="pane">
         <div class="user-card">
-          <div>
-            <strong id="profileName">User</strong>
-            <div id="profileSub" style="font-size:10px;color:#71717a;">Đang hoạt động</div>
+          <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+            <div class="user-avatar" id="profileAvatar">U</div>
+            <div style="min-width:0;">
+              <strong id="profileName" style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Người dùng</strong>
+              <div id="profileSub" style="font-size:10.5px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">Đang hoạt động</div>
+            </div>
           </div>
-          <button id="logoutBtn" style="background:none;border:1px solid #27272a;color:#a1a1aa;border-radius:6px;padding:4px 8px;font-size:11px;cursor:pointer;">Đăng xuất</button>
+          <button id="logoutBtn" class="icon-btn">Thoát</button>
         </div>
 
-        <label>Playlist đích (tuỳ chọn)</label>
+        <label>Thêm vào playlist (tuỳ chọn)</label>
         <select id="playlistSelect">
-          <option value="">— Chỉ lưu vào Kho nhạc chính —</option>
+          <option value="">— Chỉ lưu vào Thư viện chung —</option>
         </select>
 
-        <button id="captureNowBtn" class="btn primary">Thu nạp Tab hiện tại (⌘⇧Q)</button>
-        <div style="font-size:11px;color:#71717a;line-height:1.45;">
-          Mẹo: Nhấn <strong>⌘+Shift+Q</strong> (Mac) / <strong>Ctrl+Shift+Q</strong> hoặc chuột phải trên YouTube, YT Music, SoundCloud &amp; Bandcamp.
+        <button id="captureNowBtn" class="btn primary">Lưu bài hát ở tab hiện tại (⌘⇧Q)</button>
+        <div class="tip-box">
+          Mẹo: Nhấn <strong>⌘+Shift+Q</strong> (Mac) / <strong>Ctrl+Shift+Q</strong> hoặc bấm nút nổi ở góc dưới trang YouTube, YouTube Music, SoundCloud và Bandcamp.
         </div>
         <div id="feedback"></div>
       </div>
 
       <div id="tab-history" class="pane hidden">
         <div id="historyList" class="history-list"></div>
-        <button id="clearHistoryBtn" class="btn secondary" style="margin-top:10px;">Xoá lịch sử trên trình duyệt</button>
+        <button id="clearHistoryBtn" class="btn secondary" style="margin-top:10px;">Xoá lịch sử gần đây</button>
       </div>
 
       <div id="tab-stats" class="pane hidden">
@@ -88,7 +316,7 @@
           <div class="stat-box"><div id="stat24h" class="stat-val">0</div><div class="stat-lbl">24 giờ qua</div></div>
           <div class="stat-box"><div id="stat7d" class="stat-val">0</div><div class="stat-lbl">7 ngày qua</div></div>
           <div class="stat-box"><div id="statTotal" class="stat-val">0</div><div class="stat-lbl">Tổng đã lưu</div></div>
-          <div class="stat-box"><div id="statDup" class="stat-val">0</div><div class="stat-lbl">Bỏ qua trùng lặp</div></div>
+          <div class="stat-box"><div id="statDup" class="stat-val">0</div><div class="stat-lbl">Đã có sẵn</div></div>
         </div>
       </div>
     </div>

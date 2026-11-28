@@ -105,7 +105,7 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
         shuffleEnabled: get().shuffleEnabled,
         queueTrackIds: queue.map((t) => t.id),
         deviceId: WEB_DEVICE_ID,
-        deviceName: 'Personal Music Studio Web',
+        deviceName: 'Trình duyệt Web',
         platform: 'web',
       }),
     }).catch(() => {});

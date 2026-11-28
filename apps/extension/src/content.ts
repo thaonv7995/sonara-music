@@ -5,17 +5,77 @@ interface PlaylistCandidate {
   title: string;
 }
 
+interface DockThemeColors {
+  surface: string;
+  elevated: string;
+  border: string;
+  text: string;
+  muted: string;
+  accent: string;
+  accentContrast: string;
+}
+
+const THEME_MAP: Record<string, DockThemeColors> = {
+  obsidian: {
+    surface: 'rgba(19, 19, 24, 0.94)',
+    elevated: '#1c1c24',
+    border: 'rgba(255, 255, 255, 0.14)',
+    text: '#f8fafc',
+    muted: '#a1a1aa',
+    accent: '#fa2d48',
+    accentContrast: '#ffffff',
+  },
+  emerald: {
+    surface: 'rgba(18, 24, 21, 0.95)',
+    elevated: '#1b241f',
+    border: 'rgba(255, 255, 255, 0.13)',
+    text: '#f4f7f5',
+    muted: '#9fb0a6',
+    accent: '#1ed760',
+    accentContrast: '#06210e',
+  },
+  midnight: {
+    surface: 'rgba(16, 23, 40, 0.95)',
+    elevated: '#18233a',
+    border: 'rgba(148, 163, 184, 0.22)',
+    text: '#f1f5f9',
+    muted: '#94a3b8',
+    accent: '#6366f1',
+    accentContrast: '#ffffff',
+  },
+  vinyl: {
+    surface: 'rgba(31, 26, 22, 0.95)',
+    elevated: '#2b231d',
+    border: 'rgba(245, 232, 212, 0.16)',
+    text: '#f7f1e8',
+    muted: '#b5a796',
+    accent: '#e5a93c',
+    accentContrast: '#1a1207',
+  },
+  daylight: {
+    surface: 'rgba(255, 255, 255, 0.96)',
+    elevated: '#ececf0',
+    border: 'rgba(15, 23, 42, 0.14)',
+    text: '#111114',
+    muted: '#52525b',
+    accent: '#e11d48',
+    accentContrast: '#ffffff',
+  },
+};
+
 const BAR_ID = 'pm2-floating-dock';
 const MODAL_ID = 'pm2-batch-playlist-modal';
 const TOAST_ID = 'pm2-toast-banner';
+
+let activeTheme: DockThemeColors = THEME_MAP.obsidian!;
 
 function showToast(message: string, tone: 'success' | 'error' | 'info' = 'info'): void {
   document.getElementById(TOAST_ID)?.remove();
   const toast = document.createElement('div');
   toast.id = TOAST_ID;
   toast.textContent = message;
-  const border =
-    tone === 'success' ? '#10b981' : tone === 'error' ? '#ef4444' : 'rgba(244,63,94,0.65)';
+  const borderColor =
+    tone === 'success' ? '#10b981' : tone === 'error' ? '#ef4444' : activeTheme.accent;
   Object.assign(toast.style, {
     position: 'fixed',
     right: '20px',
@@ -23,20 +83,19 @@ function showToast(message: string, tone: 'success' | 'error' | 'info' = 'info')
     zIndex: '2147483647',
     padding: '10px 16px',
     borderRadius: '12px',
-    border: `1px solid ${border}`,
-    background: 'rgba(9, 9, 11, 0.94)',
-    color: '#fafafa',
-    fontSize: '12px',
-    fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
-    boxShadow: '0 14px 30px rgba(0,0,0,0.5)',
+    border: `1px solid ${borderColor}`,
+    background: activeTheme.surface,
+    backdropFilter: 'blur(16px)',
+    color: activeTheme.text,
+    fontSize: '12.5px',
+    fontWeight: '600',
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    boxShadow: '0 14px 32px rgba(0,0,0,0.38)',
   });
   document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 3500);
+  setTimeout(() => toast.remove(), 3600);
 }
 
-/**
- * Extracts playlist/set items on YouTube, YouTube Music, SoundCloud Sets, and Bandcamp Albums.
- */
 function detectPlaylistItemsOnPage(): PlaylistCandidate[] {
   const seen = new Set<string>();
   const results: PlaylistCandidate[] = [];
@@ -96,40 +155,41 @@ function openBatchModal(items: PlaylistCandidate[]): void {
     position: 'fixed',
     inset: '0',
     zIndex: '2147483647',
-    background: 'rgba(0,0,0,0.72)',
-    backdropFilter: 'blur(8px)',
+    background: 'rgba(0,0,0,0.68)',
+    backdropFilter: 'blur(10px)',
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-    fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   });
 
   const card = document.createElement('div');
   Object.assign(card.style, {
     width: '480px',
+    maxWidth: 'calc(100vw - 32px)',
     maxHeight: '80vh',
     display: 'flex',
     flexDirection: 'column',
-    background: '#09090b',
-    color: '#f4f4f5',
-    border: '1px solid rgba(255,255,255,0.14)',
+    background: activeTheme.surface,
+    color: activeTheme.text,
+    border: `1px solid ${activeTheme.border}`,
     borderRadius: '20px',
-    padding: '20px',
-    boxShadow: '0 25px 50px rgba(0,0,0,0.65)',
+    padding: '22px',
+    boxShadow: '0 25px 55px rgba(0,0,0,0.55)',
   });
 
   card.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-      <strong style="font-size:15px;">Gom trọn Playlist (${items.length} bài)</strong>
-      <button id="pm2-batch-close" style="background:none;border:none;color:#a1a1aa;cursor:pointer;font-size:13px;">Đóng ✕</button>
+      <strong style="font-size:15px;">Lưu Playlist vào Personal Music (${items.length} bài)</strong>
+      <button id="pm2-batch-close" style="background:none;border:none;color:${activeTheme.muted};cursor:pointer;font-size:12.5px;font-weight:600;">Đóng</button>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:10px;">
-      <button id="pm2-select-all" style="padding:5px 10px;border-radius:8px;border:1px solid #27272a;background:#18181b;color:#e4e4e7;font-size:11px;cursor:pointer;">Chọn tất cả</button>
-      <button id="pm2-deselect-all" style="padding:5px 10px;border-radius:8px;border:1px solid #27272a;background:#18181b;color:#e4e4e7;font-size:11px;cursor:pointer;">Bỏ chọn</button>
+      <button id="pm2-select-all" style="padding:5px 11px;border-radius:8px;border:1px solid ${activeTheme.border};background:${activeTheme.elevated};color:${activeTheme.text};font-size:11.5px;font-weight:600;cursor:pointer;">Chọn tất cả</button>
+      <button id="pm2-deselect-all" style="padding:5px 11px;border-radius:8px;border:1px solid ${activeTheme.border};background:${activeTheme.elevated};color:${activeTheme.text};font-size:11.5px;font-weight:600;cursor:pointer;">Bỏ chọn</button>
     </div>
-    <div id="pm2-batch-list" style="overflow-y:auto;flex:1;border:1px solid #27272a;border-radius:12px;padding:8px;margin-bottom:14px;max-height:320px;"></div>
-    <div id="pm2-batch-progress" style="font-size:12px;color:#a1a1aa;margin-bottom:10px;">Sẵn sàng đẩy vào hàng đợi ingest-fast (giãn cách 400ms an toàn)</div>
-    <button id="pm2-batch-start" style="padding:10px 14px;border-radius:10px;border:none;background:#f43f5e;color:#fff;font-weight:600;font-size:13px;cursor:pointer;">Lưu các bài đã chọn</button>
+    <div id="pm2-batch-list" style="overflow-y:auto;flex:1;border:1px solid ${activeTheme.border};border-radius:12px;padding:8px;margin-bottom:14px;max-height:320px;"></div>
+    <div id="pm2-batch-progress" style="font-size:12px;color:${activeTheme.muted};margin-bottom:12px;">Chọn những bài hát bạn muốn thêm vào thư viện cá nhân.</div>
+    <button id="pm2-batch-start" style="padding:11px 14px;border-radius:11px;border:none;background:${activeTheme.accent};color:${activeTheme.accentContrast};font-weight:700;font-size:13px;cursor:pointer;">Lưu các bài hát đã chọn</button>
   `;
 
   overlay.appendChild(card);
@@ -141,16 +201,19 @@ function openBatchModal(items: PlaylistCandidate[]): void {
     Object.assign(row.style, {
       display: 'flex',
       alignItems: 'center',
-      gap: '8px',
-      padding: '6px 4px',
-      fontSize: '12px',
+      gap: '9px',
+      padding: '7px 5px',
+      fontSize: '12.5px',
       cursor: 'pointer',
-      borderBottom: '1px solid rgba(255,255,255,0.05)',
+      borderBottom: `1px solid ${activeTheme.border}`,
     });
-    row.innerHTML = `<input type="checkbox" data-idx="${idx}" checked /> <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${item.title}</span>`;
+    row.innerHTML = `<input type="checkbox" data-idx="${idx}" checked style="accent-color:${activeTheme.accent};" /> <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${item.title}</span>`;
     listContainer.appendChild(row);
   });
 
+  overlay.addEventListener('click', (e) => {
+    if (e.target === overlay) overlay.remove();
+  });
   card.querySelector('#pm2-batch-close')?.addEventListener('click', () => overlay.remove());
   card.querySelector('#pm2-select-all')?.addEventListener('click', () => {
     for (const cb of listContainer.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) {
@@ -173,7 +236,7 @@ function openBatchModal(items: PlaylistCandidate[]): void {
     const progressEl = card.querySelector('#pm2-batch-progress')!;
     let okCount = 0;
     for (const [i, track] of selected.entries()) {
-      progressEl.textContent = `Đang xếp hàng ${i + 1}/${selected.length}: ${track.title}`;
+      progressEl.textContent = `Đang thêm ${i + 1}/${selected.length}: ${track.title}`;
       const resp = await new Promise<{ ok?: boolean }>((resolve) => {
         chrome.runtime.sendMessage(
           { type: 'PM2_CAPTURE_URL', url: track.url, title: track.title },
@@ -181,10 +244,10 @@ function openBatchModal(items: PlaylistCandidate[]): void {
         );
       });
       if (resp?.ok) okCount++;
-      await new Promise((r) => setTimeout(r, 400));
+      await new Promise((r) => setTimeout(r, 350));
     }
     showToast(
-      `Hoàn tất lưu ${okCount}/${selected.length} bài hát vào Personal Music v2!`,
+      `Đã thêm ${okCount}/${selected.length} bài hát vào thư viện Personal Music.`,
       'success',
     );
     overlay.remove();
@@ -202,74 +265,85 @@ function mountOrRefreshDock(): void {
     bottom: '20px',
     zIndex: '2147483646',
     display: 'flex',
+    alignItems: 'center',
     gap: '8px',
-    fontFamily: '-apple-system, BlinkMacSystemFont, sans-serif',
+    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   });
 
-  const mainBtn = document.createElement('button');
-  mainBtn.textContent = 'Đang kiểm tra kho...';
-  const pillStyle: Partial<CSSStyleDeclaration> = {
-    padding: '9px 15px',
-    borderRadius: '9999px',
-    border: '1px solid rgba(255,255,255,0.16)',
-    background: 'rgba(15, 15, 18, 0.92)',
-    backdropFilter: 'blur(16px)',
-    color: '#ffffff',
-    fontSize: '12px',
-    fontWeight: '600',
-    cursor: 'pointer',
-    boxShadow: '0 10px 25px rgba(0,0,0,0.45)',
+  const makePill = (primary = false): HTMLButtonElement => {
+    const btn = document.createElement('button');
+    Object.assign(btn.style, {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '6px',
+      padding: '9px 15px',
+      borderRadius: '9999px',
+      border: `1px solid ${primary ? activeTheme.accent : activeTheme.border}`,
+      background: primary ? activeTheme.accent : activeTheme.surface,
+      backdropFilter: 'blur(18px)',
+      color: primary ? activeTheme.accentContrast : activeTheme.text,
+      fontSize: '12.5px',
+      fontWeight: '600',
+      cursor: 'pointer',
+      boxShadow: '0 10px 26px rgba(0,0,0,0.35)',
+    });
+    return btn;
   };
-  Object.assign(mainBtn.style, pillStyle);
+
+  const mainBtn = makePill(false);
+  mainBtn.textContent = 'Đang kiểm tra...';
   dock.appendChild(mainBtn);
 
-  // Check smart duplicate status via background service worker
   chrome.runtime.sendMessage(
     { type: 'PM2_CHECK_DUPLICATE', url: window.location.href },
-    (res: { authenticated?: boolean; exists?: boolean }) => {
+    (res: { authenticated?: boolean; exists?: boolean; theme?: string }) => {
+      if (res?.theme && THEME_MAP[res.theme]) {
+        activeTheme = THEME_MAP[res.theme]!;
+        mainBtn.style.background = activeTheme.surface;
+        mainBtn.style.color = activeTheme.text;
+        mainBtn.style.borderColor = activeTheme.border;
+      }
       if (res?.exists) {
-        mainBtn.textContent = '✓ Đã có trong Personal Music';
-        mainBtn.style.borderColor = 'rgba(16, 185, 129, 0.6)';
-        mainBtn.style.color = '#6ee7b7';
+        mainBtn.textContent = 'Đã có trong thư viện';
+        mainBtn.style.borderColor = '#10b981';
+        mainBtn.style.color = '#10b981';
       } else if (res?.authenticated === false) {
-        mainBtn.textContent = '🔑 Đăng nhập Personal Music';
+        mainBtn.textContent = 'Đăng nhập Personal Music';
       } else {
-        mainBtn.textContent = '+ Lưu vào Personal Music';
-        mainBtn.style.borderColor = 'rgba(244, 63, 94, 0.6)';
+        mainBtn.textContent = '+ Lưu vào thư viện';
+        mainBtn.style.borderColor = activeTheme.accent;
       }
     },
   );
 
   mainBtn.addEventListener('click', () => {
-    mainBtn.textContent = 'Đang gửi...';
+    mainBtn.textContent = 'Đang lưu...';
     chrome.runtime.sendMessage(
       { type: 'PM2_CAPTURE_URL', url: window.location.href, title: document.title },
       (resp: { ok?: boolean; error?: string; data?: { status?: string } }) => {
         if (resp?.ok) {
-          mainBtn.textContent = '✓ Đã xếp hàng CMAF';
-          mainBtn.style.borderColor = 'rgba(16, 185, 129, 0.6)';
+          mainBtn.textContent = 'Đã lưu vào thư viện';
+          mainBtn.style.borderColor = '#10b981';
+          mainBtn.style.color = '#10b981';
           showToast(
             resp.data?.status === 'already_ready'
-              ? 'Bài hát đã có sẵn trong kho của bạn!'
-              : 'Đã đẩy vào hàng đợi xử lý Apple CMAF HLS!',
+              ? 'Bài hát này đã có sẵn trong thư viện của bạn.'
+              : 'Đã thêm bài hát vào hàng đợi tải về thư viện.',
             'success',
           );
         } else {
-          mainBtn.textContent = '+ Lưu vào Personal Music';
-          showToast(resp?.error || 'Vui lòng mở tiện ích để đăng nhập trước', 'error');
+          mainBtn.textContent = '+ Lưu vào thư viện';
+          showToast(resp?.error || 'Vui lòng mở tiện ích để đăng nhập trước.', 'error');
         }
       },
     );
   });
 
-  // Delay slightly to allow YouTube/SoundCloud playlist DOM to hydrate
   setTimeout(() => {
     const playlistItems = detectPlaylistItemsOnPage();
     if (playlistItems.length > 1) {
-      const batchBtn = document.createElement('button');
-      Object.assign(batchBtn.style, pillStyle);
-      batchBtn.style.background = 'rgba(244, 63, 94, 0.92)';
-      batchBtn.textContent = `📋 Lưu Playlist (${playlistItems.length})`;
+      const batchBtn = makePill(true);
+      batchBtn.textContent = `Lưu Playlist (${playlistItems.length})`;
       batchBtn.addEventListener('click', () => openBatchModal(playlistItems));
       dock.prepend(batchBtn);
     }

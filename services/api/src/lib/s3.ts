@@ -38,8 +38,6 @@ export class S3StoragePresigner implements StoragePresigner {
       region: config.s3Region,
       endpoint: config.s3Endpoint,
       forcePathStyle: config.s3ForcePathStyle,
-      requestChecksumCalculation: 'WHEN_REQUIRED',
-      responseChecksumValidation: 'WHEN_REQUIRED',
       credentials,
     });
 
@@ -47,8 +45,6 @@ export class S3StoragePresigner implements StoragePresigner {
       region: config.s3Region,
       endpoint: config.s3PublicEndpoint,
       forcePathStyle: config.s3ForcePathStyle,
-      requestChecksumCalculation: 'WHEN_REQUIRED',
-      responseChecksumValidation: 'WHEN_REQUIRED',
       credentials,
     });
   }

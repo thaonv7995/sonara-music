@@ -6,8 +6,8 @@ import Observation
 import OfflineStoreKit
 
 /// Pure Native iOS 18 Playback Engine (`@Observable` + `@MainActor`)
-/// Integrates `AVQueuePlayer`, offline `.movpkg` HLS resolution, EBU R128 LUFS loudness matching,
-/// Lock Screen / Dynamic Island `MPNowPlayingInfoCenter`, and Cross-Device Handoff.
+/// Integrates `AVQueuePlayer`, native offline HLS downloads, automatic loudness matching,
+/// Lock Screen / Dynamic Island `MPNowPlayingInfoCenter`, and Cross-Device Continue Listening.
 @MainActor
 @Observable
 public final class PlaybackController {
@@ -23,14 +23,17 @@ public final class PlaybackController {
     public var repeatMode: RepeatMode = .off
     public var shuffleEnabled: Bool = false
     public var isShowingLyrics: Bool = false
+    public var isShowingQueue: Bool = false
     public var isPlayerSheetPresented: Bool = false
     public var libraryTracks: [TrackSummary] = []
     public var searchQuery: String = ""
 
-    // Full Multi-Tab & Auth Session State
+    // Session, Theme & Library Navigation State
+    public var selectedThemeId: String = UserDefaults.standard.string(forKey: "pm_app_theme") ?? "obsidian"
     public var isAuthenticated: Bool = false
     public var offlineBypassEnabled: Bool = false
     public var authIsRegisterMode: Bool = false
+    public var showServerUrlEditor: Bool = false
     public var serverUrlInput: String = ""
     public var authEmailOrUser: String = ""
     public var authUsername: String = ""
@@ -38,12 +41,10 @@ public final class PlaybackController {
     public var currentUser: UserProfile?
     public var statusBanner: String?
 
+    public var libraryFilterMode: Int = 0
     public var playlists: [PlaylistSummary] = []
+    public var selectedPlaylistDetail: PlaylistDetail?
     public var newPlaylistTitle: String = ""
-    public var mixes: [MixSummary] = []
-    public var mixTrackCount: Int = 6
-    public var mixEnergyFlow: String = "progressive"
-    public var mixUseStems: Bool = true
     public var externalLinkInput: String = ""
     public var listeningStats: UserListeningStats?
     public var downloadedTrackIds: Set<Int> = []
@@ -73,6 +74,11 @@ public final class PlaybackController {
         observePlayerProgress()
     }
 
+    public func selectTheme(_ themeId: String) {
+        selectedThemeId = themeId
+        UserDefaults.standard.set(themeId, forKey: "pm_app_theme")
+    }
+
     // MARK: - Playback Lifecycle
 
     public func play(track: TrackSummary, in newQueue: [TrackSummary]? = nil) async {
@@ -88,7 +94,6 @@ public final class PlaybackController {
         activeLyricLines = []
         activeLyricIndex = nil
 
-        // 1. Prefer offline .movpkg HLS bundle if downloaded on iPhone
         let playerItem: AVPlayerItem
         if let offlineAsset = offlineAssets.localOfflineAsset(forTrackId: track.id) {
             playerItem = AVPlayerItem(asset: offlineAsset)
@@ -102,6 +107,7 @@ public final class PlaybackController {
                 isLosslessActive = descriptor.losslessDirectUrl != nil
                 applyLoudnessNormalization(lufs: descriptor.loudnessLufs)
             } catch {
+                statusBanner = "Không thể phát bài hát này lúc này."
                 return
             }
         }
@@ -112,7 +118,6 @@ public final class PlaybackController {
         isPlaying = true
         updateNowPlayingMetadata()
 
-        // 2. Load Synced Lyrics asynchronously (Disk cache -> API)
         await loadLyrics(for: track.id)
         await pushCrossDeviceSession()
     }
@@ -139,18 +144,21 @@ public final class PlaybackController {
     }
 
     public func skipToNext() async {
-        guard let current = currentTrack,
-              let idx = queue.firstIndex(where: { $0.id == current.id })
-        else { return }
-        if shuffleEnabled, queue.count > 1 {
-            if let randomPick = queue.filter({ $0.id != current.id }).randomElement() {
-                await play(track: randomPick)
-                return
-            }
+        guard let current = currentTrack, !queue.isEmpty else { return }
+        if repeatMode == .one {
+            await play(track: current)
+            return
         }
-        let nextIdx = idx + 1
-        if nextIdx < queue.count {
-            await play(track: queue[nextIdx])
+        if shuffleEnabled, queue.count > 1 {
+            let candidates = queue.filter { $0.id != current.id }
+            if let next = candidates.randomElement() {
+                await play(track: next)
+            }
+            return
+        }
+        guard let idx = queue.firstIndex(where: { $0.id == current.id }) else { return }
+        if idx + 1 < queue.count {
+            await play(track: queue[idx + 1])
         } else if repeatMode == .all, let first = queue.first {
             await play(track: first)
         }
@@ -171,7 +179,7 @@ public final class PlaybackController {
         await play(track: queue[idx - 1])
     }
 
-    // MARK: - Auth, Playlists, Mixes & Native HLS Offline Actions
+    // MARK: - Auth, Playlists, Library & Offline Downloads
 
     public func bootstrapSessionAndData() async {
         if serverUrlInput.isEmpty {
@@ -220,6 +228,18 @@ public final class PlaybackController {
         }
     }
 
+    public func updateServerEndpoint() async {
+        let cleaned = serverUrlInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty, let parsed = URL(string: cleaned) else {
+            statusBanner = "Địa chỉ máy chủ không hợp lệ."
+            return
+        }
+        await apiClient.setBaseURL(parsed)
+        UserDefaults.standard.set(cleaned, forKey: "pm_server_url")
+        statusBanner = "Đã cập nhật địa chỉ máy chủ."
+        await refreshAllTabs()
+    }
+
     public func signOut() async {
         await apiClient.logout()
         isAuthenticated = false
@@ -236,11 +256,24 @@ public final class PlaybackController {
         }
         if isAuthenticated {
             playlists = (try? await apiClient.listPlaylists()) ?? playlists
-            mixes = (try? await apiClient.listMixes()) ?? mixes
             listeningStats = try? await apiClient.getListeningStats()
             await refreshRemoteHandoffSession()
         }
         refreshDownloadedIds()
+    }
+
+    public func loadPlaylistDetail(_ playlistId: Int) async {
+        selectedPlaylistDetail = try? await apiClient.getPlaylistDetail(playlistId: playlistId)
+    }
+
+    public func addTrack(_ track: TrackSummary, to playlist: PlaylistSummary) async {
+        if let updated = try? await apiClient.addTrackToPlaylist(playlistId: playlist.id, trackId: track.id) {
+            if selectedPlaylistDetail?.playlist.id == playlist.id {
+                selectedPlaylistDetail = updated
+            }
+            statusBanner = "Đã thêm vào playlist \"\(playlist.title)\""
+            playlists = (try? await apiClient.listPlaylists()) ?? playlists
+        }
     }
 
     public func toggleFavorite(for track: TrackSummary) async {
@@ -252,7 +285,7 @@ public final class PlaybackController {
         if offlineAssets.isDownloaded(trackId: track.id) {
             offlineAssets.removeOfflineDownload(trackId: track.id)
             downloadedTrackIds.remove(track.id)
-            statusBanner = "Đã xoá bản tải Offline của \(track.title)"
+            statusBanner = "Đã xoá bản tải về của \(track.title)"
             return
         }
         guard let descriptor = try? await apiClient.getTrackStream(trackId: track.id),
@@ -265,7 +298,7 @@ public final class PlaybackController {
             preferLosslessALAC: true
         )
         downloadedTrackIds.insert(track.id)
-        statusBanner = "Đang tải ngầm luồng Apple HLS (.movpkg) cho \(track.title)"
+        statusBanner = "Đang tải về để nghe ngoại tuyến: \(track.title)"
     }
 
     public func createPlaylistFromInput() async {
@@ -273,30 +306,19 @@ public final class PlaybackController {
         guard !trimmed.isEmpty else { return }
         _ = try? await apiClient.createPlaylist(title: trimmed)
         newPlaylistTitle = ""
+        statusBanner = "Đã tạo playlist \"\(trimmed)\""
         playlists = (try? await apiClient.listPlaylists()) ?? playlists
-    }
-
-    public func createAutoMixFromStudio() async {
-        do {
-            let mix = try await apiClient.createAutoMix(
-                trackCount: mixTrackCount,
-                energyFlow: mixEnergyFlow,
-                useStemSeparation: mixUseStems
-            )
-            statusBanner = "Đang kết xuất ngầm: \(mix.title)"
-            mixes = (try? await apiClient.listMixes()) ?? mixes
-        } catch {
-            statusBanner = "Cần ít nhất 2 bài hát sẵn sàng để phối tự động."
-        }
     }
 
     public func captureExternalLinkFromInput() async {
         let trimmed = externalLinkInput.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        if let res = try? await apiClient.ingestExternalLink(url: trimmed) {
+        if let _ = try? await apiClient.ingestExternalLink(url: trimmed) {
             externalLinkInput = ""
-            statusBanner = "Đã xếp hàng thu nạp link \(res.provider ?? "nhạc") (\(res.status))"
+            statusBanner = "Đã thêm liên kết vào hàng đợi tải về thư viện."
             await refreshAllTabs()
+        } else {
+            statusBanner = "Liên kết chưa hợp lệ hoặc chưa được hỗ trợ."
         }
     }
 
@@ -306,7 +328,7 @@ public final class PlaybackController {
         )
     }
 
-    // MARK: - Cross-Device Handoff (Mac/Web -> iPhone)
+    // MARK: - Cross-Device Continue Listening (Web <-> iPhone)
 
     public func refreshRemoteHandoffSession() async {
         guard let session = try? await apiClient.fetchPlaybackSession() else { return }
@@ -318,24 +340,20 @@ public final class PlaybackController {
     }
 
     public func acceptHandoff(_ session: PlaybackSessionState, catalog: [TrackSummary]) async {
-        guard let targetId = session.currentTrackId,
-              let track = catalog.first(where: { $0.id == targetId })
+        guard let trackId = session.currentTrackId,
+              let track = catalog.first(where: { $0.id == trackId })
         else { return }
-        remoteHandoffBanner = nil
-        await play(track: track, in: catalog)
+        await play(track: track)
         seek(toMs: session.positionMs)
+        remoteHandoffBanner = nil
     }
 
-    // MARK: - EBU R128 Loudness Normalization (-14 LUFS target)
+    // MARK: - Loudness Normalization Math (-14 LUFS)
 
-    public nonisolated static func computeLinearGain(
-        loudnessLufs: Double?,
-        targetLufs: Double = -14.0
-    ) -> Float {
-        guard let loudnessLufs else { return 1.0 }
-        let deltaDb = min(0.0, targetLufs - loudnessLufs) // Attenuate hot masters without clipping
-        let linear = pow(10.0, deltaDb / 20.0)
-        return Float(min(max(linear, 0.25), 1.0))
+    public nonisolated static func computeLinearGain(loudnessLufs: Double?, targetLufs: Double = -14.0) -> Float {
+        guard let lufs = loudnessLufs, lufs.isFinite else { return 1.0 }
+        let deltaDb = min(0.0, targetLufs - lufs)
+        return Float(max(0.1, min(1.0, pow(10.0, deltaDb / 20.0))))
     }
 
     private func applyLoudnessNormalization(lufs: Double?) {
@@ -372,7 +390,7 @@ public final class PlaybackController {
         _ = try? await apiClient.syncPlaybackSession(req)
     }
 
-    // MARK: - Apple Media Session, AirPlay 2 & Lock Screen / Dynamic Island
+    // MARK: - Apple Media Session, AirPlay 2 & Lock Screen
 
     private func configureAppleAudioSession() {
         #if os(iOS)
@@ -412,7 +430,7 @@ public final class PlaybackController {
     }
 
     private func observePlayerProgress() {
-        let interval = CMTime(value: 1, timescale: 10) // 100ms tick for silky LRC sync
+        let interval = CMTime(value: 1, timescale: 10)
         player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
             guard let self else { return }
             let ms = max(0, Int(CMTimeGetSeconds(time) * 1000))

@@ -1,6 +1,9 @@
-import { Command, Search, X } from 'lucide-react';
+import { ArrowRight, Music2, Search, X } from 'lucide-react';
 import { useState } from 'react';
 import { type WebTrackItem, apiFetch } from '../api/client.js';
+import { formatDurationMs, getArtworkGradient } from '../themes.js';
+
+export type NavSection = 'home' | 'library' | 'playlists' | 'add' | 'settings';
 
 export function CommandPaletteModal({
   tracks,
@@ -11,45 +14,76 @@ export function CommandPaletteModal({
   tracks: WebTrackItem[];
   onClose: () => void;
   onSelectTrack: (track: WebTrackItem) => void;
-  onNavigate: (
-    tab: 'discover' | 'library' | 'playlists' | 'mixes' | 'analytics' | 'settings',
-  ) => void;
+  onNavigate: (tab: NavSection) => void;
 }) {
   const [q, setQ] = useState('');
-  const lowered = q.toLowerCase();
-  const matched = tracks.filter((t) => t.title.toLowerCase().includes(lowered)).slice(0, 8);
+  const lowered = q.trim().toLowerCase();
+  const matched = tracks
+    .filter((t) => {
+      if (!lowered) return true;
+      const artistText = t.artists
+        .map((a) => a.name)
+        .join(' ')
+        .toLowerCase();
+      return t.title.toLowerCase().includes(lowered) || artistText.includes(lowered);
+    })
+    .slice(0, 8);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/70 pt-24 backdrop-blur-md">
-      <div className="w-full max-w-xl overflow-hidden rounded-2xl border border-white/15 bg-zinc-900 text-zinc-100 shadow-2xl">
-        <div className="flex items-center gap-3 border-b border-white/10 px-4 py-3.5">
-          <Search className="h-4 w-4 text-rose-400" />
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 p-4 pt-20 backdrop-blur-md"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
+    >
+      <div
+        className="w-full max-w-xl overflow-hidden rounded-2xl border shadow-2xl"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-strong)',
+          color: 'var(--text-primary)',
+        }}
+      >
+        <div
+          className="flex items-center gap-3 border-b px-4 py-3.5"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} />
           <input
             type="text"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Gõ tên bài hát hoặc chuyển nhanh màn hình..."
-            className="flex-1 bg-transparent text-sm outline-none"
+            placeholder="Tìm nhanh bài hát, nghệ sĩ hoặc chuyển trang..."
+            className="flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--text-muted)]"
           />
-          <button type="button" onClick={onClose} className="text-zinc-400 hover:text-white">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="max-h-96 space-y-4 overflow-y-auto p-4">
+        <div className="max-h-[420px] space-y-5 overflow-y-auto p-4">
           <div>
-            <p className="mb-2 px-2 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
-              Điều hướng nhanh
+            <p
+              className="mb-2 px-2 text-[11px] font-semibold tracking-wider uppercase"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Chuyển nhanh
             </p>
-            <div className="grid grid-cols-3 gap-2 text-xs">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {(
                 [
-                  ['discover', 'Khám phá'],
-                  ['library', 'Kho nhạc & Upload'],
-                  ['playlists', 'Playlists & Smart'],
-                  ['mixes', 'DJ Mix Studio'],
-                  ['analytics', 'Thống kê'],
-                  ['settings', 'Cài đặt'],
+                  ['home', 'Trang chủ'],
+                  ['library', 'Thư viện'],
+                  ['playlists', 'Playlist'],
+                  ['add', 'Thêm nhạc'],
+                  ['settings', 'Hồ sơ & Giao diện'],
                 ] as const
               ).map(([key, label]) => (
                 <button
@@ -59,35 +93,67 @@ export function CommandPaletteModal({
                     onNavigate(key);
                     onClose();
                   }}
-                  className="flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-3 py-2 text-left hover:border-rose-500/50"
+                  className="flex items-center justify-between rounded-xl border px-3 py-2 text-left text-xs font-medium transition hover:border-[var(--accent)]"
+                  style={{
+                    borderColor: 'var(--border-subtle)',
+                    backgroundColor: 'var(--bg-elevated)',
+                  }}
                 >
-                  <Command className="h-3.5 w-3.5 text-rose-400" />
                   <span>{label}</span>
+                  <ArrowRight className="h-3.5 w-3.5 opacity-60" />
                 </button>
               ))}
             </div>
           </div>
 
           <div>
-            <p className="mb-2 px-2 text-[11px] font-semibold tracking-wider text-zinc-500 uppercase">
-              Bài hát khớp nhanh ({matched.length})
+            <p
+              className="mb-2 px-2 text-[11px] font-semibold tracking-wider uppercase"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              Bài hát ({matched.length})
             </p>
-            {matched.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  onSelectTrack(t);
-                  onClose();
-                }}
-                className="flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm hover:bg-white/5"
-              >
-                <span className="truncate font-medium">{t.title}</span>
-                <span className="text-xs text-zinc-400">
-                  {t.audioFeatures?.bpm ? `${Math.round(t.audioFeatures.bpm)} BPM` : t.status}
-                </span>
-              </button>
-            ))}
+            {matched.length === 0 ? (
+              <p className="px-2 py-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                Không tìm thấy bài hát phù hợp.
+              </p>
+            ) : (
+              <div className="space-y-1">
+                {matched.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    disabled={t.status !== 'ready'}
+                    onClick={() => {
+                      onSelectTrack(t);
+                      onClose();
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-[var(--bg-hover)] disabled:opacity-45"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
+                        style={{ background: getArtworkGradient(t.id) }}
+                      >
+                        <Music2 className="h-4 w-4 opacity-90" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium">{t.title}</p>
+                        <p className="truncate text-xs" style={{ color: 'var(--text-muted)' }}>
+                          {t.artists.map((a) => a.name).join(', ') || 'Nghệ sĩ chưa rõ'}
+                        </p>
+                      </div>
+                    </div>
+                    <span
+                      className="shrink-0 text-xs tabular-nums"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {formatDurationMs(t.durationMs)}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -106,7 +172,7 @@ export function LyricsEditorModal({
 }) {
   const [language, setLanguage] = useState('vi');
   const [lrcText, setLrcText] = useState(
-    '[00:10.00] Dòng lời hát đồng bộ đầu tiên\n[00:16.50] Dòng lời hát thứ hai',
+    '[00:10.00] Nhập lời bài hát có mốc thời gian tại đây\n[00:16.50] Chạm vào từng câu khi phát để tua nhanh',
   );
   const [saving, setSaving] = useState(false);
 
@@ -129,25 +195,56 @@ export function LyricsEditorModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md">
-      <div className="w-full max-w-xl rounded-2xl border border-white/15 bg-zinc-900 p-6 text-zinc-100 shadow-2xl">
-        <div className="mb-4 flex items-center justify-between">
-          <h3 className="text-base font-bold">Trình biên tập LRC — {track.title}</h3>
-          <button type="button" onClick={onClose} className="text-zinc-400 hover:text-white">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') onClose();
+      }}
+    >
+      <div
+        className="w-full max-w-xl rounded-2xl border p-6 shadow-2xl"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-strong)',
+          color: 'var(--text-primary)',
+        }}
+      >
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h3 className="truncate text-base font-bold">Chỉnh sửa lời bài hát</h3>
+            <p className="truncate text-xs" style={{ color: 'var(--text-secondary)' }}>
+              {track.title}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
 
         <div className="mb-3 flex items-center gap-3">
-          <span className="text-xs text-zinc-400">Ngôn ngữ:</span>
+          <span className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+            Ngôn ngữ:
+          </span>
           <select
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
-            className="rounded-lg border border-white/15 bg-zinc-950 px-3 py-1.5 text-xs"
+            className="rounded-lg border px-3 py-1.5 text-xs outline-none"
+            style={{
+              backgroundColor: 'var(--bg-elevated)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
           >
-            <option value="vi">Tiếng Việt (vi)</option>
-            <option value="en">English (en)</option>
-            <option value="und">Tự động (und)</option>
+            <option value="vi">Tiếng Việt</option>
+            <option value="en">Tiếng Anh</option>
+            <option value="und">Tự động nhận diện</option>
           </select>
         </div>
 
@@ -155,15 +252,21 @@ export function LyricsEditorModal({
           rows={10}
           value={lrcText}
           onChange={(e) => setLrcText(e.target.value)}
-          className="w-full rounded-xl border border-white/15 bg-zinc-950 p-3 font-mono text-xs text-zinc-200 outline-none focus:border-rose-500"
-          placeholder="[mm:ss.xx] Nhập nội dung lời bài hát đồng bộ..."
+          className="w-full rounded-xl border p-3.5 font-mono text-xs leading-relaxed outline-none focus:border-[var(--accent)]"
+          style={{
+            backgroundColor: 'var(--bg-canvas)',
+            borderColor: 'var(--border-subtle)',
+            color: 'var(--text-primary)',
+          }}
+          placeholder="[mm:ss.xx] Nhập lời bài hát..."
         />
 
         <div className="mt-4 flex justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-white/15 px-4 py-2 text-xs hover:bg-white/5"
+            className="rounded-xl border px-4 py-2 text-xs font-medium transition hover:bg-[var(--bg-hover)]"
+            style={{ borderColor: 'var(--border-subtle)' }}
           >
             Huỷ
           </button>
@@ -171,9 +274,13 @@ export function LyricsEditorModal({
             type="button"
             disabled={saving}
             onClick={() => void handleSave()}
-            className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-400"
+            className="rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
+            style={{
+              backgroundColor: 'var(--accent)',
+              color: 'var(--accent-contrast)',
+            }}
           >
-            {saving ? 'Đang lưu...' : 'Lưu LRC đồng bộ'}
+            {saving ? 'Đang lưu...' : 'Lưu lời bài hát'}
           </button>
         </div>
       </div>

@@ -18,122 +18,173 @@ public struct PersonalMusicRootView: View {
         self.offlineStore = offlineStore
     }
 
+    private var theme: AppTheme {
+        AppTheme.from(id: player.selectedThemeId)
+    }
+
     public var body: some View {
         Group {
             if !player.isAuthenticated && !player.offlineBypassEnabled {
                 authGateScreen
             } else {
-                authenticatedFiveTabShell
+                mainFourTabShell
             }
         }
+        .tint(theme.accentColor)
+        .preferredColorScheme(theme.colorScheme)
         .task {
             await player.bootstrapSessionAndData()
         }
     }
 
-    // MARK: - Native MeshGradient Sign-In & Offline Bypass Screen
+    // MARK: - Clean Apple Music / Spotify Sign-In Screen
 
     private var authGateScreen: some View {
         ZStack {
-            ThemeMeshBackground(accentSeed: 8)
+            ThemeMeshBackground(theme: theme, accentSeed: 4)
 
-            VStack(spacing: 22) {
-                Image(systemName: "waveform.badge.magnifyingglass")
-                    .font(.system(size: 54))
-                    .foregroundStyle(.white)
+            ScrollView {
+                VStack(spacing: 22) {
+                    Spacer(minLength: 44)
 
-                VStack(spacing: 4) {
-                    Text("Personal Music v2")
-                        .font(.title.bold())
-                        .foregroundStyle(.white)
-                    Text("Apple CMAF • ALAC Lossless • Offline Sync")
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.75))
-                }
+                    RoundedRectangle(cornerRadius: 22, style: .continuous)
+                        .fill(theme.accentColor)
+                        .frame(width: 72, height: 72)
+                        .overlay {
+                            Image(systemName: "music.note")
+                                .font(.system(size: 32, weight: .bold))
+                                .foregroundStyle(.white)
+                        }
+                        .shadow(color: theme.accentColor.opacity(0.45), radius: 18, y: 8)
 
-                Picker("Chế độ", selection: $player.authIsRegisterMode) {
-                    Text("Đăng nhập").tag(false)
-                    Text("Tạo tài khoản").tag(true)
-                }
-                .pickerStyle(.segmented)
+                    VStack(spacing: 6) {
+                        Text("Personal Music")
+                            .font(.title.bold())
+                            .foregroundStyle(.white)
+                        Text("Thư viện âm nhạc cá nhân chất lượng cao")
+                            .font(.subheadline)
+                            .foregroundStyle(.white.opacity(0.75))
+                    }
 
-                VStack(spacing: 12) {
-                    TextField(
-                        "Server URL (vd: http://192.168.1.161:8088)",
-                        text: $player.serverUrlInput
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    .keyboardType(.URL)
-                    #endif
+                    VStack(spacing: 16) {
+                        Picker("Chế độ", selection: $player.authIsRegisterMode) {
+                            Text("Đăng nhập").tag(false)
+                            Text("Đăng ký").tag(true)
+                        }
+                        .pickerStyle(.segmented)
 
-                    TextField(
-                        player.authIsRegisterMode ? "Email" : "Email hoặc Username",
-                        text: $player.authEmailOrUser
-                    )
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
-                    #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    #endif
-
-                    if player.authIsRegisterMode {
-                        TextField("Username", text: $player.authUsername)
+                        VStack(spacing: 12) {
+                            TextField(
+                                player.authIsRegisterMode ? "Email" : "Email hoặc tên đăng nhập",
+                                text: $player.authEmailOrUser
+                            )
                             .textFieldStyle(.roundedBorder)
                             .autocorrectionDisabled()
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
                             #endif
+
+                            if player.authIsRegisterMode {
+                                TextField("Tên người dùng", text: $player.authUsername)
+                                    .textFieldStyle(.roundedBorder)
+                                    .autocorrectionDisabled()
+                                    #if os(iOS)
+                                    .textInputAutocapitalization(.never)
+                                    #endif
+                            }
+
+                            SecureField("Mật khẩu (tối thiểu 8 ký tự)", text: $player.authPassword)
+                                .textFieldStyle(.roundedBorder)
+                        }
+
+                        if let banner = player.statusBanner {
+                            Text(banner)
+                                .font(.caption)
+                                .foregroundStyle(theme.accentColor)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        Button {
+                            Task { await player.submitAuth() }
+                        } label: {
+                            Text(player.authIsRegisterMode ? "Tạo tài khoản" : "Tiếp tục nghe nhạc")
+                                .font(.headline)
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(theme.accentColor)
+
+                        // Collapsible Server Address Editor
+                        VStack(spacing: 8) {
+                            Button {
+                                withAnimation(.spring(response: 0.3)) {
+                                    player.showServerUrlEditor.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "server.rack")
+                                    Text(player.showServerUrlEditor ? "Ẩn địa chỉ máy chủ" : "Đổi địa chỉ máy chủ")
+                                }
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.white.opacity(0.78))
+                            }
+
+                            if player.showServerUrlEditor {
+                                TextField(
+                                    "http://192.168.1.161:8088",
+                                    text: $player.serverUrlInput
+                                )
+                                .textFieldStyle(.roundedBorder)
+                                .autocorrectionDisabled()
+                                #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                                .keyboardType(.URL)
+                                #endif
+                            }
+                        }
+
+                        Divider().overlay(.white.opacity(0.2))
+
+                        Button {
+                            player.offlineBypassEnabled = true
+                        } label: {
+                            Label("Mở nhạc đã tải ngoại tuyến", systemImage: "arrow.down.circle")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.9))
+                        }
                     }
-
-                    SecureField("Mật khẩu (tối thiểu 8 ký tự)", text: $player.authPassword)
-                        .textFieldStyle(.roundedBorder)
-                }
-
-                if let banner = player.statusBanner {
-                    Text(banner)
-                        .font(.caption)
-                        .foregroundStyle(.pink)
-                }
-
-                Button {
-                    Task { await player.submitAuth() }
-                } label: {
-                    Text(player.authIsRegisterMode ? "Khởi tạo tài khoản" : "Đăng nhập")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(.pink)
-
-                Button {
-                    player.offlineBypassEnabled = true
-                } label: {
-                    Label("Mở kho nhạc đã tải Offline", systemImage: "icloud.slash")
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.85))
+                    .padding(24)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
+                    .padding(.horizontal, 20)
                 }
             }
-            .padding(28)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 28, style: .continuous))
-            .padding(.horizontal, 24)
         }
     }
 
-    // MARK: - Complete 5-Tab Apple Music-Class iOS 18 Shell
+    // MARK: - Focused 4-Tab Apple Music / Spotify Native Shell
 
-    private var authenticatedFiveTabShell: some View {
+    private var mainFourTabShell: some View {
         ZStack(alignment: .bottom) {
             TabView {
-                // TAB 1: KHÁM PHÁ & HANDOFF
+                // TAB 1: TRANG CHỦ
                 NavigationStack {
                     List {
                         if let banner = player.statusBanner {
                             Section {
-                                Text(banner).font(.caption).foregroundStyle(.pink)
+                                HStack {
+                                    Text(banner)
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(theme.accentColor)
+                                    Spacer()
+                                    Button {
+                                        player.statusBanner = nil
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
                             }
                         }
 
@@ -145,27 +196,69 @@ public struct PersonalMusicRootView: View {
                                     HStack(spacing: 12) {
                                         Image(systemName: "macbook.and.iphone")
                                             .font(.title2)
-                                            .foregroundStyle(.pink)
+                                            .foregroundStyle(theme.accentColor)
                                         VStack(alignment: .leading, spacing: 2) {
-                                            Text("Đang phát trên \(handoff.activeDeviceName ?? "Studio Web")")
+                                            Text("Đang phát trên \(handoff.activeDeviceName ?? "Trình duyệt Web")")
                                                 .font(.subheadline.bold())
-                                            Text("Chạm để chuyển phiên phát sang iPhone")
+                                            Text("Chạm để nghe tiếp trên iPhone")
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
                                         }
+                                        Spacer()
+                                        Image(systemName: "play.circle.fill")
+                                            .font(.title2)
+                                            .foregroundStyle(theme.accentColor)
                                     }
+                                    .padding(.vertical, 4)
                                 }
                             }
                         }
 
-                        Section("Kho nhạc Hi-Res & CMAF (\(player.libraryTracks.count))") {
-                            ForEach(player.libraryTracks) { track in
-                                trackRow(track)
+                        let favoriteTracks = player.libraryTracks.filter(\.isFavorite)
+                        if !favoriteTracks.isEmpty {
+                            Section("Nghe nhanh yêu thích") {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 12) {
+                                        ForEach(favoriteTracks.prefix(8)) { fav in
+                                            Button {
+                                                Task { await player.play(track: fav, in: favoriteTracks) }
+                                            } label: {
+                                                VStack(alignment: .leading, spacing: 6) {
+                                                    TrackArtworkThumb(seed: fav.id, size: 112, cornerRadius: 16)
+                                                    Text(fav.title)
+                                                        .font(.caption.weight(.semibold))
+                                                        .foregroundStyle(.primary)
+                                                        .lineLimit(1)
+                                                    Text(fav.artistSubtitle)
+                                                        .font(.caption2)
+                                                        .foregroundStyle(.secondary)
+                                                        .lineLimit(1)
+                                                }
+                                                .frame(width: 112)
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                }
+                                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
+                            }
+                        }
+
+                        Section("Mới thêm gần đây (\(player.libraryTracks.count))") {
+                            if player.libraryTracks.isEmpty {
+                                Text("Chưa có bài hát nào. Bạn có thể thêm nhạc ở tab Thư viện.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(player.libraryTracks) { track in
+                                    trackRow(track, in: player.libraryTracks)
+                                }
                             }
                         }
                     }
-                    .navigationTitle("Khám phá")
-                    .searchable(text: $player.searchQuery, prompt: "Tìm không dấu bài hát, nghệ sĩ...")
+                    .navigationTitle(vietnameseTimeGreeting())
+                    .searchable(text: $player.searchQuery, prompt: "Tìm bài hát, nghệ sĩ...")
                     .onChange(of: player.searchQuery) { _, _ in
                         Task { await player.refreshAllTabs() }
                     }
@@ -174,143 +267,202 @@ public struct PersonalMusicRootView: View {
                     }
                 }
                 .tabItem {
-                    Label("Khám phá", systemImage: "play.square.stack.fill")
+                    Label("Trang chủ", systemImage: "house.fill")
                 }
 
-                // TAB 2: PLAYLISTS
+                // TAB 2: PLAYLIST
                 NavigationStack {
                     List {
-                        Section("Tạo Playlist mới") {
-                            HStack {
-                                TextField("Tên Playlist...", text: $player.newPlaylistTitle)
+                        Section("Tạo playlist mới") {
+                            HStack(spacing: 10) {
+                                TextField("Tên playlist...", text: $player.newPlaylistTitle)
                                 Button("Tạo") {
                                     Task { await player.createPlaylistFromInput() }
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .tint(.pink)
+                                .tint(theme.accentColor)
                             }
                         }
 
-                        Section("Danh sách phát (\(player.playlists.count))") {
-                            ForEach(player.playlists) { pl in
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(pl.title).font(.headline)
-                                    Text("\(pl.trackCount) bài hát • \(pl.visibility.rawValue)")
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                    .navigationTitle("Playlists")
-                }
-                .tabItem {
-                    Label("Playlists", systemImage: "music.note.list")
-                }
-
-                // TAB 3: AI STEM DJ MIX STUDIO
-                NavigationStack {
-                    List {
-                        Section("Phòng phối AI Stem Harmonic DJ") {
-                            Stepper(
-                                "Số bài phối: \(player.mixTrackCount) bài",
-                                value: $player.mixTrackCount,
-                                in: 2 ... 20
-                            )
-
-                            Picker("Năng lượng", selection: $player.mixEnergyFlow) {
-                                Text("Progressive (Tăng dần)").tag("progressive")
-                                Text("Consistent (Ổn định)").tag("consistent")
-                                Text("Peak Time (Cao trào)").tag("peak_time")
-                            }
-
-                            Toggle("Tách Vocal/Beat bằng AI Stem", isOn: $player.mixUseStems)
-
-                            Button {
-                                Task { await player.createAutoMixFromStudio() }
-                            } label: {
-                                Label("Khởi tạo Bản phối Tự động", systemImage: "wand.and.stars")
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .tint(.purple)
-                        }
-
-                        Section("Bản phối của tôi (\(player.mixes.count))") {
-                            ForEach(player.mixes) { mix in
-                                HStack {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(mix.title).font(.subheadline.bold())
-                                        Text("\(mix.mixType.uppercased()) • \(mix.trackIds.count) bài")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                        Section("Playlist của bạn (\(player.playlists.count))") {
+                            if player.playlists.isEmpty {
+                                Text("Chưa có playlist nào. Hãy tạo danh sách phát đầu tiên ở trên.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(player.playlists) { pl in
+                                    NavigationLink {
+                                        playlistDetailScreen(for: pl)
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            TrackArtworkThumb(
+                                                seed: pl.id + 11,
+                                                size: 46,
+                                                cornerRadius: 10,
+                                                iconName: "music.note.list"
+                                            )
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(pl.title)
+                                                    .font(.body.weight(.semibold))
+                                                Text("\(pl.trackCount) bài hát")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
                                     }
-                                    Spacer()
-                                    Text(mix.status == "ready" ? "Sẵn sàng" : "\(mix.progressPercent)%")
-                                        .font(.caption.monospacedDigit().weight(.semibold))
-                                        .foregroundStyle(.purple)
                                 }
                             }
                         }
                     }
-                    .navigationTitle("DJ Mixes")
+                    .navigationTitle("Playlist")
+                    .refreshable {
+                        await player.refreshAllTabs()
+                    }
                 }
                 .tabItem {
-                    Label("DJ Mixes", systemImage: "waveform.path.ecg")
+                    Label("Playlist", systemImage: "music.note.list")
                 }
 
-                // TAB 4: OFFLINE VAULT & QUICK LINK CAPTURE
+                // TAB 3: THƯ VIỆN & THÊM NHẠC
                 NavigationStack {
                     List {
-                        Section("Thu nạp nhanh YouTube / SoundCloud / Bandcamp") {
-                            HStack {
-                                TextField("Dán link bài hát...", text: $player.externalLinkInput)
+                        Section("Lưu bài hát từ liên kết") {
+                            HStack(spacing: 10) {
+                                TextField(
+                                    "Dán link YouTube, SoundCloud, Bandcamp...",
+                                    text: $player.externalLinkInput
+                                )
+                                .autocorrectionDisabled()
+                                #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                                .keyboardType(.URL)
+                                #endif
                                 Button("Lưu") {
                                     Task { await player.captureExternalLinkFromInput() }
                                 }
                                 .buttonStyle(.borderedProminent)
-                                .tint(.pink)
+                                .tint(theme.accentColor)
                             }
                         }
 
-                        Section("Đã tải Offline HLS .movpkg (\(player.downloadedTrackIds.count))") {
-                            let offlineTracks = player.libraryTracks.filter {
-                                player.downloadedTrackIds.contains($0.id)
+                        Section {
+                            Picker("Bộ lọc", selection: $player.libraryFilterMode) {
+                                Text("Tất cả").tag(0)
+                                Text("Yêu thích").tag(1)
+                                Text("Đã tải").tag(2)
                             }
-                            if offlineTracks.isEmpty {
-                                Text("Nhấn giữ vào bài hát bất kỳ ở tab Khám phá để tải Offline ALAC/AAC.")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                            .pickerStyle(.segmented)
+                        }
+
+                        let displayedTracks = filteredLibraryTracks()
+                        Section("Bài hát (\(displayedTracks.count))") {
+                            if displayedTracks.isEmpty {
+                                Text(
+                                    player.libraryFilterMode == 2
+                                        ? "Nhấn giữ một bài hát bất kỳ để tải về nghe ngoại tuyến."
+                                        : "Không có bài hát nào trong mục này."
+                                )
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                             } else {
-                                ForEach(offlineTracks) { track in
-                                    trackRow(track)
+                                ForEach(displayedTracks) { track in
+                                    trackRow(track, in: displayedTracks)
                                 }
                             }
                         }
                     }
-                    .navigationTitle("Offline & Thu nạp")
+                    .navigationTitle("Thư viện")
+                    .refreshable {
+                        await player.refreshAllTabs()
+                    }
                 }
                 .tabItem {
-                    Label("Offline", systemImage: "arrow.down.circle.fill")
+                    Label("Thư viện", systemImage: "square.stack.fill")
                 }
 
-                // TAB 5: CÁ NHÂN & THỐNG KÊ HI-RES
+                // TAB 4: HỒ SƠ & GIAO DIỆN
                 NavigationStack {
                     List {
                         if let user = player.currentUser {
                             Section("Tài khoản") {
-                                LabeledContent("Người dùng", value: "@\(user.username)")
-                                LabeledContent("Email", value: user.email)
-                                LabeledContent("Chuẩn phát ưu tiên", value: "Apple ALAC Lossless")
+                                HStack(spacing: 14) {
+                                    Circle()
+                                        .fill(theme.accentColor.opacity(0.2))
+                                        .frame(width: 48, height: 48)
+                                        .overlay {
+                                            Text(String(user.username.prefix(1)).uppercased())
+                                                .font(.title3.bold())
+                                                .foregroundStyle(theme.accentColor)
+                                        }
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(user.displayName ?? "@\(user.username)")
+                                            .font(.headline)
+                                        Text(user.email)
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .padding(.vertical, 4)
+                            }
+                        }
+
+                        Section("Chủ đề giao diện") {
+                            ForEach(AppTheme.allCases) { item in
+                                Button {
+                                    player.selectTheme(item.rawValue)
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(item.canvasColor)
+                                                .frame(width: 34, height: 34)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                        .stroke(.secondary.opacity(0.3), lineWidth: 1)
+                                                )
+                                            Circle()
+                                                .fill(item.accentColor)
+                                                .frame(width: 14, height: 14)
+                                        }
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(item.displayName)
+                                                .font(.subheadline.weight(.semibold))
+                                                .foregroundStyle(.primary)
+                                            Text(item.subtitle)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        if item == theme {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .foregroundStyle(theme.accentColor)
+                                        }
+                                    }
+                                }
                             }
                         }
 
                         if let st = player.listeningStats {
-                            Section("Thống kê Thưởng thức Cá nhân") {
-                                LabeledContent("Tổng lượt phát", value: "\(st.totalPlays)")
+                            Section("Thống kê cá nhân") {
+                                LabeledContent("Lượt phát", value: "\(st.totalPlays)")
                                 LabeledContent("Thời lượng nghe", value: "\(st.totalDurationPlayedMs / 60_000) phút")
                                 LabeledContent("Bài hát yêu thích", value: "\(st.totalFavorites)")
-                                LabeledContent("Playlists sở hữu", value: "\(st.totalPlaylists)")
+                                LabeledContent("Playlist", value: "\(st.totalPlaylists)")
+                            }
+                        }
+
+                        Section("Máy chủ kết nối") {
+                            HStack(spacing: 8) {
+                                TextField("http://192.168.1.161:8088", text: $player.serverUrlInput)
+                                    .autocorrectionDisabled()
+                                    #if os(iOS)
+                                    .textInputAutocapitalization(.never)
+                                    .keyboardType(.URL)
+                                    #endif
+                                Button("Lưu") {
+                                    Task { await player.updateServerEndpoint() }
+                                }
+                                .buttonStyle(.bordered)
                             }
                         }
 
@@ -318,50 +470,75 @@ public struct PersonalMusicRootView: View {
                             Button(role: .destructive) {
                                 Task { await player.signOut() }
                             } label: {
-                                Label("Đăng xuất khỏi iPhone", systemImage: "rectangle.portrait.and.arrow.right")
+                                Label("Đăng xuất", systemImage: "rectangle.portrait.and.arrow.right")
                             }
                         }
                     }
-                    .navigationTitle("Cá nhân")
+                    .navigationTitle("Hồ sơ")
                 }
                 .tabItem {
-                    Label("Cá nhân", systemImage: "person.crop.circle.fill")
+                    Label("Hồ sơ", systemImage: "person.crop.circle.fill")
                 }
             }
 
-            // Persistent Floating Glassmorphic Mini-Player Bar
+            // Sleek Floating Mini-Player Bar
             if let active = player.currentTrack {
                 Button {
                     player.isPlayerSheetPresented = true
                 } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "waveform")
-                            .font(.title3)
-                            .frame(width: 38, height: 38)
-                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                    VStack(spacing: 0) {
+                        HStack(spacing: 12) {
+                            TrackArtworkThumb(seed: active.id, size: 42, cornerRadius: 9)
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(active.title)
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1)
-                            Text(active.artistSubtitle)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(active.title)
+                                    .font(.subheadline.weight(.semibold))
+                                    .lineLimit(1)
+                                Text(active.artistSubtitle)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+
+                            Button {
+                                player.togglePlayPause()
+                            } label: {
+                                Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                    .font(.title3)
+                                    .padding(6)
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                Task { await player.skipToNext() }
+                            } label: {
+                                Image(systemName: "forward.fill")
+                                    .font(.subheadline)
+                                    .padding(6)
+                            }
+                            .buttonStyle(.plain)
                         }
-                        Spacer()
-                        Button {
-                            player.togglePlayPause()
-                        } label: {
-                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.title3)
-                                .padding(8)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+
+                        // Subtle playback progress hairline
+                        GeometryReader { geo in
+                            let ratio = player.durationMs > 0
+                                ? min(1.0, max(0.0, Double(player.positionMs) / Double(player.durationMs)))
+                                : 0.0
+                            ZStack(alignment: .leading) {
+                                Rectangle().fill(.secondary.opacity(0.18))
+                                Rectangle()
+                                    .fill(theme.accentColor)
+                                    .frame(width: geo.size.width * ratio)
+                            }
                         }
-                        .buttonStyle(.plain)
+                        .frame(height: 2.5)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                    .shadow(color: .black.opacity(0.2), radius: 14, y: 6)
                     .padding(.horizontal, 12)
                     .padding(.bottom, 56)
                 }
@@ -373,35 +550,105 @@ public struct PersonalMusicRootView: View {
         }
     }
 
-    private func trackRow(_ track: TrackSummary) -> some View {
-        Button {
-            Task { await player.play(track: track, in: player.libraryTracks) }
-        } label: {
-            HStack(spacing: 14) {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(.quaternary)
-                    .frame(width: 48, height: 48)
-                    .overlay {
-                        Image(systemName: "music.note")
-                            .foregroundStyle(.secondary)
+    private func filteredLibraryTracks() -> [TrackSummary] {
+        switch player.libraryFilterMode {
+        case 1:
+            return player.libraryTracks.filter(\.isFavorite)
+        case 2:
+            return player.libraryTracks.filter { player.downloadedTrackIds.contains($0.id) }
+        default:
+            return player.libraryTracks
+        }
+    }
+
+    private func playlistDetailScreen(for summary: PlaylistSummary) -> some View {
+        List {
+            let tracks = player.selectedPlaylistDetail?.playlist.id == summary.id
+                ? (player.selectedPlaylistDetail?.tracks ?? [])
+                : []
+
+            Section {
+                VStack(spacing: 14) {
+                    TrackArtworkThumb(
+                        seed: summary.id + 11,
+                        size: 160,
+                        cornerRadius: 22,
+                        iconName: "music.note.list"
+                    )
+                    Text(summary.title)
+                        .font(.title2.bold())
+                    Text("\(tracks.count) bài hát")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let first = tracks.first {
+                        Button {
+                            Task { await player.play(track: first, in: tracks) }
+                        } label: {
+                            Label("Phát tất cả", systemImage: "play.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 24)
+                                .padding(.vertical, 8)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(theme.accentColor)
                     }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .listRowBackground(Color.clear)
+            }
+
+            Section("Danh sách bài hát") {
+                if tracks.isEmpty {
+                    Text("Playlist chưa có bài hát nào. Nhấn giữ một bài hát ở Trang chủ để thêm vào đây.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(tracks) { track in
+                        trackRow(track, in: tracks)
+                    }
+                }
+            }
+        }
+        .navigationTitle(summary.title)
+        .task {
+            await player.loadPlaylistDetail(summary.id)
+        }
+    }
+
+    private func trackRow(_ track: TrackSummary, in queue: [TrackSummary]) -> some View {
+        let isCurrent = player.currentTrack?.id == track.id
+        return Button {
+            Task { await player.play(track: track, in: queue) }
+        } label: {
+            HStack(spacing: 12) {
+                TrackArtworkThumb(seed: track.id, size: 46, cornerRadius: 10)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(track.title)
-                        .font(.body.weight(.medium))
+                        .font(.body.weight(isCurrent ? .bold : .medium))
+                        .foregroundStyle(isCurrent ? theme.accentColor : .primary)
                         .lineLimit(1)
                     Text(track.artistSubtitle)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
+
                 Spacer()
+
+                if isCurrent && player.isPlaying {
+                    Image(systemName: "waveform")
+                        .font(.caption)
+                        .foregroundStyle(theme.accentColor)
+                }
+                if track.isFavorite {
+                    Image(systemName: "heart.fill")
+                        .font(.caption2)
+                        .foregroundStyle(theme.accentColor)
+                }
                 if player.downloadedTrackIds.contains(track.id) {
                     Image(systemName: "arrow.down.circle.fill")
-                        .font(.caption)
-                        .foregroundStyle(.pink)
-                }
-                if track.hasSyncedLyrics {
-                    Image(systemName: "quote.bubble.fill")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -412,26 +659,34 @@ public struct PersonalMusicRootView: View {
             Button {
                 Task { await player.toggleFavorite(for: track) }
             } label: {
-                Label(track.isFavorite ? "Bỏ yêu thích" : "Yêu thích", systemImage: "heart")
+                Label(
+                    track.isFavorite ? "Bỏ yêu thích" : "Thêm vào yêu thích",
+                    systemImage: track.isFavorite ? "heart.slash" : "heart"
+                )
             }
 
             Button {
                 Task { await player.toggleOfflineDownload(for: track) }
             } label: {
                 Label(
-                    player.downloadedTrackIds.contains(track.id) ? "Xoá bản Offline" : "Tải Offline Apple HLS",
-                    systemImage: "arrow.down.circle"
+                    player.downloadedTrackIds.contains(track.id)
+                        ? "Xoá bản tải về"
+                        : "Tải về nghe ngoại tuyến",
+                    systemImage: player.downloadedTrackIds.contains(track.id)
+                        ? "trash"
+                        : "arrow.down.circle"
                 )
             }
 
-            ForEach(player.playlists) { pl in
-                Button {
-                    Task {
-                        _ = try? await api.addTrackToPlaylist(playlistId: pl.id, trackId: track.id)
-                        await player.refreshAllTabs()
+            if !player.playlists.isEmpty {
+                Menu {
+                    ForEach(player.playlists) { pl in
+                        Button(pl.title) {
+                            Task { await player.addTrack(track, to: pl) }
+                        }
                     }
                 } label: {
-                    Label("Thêm vào \(pl.title)", systemImage: "plus")
+                    Label("Thêm vào playlist", systemImage: "text.badge.plus")
                 }
             }
         }

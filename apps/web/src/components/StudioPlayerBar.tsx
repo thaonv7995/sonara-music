@@ -1,6 +1,7 @@
 import {
   ListMusic,
   MessageSquareQuote,
+  Music2,
   Pause,
   Play,
   Repeat,
@@ -8,19 +9,22 @@ import {
   Shuffle,
   SkipBack,
   SkipForward,
-  Sliders,
-  Sparkles,
+  SlidersHorizontal,
   Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { EQ_BANDS_HZ } from '../audio/DualDeckEngine.js';
 import { usePlayerStore } from '../store/playerStore.js';
+import { formatDurationMs, getArtworkGradient } from '../themes.js';
 
-function formatClock(ms: number): string {
-  const sec = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-}
+const EQ_PRESETS: Array<{ label: string; gains: [number, number, number, number, number] }> = [
+  { label: 'Mặc định', gains: [0, 0, 0, 0, 0] },
+  { label: 'Bass mạnh', gains: [5, 3, 0, 1, 2] },
+  { label: 'Giọng hát', gains: [-2, 1, 4, 3, 0] },
+  { label: 'Acoustic', gains: [2, 2, 1, 3, 3] },
+];
 
 export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: () => void }) {
   const {
@@ -37,7 +41,6 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
     activeLyricIdx,
     eqGains,
     crossfadeSec,
-    engine,
     playTrack,
     playNext,
     playPrev,
@@ -54,149 +57,215 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
   const [showLyricsDrawer, setShowLyricsDrawer] = useState(false);
   const [showEqPopover, setShowEqPopover] = useState(false);
   const [showQueueDrawer, setShowQueueDrawer] = useState(false);
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
-
-  useEffect(() => {
-    let raf = 0;
-    const bins = new Uint8Array(64);
-    const render = () => {
-      const canvas = canvasRef.current;
-      if (canvas && engine && isPlaying) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          engine.readSpectrumBins(bins);
-          ctx.clearRect(0, 0, canvas.width, canvas.height);
-          const barW = canvas.width / 28;
-          for (let i = 0; i < 28; i++) {
-            const h = ((bins[i] ?? 0) / 255) * canvas.height;
-            ctx.fillStyle = 'rgba(244, 63, 94, 0.88)';
-            ctx.fillRect(i * barW, canvas.height - h, barW - 1.5, h);
-          }
-        }
-      }
-      raf = requestAnimationFrame(render);
-    };
-    raf = requestAnimationFrame(render);
-    return () => cancelAnimationFrame(raf);
-  }, [engine, isPlaying]);
 
   if (!currentTrack) return null;
 
+  const artistSubtitle = currentTrack.artists.map((a) => a.name).join(', ') || 'Thư viện cá nhân';
+
+  const applyPreset = (gains: [number, number, number, number, number]) => {
+    gains.forEach((db, idx) => setEqGain(idx, db));
+  };
+
   return (
     <>
+      {/* Lyrics Panel */}
       {showLyricsDrawer && (
-        <div className="fixed inset-x-4 bottom-28 z-40 mx-auto max-w-3xl rounded-3xl border border-white/15 bg-zinc-900/95 p-7 text-zinc-100 shadow-2xl backdrop-blur-2xl">
-          <div className="mb-4 flex items-center justify-between">
-            <span className="text-xs font-semibold tracking-wider text-rose-400 uppercase">
-              Synced LRC Sing View — {currentTrack.title}
-            </span>
-            <div className="flex items-center gap-3">
+        <div
+          className="fixed inset-x-4 bottom-24 z-40 mx-auto max-w-2xl rounded-3xl border p-6 shadow-2xl backdrop-blur-2xl"
+          style={{
+            backgroundColor: 'var(--bg-glass)',
+            borderColor: 'var(--border-strong)',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <div className="mb-4 flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p
+                className="text-[11px] font-semibold tracking-wider uppercase"
+                style={{ color: 'var(--accent)' }}
+              >
+                Lời bài hát
+              </p>
+              <p className="truncate text-sm font-bold">{currentTrack.title}</p>
+            </div>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={onOpenLyricsEditor}
-                className="rounded-lg border border-white/15 px-2.5 py-1 text-xs text-zinc-300 hover:bg-white/10"
+                className="rounded-lg border px-2.5 py-1 text-xs font-medium transition hover:bg-[var(--bg-hover)]"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                }}
               >
-                Chỉnh sửa LRC
+                Chỉnh sửa
               </button>
               <button
                 type="button"
                 onClick={() => setShowLyricsDrawer(false)}
-                className="text-zinc-400 hover:text-white"
+                className="rounded-lg p-1.5 transition hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--text-muted)' }}
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
           </div>
+
           {lyrics.length === 0 ? (
             <div className="py-10 text-center">
-              <p className="text-sm text-zinc-400">Chưa có lời bài hát đồng bộ cho bản thu này.</p>
+              <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                Chưa có lời bài hát cho bản nhạc này.
+              </p>
               <button
                 type="button"
                 onClick={onOpenLyricsEditor}
-                className="mt-3 rounded-xl bg-rose-500 px-4 py-2 text-xs font-semibold text-white hover:bg-rose-400"
+                className="mt-3 rounded-full px-4 py-2 text-xs font-semibold transition hover:opacity-90"
+                style={{
+                  backgroundColor: 'var(--accent)',
+                  color: 'var(--accent-contrast)',
+                }}
               >
-                + Dán lời bài hát (.lrc)
+                Thêm lời bài hát
               </button>
             </div>
           ) : (
             <div className="max-h-72 space-y-3 overflow-y-auto pr-2">
-              {lyrics.map((line, idx) => (
-                <button
-                  key={`${line.timeMs}-${idx}`}
-                  type="button"
-                  onClick={() => seekTo(line.timeMs)}
-                  className={`block w-full text-left transition-all ${
-                    idx === activeLyricIdx
-                      ? 'scale-[1.01] text-2xl font-bold text-white'
-                      : 'text-lg font-medium text-zinc-500 hover:text-zinc-300'
-                  }`}
-                >
-                  {line.text || '•••'}
-                </button>
-              ))}
+              {lyrics.map((line, idx) => {
+                const isActive = idx === activeLyricIdx;
+                return (
+                  <button
+                    key={`${line.timeMs}-${idx}`}
+                    type="button"
+                    onClick={() => seekTo(line.timeMs)}
+                    className={`block w-full text-left transition-all ${
+                      isActive ? 'text-xl font-bold' : 'text-base font-medium hover:opacity-90'
+                    }`}
+                    style={{
+                      color: isActive ? 'var(--text-primary)' : 'var(--text-muted)',
+                    }}
+                  >
+                    {line.text || '•••'}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>
       )}
 
+      {/* Up Next Queue Drawer */}
       {showQueueDrawer && (
-        <div className="fixed right-6 bottom-28 z-40 w-96 rounded-2xl border border-white/15 bg-zinc-900/95 p-5 text-zinc-100 shadow-2xl backdrop-blur-xl">
+        <div
+          className="fixed right-4 bottom-24 z-40 w-96 max-w-[calc(100vw-2rem)] rounded-2xl border p-5 shadow-2xl backdrop-blur-2xl"
+          style={{
+            backgroundColor: 'var(--bg-glass)',
+            borderColor: 'var(--border-strong)',
+            color: 'var(--text-primary)',
+          }}
+        >
           <div className="mb-3 flex items-center justify-between">
-            <span className="text-sm font-semibold">Danh sách phát ({queue.length} bài)</span>
+            <span className="text-sm font-bold">Tiếp theo ({queue.length} bài)</span>
             <button
               type="button"
               onClick={() => setShowQueueDrawer(false)}
-              className="text-zinc-400 hover:text-white"
+              className="rounded-lg p-1 transition hover:bg-[var(--bg-hover)]"
+              style={{ color: 'var(--text-muted)' }}
             >
               <X className="h-4 w-4" />
             </button>
           </div>
-          <div className="max-h-72 space-y-1.5 overflow-y-auto">
-            {queue.map((item) => (
-              <div
-                key={item.id}
-                className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs ${
-                  item.id === currentTrack.id ? 'bg-rose-500/20 text-rose-200' : 'hover:bg-white/5'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => void playTrack(item, queue)}
-                  className="truncate text-left font-medium"
+          <div className="max-h-72 space-y-1 overflow-y-auto">
+            {queue.map((item) => {
+              const isCurrent = item.id === currentTrack.id;
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-xs transition hover:bg-[var(--bg-hover)]"
+                  style={{
+                    backgroundColor: isCurrent ? 'var(--bg-active)' : undefined,
+                  }}
                 >
-                  {item.title}
-                </button>
-                {item.id !== currentTrack.id && (
                   <button
                     type="button"
-                    onClick={() => removeFromQueue(item.id)}
-                    className="ml-2 text-zinc-500 hover:text-rose-400"
+                    onClick={() => void playTrack(item, queue)}
+                    className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <div
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md text-white"
+                      style={{ background: getArtworkGradient(item.id) }}
+                    >
+                      <Music2 className="h-3.5 w-3.5" />
+                    </div>
+                    <div className="min-w-0">
+                      <p
+                        className="truncate font-semibold"
+                        style={{ color: isCurrent ? 'var(--accent)' : 'var(--text-primary)' }}
+                      >
+                        {item.title}
+                      </p>
+                      <p className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                        {item.artists.map((a) => a.name).join(', ') || 'Thư viện cá nhân'}
+                      </p>
+                    </div>
                   </button>
-                )}
-              </div>
-            ))}
+                  {!isCurrent && (
+                    <button
+                      type="button"
+                      onClick={() => removeFromQueue(item.id)}
+                      className="rounded-md p-1 transition hover:bg-[var(--bg-hover)]"
+                      style={{ color: 'var(--text-muted)' }}
+                      title="Xoá khỏi danh sách chờ"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
 
+      {/* Equalizer & Smooth Transition Popover */}
       {showEqPopover && (
-        <div className="fixed right-6 bottom-28 z-40 w-80 rounded-2xl border border-white/15 bg-zinc-900/95 p-5 text-zinc-100 shadow-2xl backdrop-blur-xl">
+        <div
+          className="fixed right-4 bottom-24 z-40 w-80 rounded-2xl border p-5 shadow-2xl backdrop-blur-2xl"
+          style={{
+            backgroundColor: 'var(--bg-glass)',
+            borderColor: 'var(--border-strong)',
+            color: 'var(--text-primary)',
+          }}
+        >
           <div className="mb-3 flex items-center justify-between">
-            <span className="text-sm font-semibold">5-Band Studio EQ & Crossfade</span>
-            <span className="text-xs text-rose-400">{crossfadeSec}s</span>
+            <span className="text-sm font-bold">Bộ cân bằng âm thanh</span>
+            <button
+              type="button"
+              onClick={() => setShowEqPopover(false)}
+              className="rounded-lg p-1 transition hover:bg-[var(--bg-hover)]"
+              style={{ color: 'var(--text-muted)' }}
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-          <input
-            type="range"
-            min={0}
-            max={12}
-            step={1}
-            value={crossfadeSec}
-            onChange={(e) => setCrossfadeSec(Number(e.target.value))}
-            className="mb-5 w-full accent-rose-500"
-          />
-          <div className="grid grid-cols-5 gap-2 text-center">
+
+          <div className="mb-4 flex flex-wrap gap-1.5">
+            {EQ_PRESETS.map((preset) => (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => applyPreset(preset.gains)}
+                className="rounded-full border px-2.5 py-1 text-[11px] font-medium transition hover:border-[var(--accent)]"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-elevated)',
+                }}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="mb-4 grid grid-cols-5 gap-2 text-center">
             {EQ_BANDS_HZ.map((hz, i) => (
               <div key={hz} className="flex flex-col items-center gap-2">
                 <input
@@ -206,147 +275,237 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
                   step={1}
                   value={eqGains[i] ?? 0}
                   onChange={(e) => setEqGain(i, Number(e.target.value))}
-                  className="h-24 w-2 accent-rose-500 [writing-mode:vertical-lr]"
+                  className="pm-range h-24 w-1.5 [writing-mode:vertical-lr]"
                 />
-                <span className="text-[10px] text-zinc-400">
+                <span className="text-[10px] tabular-nums" style={{ color: 'var(--text-muted)' }}>
                   {hz >= 1000 ? `${hz / 1000}k` : hz}
                 </span>
               </div>
             ))}
           </div>
+
+          <div className="border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
+            <div className="mb-1.5 flex items-center justify-between text-xs">
+              <span style={{ color: 'var(--text-secondary)' }}>Chuyển bài mượt (Crossfade)</span>
+              <span className="font-semibold tabular-nums" style={{ color: 'var(--accent)' }}>
+                {crossfadeSec === 0 ? 'Tắt' : `${crossfadeSec} giây`}
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={12}
+              step={1}
+              value={crossfadeSec}
+              onChange={(e) => setCrossfadeSec(Number(e.target.value))}
+              className="pm-range h-1.5 w-full"
+            />
+          </div>
         </div>
       )}
 
-      <footer className="fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-7xl items-center justify-between gap-4 rounded-2xl border border-white/15 bg-zinc-900/90 px-5 py-3 text-zinc-100 shadow-2xl backdrop-blur-2xl">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <p className="truncate text-sm font-semibold text-white">{currentTrack.title}</p>
-            {isLosslessAvailable && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                <Sparkles className="h-3 w-3" /> ALAC
+      {/* Docked Spotify / Apple Music Style Player Bar */}
+      <footer
+        className="fixed inset-x-0 bottom-0 z-50 border-t px-4 py-3 backdrop-blur-2xl md:px-6"
+        style={{
+          backgroundColor: 'var(--bg-glass)',
+          borderColor: 'var(--border-subtle)',
+          color: 'var(--text-primary)',
+        }}
+      >
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-4">
+          {/* Left: Now Playing Info */}
+          <div className="flex min-w-0 flex-1 items-center gap-3.5">
+            <div
+              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white shadow-md"
+              style={{ background: getArtworkGradient(currentTrack.id) }}
+            >
+              <Music2 className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <p className="truncate text-sm font-semibold">{currentTrack.title}</p>
+                {isLosslessAvailable && (
+                  <span
+                    className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase"
+                    style={{
+                      backgroundColor: 'var(--accent-soft)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    Lossless
+                  </span>
+                )}
+              </div>
+              <p className="truncate text-xs" style={{ color: 'var(--text-secondary)' }}>
+                {artistSubtitle}
+              </p>
+            </div>
+          </div>
+
+          {/* Center: Transport & Timeline */}
+          <div className="flex flex-col items-center gap-1.5">
+            <div className="flex items-center gap-4">
+              <button
+                type="button"
+                onClick={toggleShuffle}
+                className="rounded-lg p-1 transition hover:opacity-100"
+                style={{
+                  color: shuffleEnabled ? 'var(--accent)' : 'var(--text-secondary)',
+                }}
+                title="Phát ngẫu nhiên"
+              >
+                <Shuffle className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => void playPrev()}
+                className="rounded-lg p-1 transition hover:text-[var(--text-primary)]"
+                style={{ color: 'var(--text-secondary)' }}
+                title="Bài trước"
+              >
+                <SkipBack className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={togglePlay}
+                className="flex h-10 w-10 items-center justify-center rounded-full shadow-md transition hover:scale-105"
+                style={{
+                  backgroundColor: 'var(--accent)',
+                  color: 'var(--accent-contrast)',
+                }}
+                title={isPlaying ? 'Tạm dừng' : 'Phát nhạc'}
+              >
+                {isPlaying ? (
+                  <Pause className="h-4 w-4" fill="currentColor" />
+                ) : (
+                  <Play className="h-4 w-4 translate-x-0.5" fill="currentColor" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => void playNext()}
+                className="rounded-lg p-1 transition hover:text-[var(--text-primary)]"
+                style={{ color: 'var(--text-secondary)' }}
+                title="Bài tiếp theo"
+              >
+                <SkipForward className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={cycleRepeatMode}
+                className="rounded-lg p-1 transition"
+                style={{
+                  color: repeatMode !== 'off' ? 'var(--accent)' : 'var(--text-secondary)',
+                }}
+                title={
+                  repeatMode === 'one'
+                    ? 'Lặp lại 1 bài'
+                    : repeatMode === 'all'
+                      ? 'Lặp lại danh sách'
+                      : 'Không lặp'
+                }
+              >
+                {repeatMode === 'one' ? (
+                  <Repeat1 className="h-4 w-4" />
+                ) : (
+                  <Repeat className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2 text-[11px] tabular-nums">
+              <span className="w-9 text-right" style={{ color: 'var(--text-muted)' }}>
+                {formatDurationMs(positionMs)}
               </span>
-            )}
-          </div>
-          <p className="truncate text-xs text-zinc-400">
-            {currentTrack.audioFeatures?.bpm
-              ? `${Math.round(currentTrack.audioFeatures.bpm)} BPM • Key ${currentTrack.audioFeatures.camelotKey ?? '—'} • LUFS Norm`
-              : 'Apple CMAF fMP4 Stream'}
-          </p>
-        </div>
-
-        <div className="flex flex-col items-center gap-1.5">
-          <div className="flex items-center gap-4">
-            <button
-              type="button"
-              onClick={toggleShuffle}
-              className={`p-1 ${shuffleEnabled ? 'text-rose-400' : 'text-zinc-400 hover:text-white'}`}
-              title="Trộn bài"
-            >
-              <Shuffle className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void playPrev()}
-              className="p-1 text-zinc-300 hover:text-white"
-            >
-              <SkipBack className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={togglePlay}
-              className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-zinc-950 transition hover:scale-105"
-            >
-              {isPlaying ? (
-                <Pause className="h-5 w-5" />
-              ) : (
-                <Play className="h-5 w-5 translate-x-0.5" />
-              )}
-            </button>
-            <button
-              type="button"
-              onClick={() => void playNext()}
-              className="p-1 text-zinc-300 hover:text-white"
-            >
-              <SkipForward className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={cycleRepeatMode}
-              className={`p-1 ${repeatMode !== 'off' ? 'text-rose-400' : 'text-zinc-400 hover:text-white'}`}
-              title={`Chế độ lặp: ${repeatMode}`}
-            >
-              {repeatMode === 'one' ? (
-                <Repeat1 className="h-4 w-4" />
-              ) : (
-                <Repeat className="h-4 w-4" />
-              )}
-            </button>
+              <input
+                type="range"
+                min={0}
+                max={Math.max(1, durationMs)}
+                value={positionMs}
+                onChange={(e) => seekTo(Number(e.target.value))}
+                className="pm-range h-1 w-44 sm:w-80 md:w-96"
+              />
+              <span className="w-9" style={{ color: 'var(--text-muted)' }}>
+                {formatDurationMs(durationMs)}
+              </span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-2 text-[10px] text-zinc-400">
-            <span className="w-8 text-right font-mono">{formatClock(positionMs)}</span>
-            <input
-              type="range"
-              min={0}
-              max={Math.max(1, durationMs)}
-              value={positionMs}
-              onChange={(e) => seekTo(Number(e.target.value))}
-              className="h-1 w-56 accent-rose-500 sm:w-72"
-            />
-            <span className="w-8 font-mono">{formatClock(durationMs)}</span>
-          </div>
-        </div>
+          {/* Right: Lyrics, Queue, EQ & Volume */}
+          <div className="flex flex-1 items-center justify-end gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setShowLyricsDrawer((v) => !v);
+                setShowQueueDrawer(false);
+                setShowEqPopover(false);
+              }}
+              className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+              style={{
+                backgroundColor: showLyricsDrawer ? 'var(--bg-active)' : undefined,
+                color: showLyricsDrawer ? 'var(--accent)' : 'var(--text-secondary)',
+              }}
+              title="Lời bài hát"
+            >
+              <MessageSquareQuote className="h-4 w-4" />
+            </button>
 
-        <div className="flex flex-1 items-center justify-end gap-2.5">
-          <canvas ref={canvasRef} width={88} height={28} className="hidden lg:block" />
-          <div className="hidden items-center gap-1.5 md:flex">
-            <Volume2 className="h-4 w-4 text-zinc-400" />
-            <input
-              type="range"
-              min={0}
-              max={1}
-              step={0.02}
-              value={volume}
-              onChange={(e) => setVolume(Number(e.target.value))}
-              className="h-1 w-20 accent-rose-500"
-            />
+            <button
+              type="button"
+              onClick={() => {
+                setShowQueueDrawer((v) => !v);
+                setShowLyricsDrawer(false);
+                setShowEqPopover(false);
+              }}
+              className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+              style={{
+                backgroundColor: showQueueDrawer ? 'var(--bg-active)' : undefined,
+                color: showQueueDrawer ? 'var(--accent)' : 'var(--text-secondary)',
+              }}
+              title="Danh sách phát tiếp theo"
+            >
+              <ListMusic className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setShowEqPopover((v) => !v);
+                setShowLyricsDrawer(false);
+                setShowQueueDrawer(false);
+              }}
+              className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+              style={{
+                backgroundColor: showEqPopover ? 'var(--bg-active)' : undefined,
+                color: showEqPopover ? 'var(--accent)' : 'var(--text-secondary)',
+              }}
+              title="Bộ cân bằng âm thanh (EQ)"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+            </button>
+
+            <div className="ml-1 hidden items-center gap-2 lg:flex">
+              <button
+                type="button"
+                onClick={() => setVolume(volume > 0 ? 0 : 0.9)}
+                className="rounded-lg p-1.5 transition hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--text-secondary)' }}
+                title={volume === 0 ? 'Bật âm thanh' : 'Tắt âm thanh'}
+              >
+                {volume === 0 ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={volume}
+                onChange={(e) => setVolume(Number(e.target.value))}
+                className="pm-range h-1 w-24"
+              />
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              setShowLyricsDrawer((v) => !v);
-              setShowQueueDrawer(false);
-              setShowEqPopover(false);
-            }}
-            className={`rounded-lg p-2 ${showLyricsDrawer ? 'bg-rose-500/20 text-rose-400' : 'text-zinc-400 hover:text-white'}`}
-            title="Lời bài hát đồng bộ"
-          >
-            <MessageSquareQuote className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowQueueDrawer((v) => !v);
-              setShowLyricsDrawer(false);
-              setShowEqPopover(false);
-            }}
-            className={`rounded-lg p-2 ${showQueueDrawer ? 'bg-rose-500/20 text-rose-400' : 'text-zinc-400 hover:text-white'}`}
-            title="Hàng đợi phát"
-          >
-            <ListMusic className="h-4 w-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setShowEqPopover((v) => !v);
-              setShowLyricsDrawer(false);
-              setShowQueueDrawer(false);
-            }}
-            className={`rounded-lg p-2 ${showEqPopover ? 'bg-rose-500/20 text-rose-400' : 'text-zinc-400 hover:text-white'}`}
-            title="5-Band Studio EQ"
-          >
-            <Sliders className="h-4 w-4" />
-          </button>
         </div>
       </footer>
     </>

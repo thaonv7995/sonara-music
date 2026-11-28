@@ -121,7 +121,7 @@ public struct TrackSummary: Codable, Sendable, Identifiable, Equatable, Hashable
     public let createdAt: String
 
     public var artistSubtitle: String {
-        artists.isEmpty ? "Personal Library" : artists.map(\.name).joined(separator: ", ")
+        artists.isEmpty ? "Thư viện cá nhân" : artists.map(\.name).joined(separator: ", ")
     }
 }
 

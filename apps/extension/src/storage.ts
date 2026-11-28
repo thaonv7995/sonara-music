@@ -1,3 +1,5 @@
+export type ExtensionThemeId = 'obsidian' | 'emerald' | 'midnight' | 'vinyl' | 'daylight';
+
 export interface StoredExtensionSession {
   accessToken: string;
   refreshToken: string;
@@ -28,7 +30,14 @@ export interface CaptureStatsSummary {
   duplicates: number;
 }
 
-const DEFAULT_API_BASE = 'https://api-be-music.thaonv.site';
+const DEFAULT_API_BASE = 'http://localhost:8088';
+const VALID_THEMES: readonly ExtensionThemeId[] = [
+  'obsidian',
+  'emerald',
+  'midnight',
+  'vinyl',
+  'daylight',
+];
 
 export async function getApiBaseUrl(): Promise<string> {
   const raw = await chrome.storage.local.get(['pm2_api_base']);
@@ -37,6 +46,16 @@ export async function getApiBaseUrl(): Promise<string> {
 
 export async function setApiBaseUrl(url: string): Promise<void> {
   await chrome.storage.local.set({ pm2_api_base: url.trim().replace(/\/+$/, '') });
+}
+
+export async function getExtensionTheme(): Promise<ExtensionThemeId> {
+  const raw = await chrome.storage.local.get(['pm2_theme']);
+  const candidate = String(raw.pm2_theme || 'obsidian') as ExtensionThemeId;
+  return VALID_THEMES.includes(candidate) ? candidate : 'obsidian';
+}
+
+export async function setExtensionTheme(theme: ExtensionThemeId): Promise<void> {
+  await chrome.storage.local.set({ pm2_theme: theme });
 }
 
 export async function getStoredSession(): Promise<StoredExtensionSession | null> {

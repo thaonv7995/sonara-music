@@ -1,23 +1,95 @@
 <!doctype html>
-<html lang="vi">
+<html lang="vi" data-theme="obsidian">
   <head>
     <meta charset="UTF-8" />
-    <title>Cài đặt — Personal Music v2 Clipper</title>
+    <title>Cài đặt — Personal Music</title>
     <style>
-      body { max-width: 560px; margin: 48px auto; padding: 24px; background: #09090b; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
-      .card { background: #141418; border: 1px solid #27272a; border-radius: 16px; padding: 24px; }
-      label { display: block; font-size: 12px; color: #a1a1aa; margin-bottom: 6px; }
-      input { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid #27272a; background: #09090b; color: #fff; margin-bottom: 16px; }
-      button { padding: 10px 18px; border-radius: 10px; border: none; background: #f43f5e; color: #fff; font-weight: 600; cursor: pointer; }
+      :root, [data-theme="obsidian"] {
+        --bg-canvas: #09090b; --bg-surface: #131318; --bg-elevated: #1c1c24;
+        --border: rgba(255,255,255,0.10); --text-primary: #f8fafc; --text-secondary: #a1a1aa;
+        --accent: #fa2d48; --accent-contrast: #ffffff;
+      }
+      [data-theme="emerald"] {
+        --bg-canvas: #0a0c0b; --bg-surface: #121815; --bg-elevated: #1b241f;
+        --border: rgba(255,255,255,0.10); --text-primary: #f4f7f5; --text-secondary: #9fb0a6;
+        --accent: #1ed760; --accent-contrast: #06210e;
+      }
+      [data-theme="midnight"] {
+        --bg-canvas: #070b14; --bg-surface: #101728; --bg-elevated: #18233a;
+        --border: rgba(148,163,184,0.15); --text-primary: #f1f5f9; --text-secondary: #94a3b8;
+        --accent: #6366f1; --accent-contrast: #ffffff;
+      }
+      [data-theme="vinyl"] {
+        --bg-canvas: #13100e; --bg-surface: #1f1a16; --bg-elevated: #2b231d;
+        --border: rgba(245,232,212,0.12); --text-primary: #f7f1e8; --text-secondary: #b5a796;
+        --accent: #e5a93c; --accent-contrast: #1a1207;
+      }
+      [data-theme="daylight"] {
+        --bg-canvas: #f5f5f7; --bg-surface: #ffffff; --bg-elevated: #ececf0;
+        --border: rgba(15,23,42,0.10); --text-primary: #111114; --text-secondary: #52525b;
+        --accent: #e11d48; --accent-contrast: #ffffff;
+      }
+      body {
+        max-width: 560px;
+        margin: 48px auto;
+        padding: 24px;
+        background: var(--bg-canvas);
+        color: var(--text-primary);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      .card {
+        background: var(--bg-surface);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        padding: 26px;
+      }
+      h2 { margin: 0 0 6px; font-size: 19px; }
+      p.sub { margin: 0 0 22px; font-size: 13px; color: var(--text-secondary); }
+      label { display: block; font-size: 12px; font-weight: 600; color: var(--text-secondary); margin-bottom: 6px; }
+      input, select {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 11px 13px;
+        border-radius: 11px;
+        border: 1px solid var(--border);
+        background: var(--bg-canvas);
+        color: var(--text-primary);
+        margin-bottom: 18px;
+        font-size: 13px;
+        outline: none;
+      }
+      input:focus, select:focus { border-color: var(--accent); }
+      button {
+        padding: 10px 20px;
+        border-radius: 11px;
+        border: none;
+        background: var(--accent);
+        color: var(--accent-contrast);
+        font-weight: 700;
+        font-size: 13px;
+        cursor: pointer;
+      }
     </style>
   </head>
   <body>
     <div class="card">
-      <h2 style="margin-top:0;">Cấu hình Máy chủ Personal Music v2</h2>
-      <label>Địa chỉ Edge / Core API v2</label>
-      <input id="optApiBase" type="url" placeholder="https://api-be-music.thaonv.site" />
-      <button id="saveOptBtn">Lưu cấu hình</button>
-      <p id="optStatus" style="font-size:12px;color:#10b981;margin-top:12px;"></p>
+      <h2>Cài đặt Personal Music</h2>
+      <p class="sub">Tuỳ chỉnh địa chỉ máy chủ thư viện và chủ đề giao diện tiện ích.</p>
+
+      <label>Địa chỉ máy chủ thư viện nhạc</label>
+      <input id="optApiBase" type="url" placeholder="http://localhost:8088" />
+
+      <label>Chủ đề giao diện</label>
+      <select id="optTheme">
+        <option value="obsidian">Đêm sâu (Đỏ Apple Music)</option>
+        <option value="emerald">Spotify Xanh (Xanh lá)</option>
+        <option value="midnight">Xanh Đêm (Tím chàm)</option>
+        <option value="vinyl">Đĩa Than Ấm (Vàng hổ phách)</option>
+        <option value="daylight">Ánh Sáng (Nền trắng)</option>
+      </select>
+
+      <button id="saveOptBtn">Lưu cài đặt</button>
+      <p id="optStatus" style="font-size:12px;color:var(--accent);font-weight:600;margin-top:14px;"></p>
     </div>
     <script type="module" src="options.js"></script>
   </body>

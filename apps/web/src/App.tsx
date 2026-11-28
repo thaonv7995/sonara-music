@@ -1,26 +1,26 @@
 import {
-  BarChart3,
-  Command,
-  Compass,
+  Check,
+  Clock3,
+  CloudUpload,
   Disc3,
   FileText,
   FolderPlus,
   Heart,
+  Home,
   Library,
   Link2,
   ListMusic,
   LogOut,
-  Moon,
+  Music2,
+  Palette,
+  Play,
   Plus,
   Radio,
   Search,
   Settings,
   Smartphone,
-  Sparkles,
-  Sun,
   Trash2,
   Upload,
-  Wand2,
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import {
@@ -31,11 +31,23 @@ import {
   saveTokens,
   uploadTrackDirectToS3,
 } from './api/client.js';
-import { CommandPaletteModal, LyricsEditorModal } from './components/StudioModals.js';
+import {
+  CommandPaletteModal,
+  LyricsEditorModal,
+  type NavSection,
+} from './components/StudioModals.js';
 import { StudioPlayerBar } from './components/StudioPlayerBar.js';
 import { usePlayerStore } from './store/playerStore.js';
-
-type ActiveSection = 'discover' | 'library' | 'playlists' | 'mixes' | 'analytics' | 'settings';
+import {
+  THEME_PRESETS,
+  type ThemeId,
+  applyTheme,
+  formatDurationMs,
+  formatTrackStatus,
+  getArtworkGradient,
+  getGreetingByHour,
+  loadSavedTheme,
+} from './themes.js';
 
 interface PlaylistItem {
   id: number;
@@ -43,17 +55,6 @@ interface PlaylistItem {
   description: string | null;
   visibility: 'private' | 'shared' | 'public_link';
   trackCount: number;
-}
-
-interface MixItem {
-  id: number;
-  title: string;
-  mixType: 'manual' | 'auto' | 'stem_ai';
-  status: 'queued' | 'processing' | 'ready' | 'failed';
-  progressPercent: number;
-  targetBpm: number | null;
-  energyFlow: string;
-  trackIds: number[];
 }
 
 interface ListeningStats {
@@ -71,10 +72,8 @@ export function App() {
   const [authEmail, setAuthEmail] = useState('');
   const [authUsername, setAuthUsername] = useState('');
   const [authPassword, setAuthPassword] = useState('');
-  const [section, setSection] = useState<ActiveSection>('discover');
-  const [theme, setTheme] = useState<'dark' | 'light'>(
-    () => (localStorage.getItem('pm2.theme') as 'dark' | 'light') || 'dark',
-  );
+  const [section, setSection] = useState<NavSection>('home');
+  const [theme, setTheme] = useState<ThemeId>(() => loadSavedTheme());
 
   const [tracks, setTracks] = useState<WebTrackItem[]>([]);
   const [favorites, setFavorites] = useState<WebTrackItem[]>([]);
@@ -83,25 +82,17 @@ export function App() {
     playlist: PlaylistItem;
     tracks: WebTrackItem[];
   } | null>(null);
-  const [mixes, setMixes] = useState<MixItem[]>([]);
   const [stats, setStats] = useState<ListeningStats | null>(null);
 
-  // Filters & Modals
+  // Filters, Upload & Modals
   const [query, setQuery] = useState('');
-  const [camelotFilter, setCamelotFilter] = useState('');
+  const [libraryFilter, setLibraryFilter] = useState<'all' | 'favorites' | 'processing'>('all');
   const [externalUrl, setExternalUrl] = useState('');
-  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [isDraggingFile, setIsDraggingFile] = useState(false);
+  const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [editingLyricsTrack, setEditingLyricsTrack] = useState<WebTrackItem | null>(null);
-
-  // Playlist & Auto-Mix Creation Forms
   const [newPlaylistTitle, setNewPlaylistTitle] = useState('');
-  const [smartMinBpm, setSmartMinBpm] = useState(118);
-  const [smartMaxBpm, setSmartMaxBpm] = useState(130);
-  const [smartTitle, setSmartTitle] = useState('');
-  const [mixCount, setMixCount] = useState(6);
-  const [mixFlow, setMixFlow] = useState<'consistent' | 'progressive' | 'peak_time'>('progressive');
-  const [mixUseStems, setMixUseStems] = useState(true);
 
   const [handoffDevice, setHandoffDevice] = useState<{
     deviceName: string;
@@ -109,12 +100,28 @@ export function App() {
     positionMs: number;
   } | null>(null);
 
-  const { currentTrack, playTrack, seekTo, reloadCurrentLyrics, crossfadeSec, setCrossfadeSec } =
-    usePlayerStore();
+  const {
+    currentTrack,
+    isPlaying,
+    playTrack,
+    seekTo,
+    reloadCurrentLyrics,
+    crossfadeSec,
+    setCrossfadeSec,
+  } = usePlayerStore();
+
+  const notify = useCallback((text: string, tone: 'info' | 'error' = 'info') => {
+    setToast({ text, tone });
+  }, []);
 
   useEffect(() => {
-    document.documentElement.classList.toggle('dark', theme === 'dark');
-    localStorage.setItem('pm2.theme', theme);
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    applyTheme(theme);
   }, [theme]);
 
   // Global Cmd+K / Ctrl+K shortcut
@@ -131,32 +138,25 @@ export function App() {
 
   const refreshAllData = useCallback(async () => {
     const params = new URLSearchParams();
-    if (query) params.set('query', query);
-    if (camelotFilter) params.set('camelotKey', camelotFilter);
+    if (query.trim()) params.set('query', query.trim());
     const qs = params.toString() ? `?${params.toString()}` : '';
 
-    const tracksPromise = apiFetch<{ items: WebTrackItem[] }>(`/api/v2/tracks${qs}`).catch(() => ({
-      items: [],
-    }));
-    const playlistsPromise = apiFetch<{ items: PlaylistItem[] }>('/api/v2/playlists').catch(() => ({
-      items: [],
-    }));
-
-    const [tRes, pRes] = await Promise.all([tracksPromise, playlistsPromise]);
+    const [tRes, pRes] = await Promise.all([
+      apiFetch<{ items: WebTrackItem[] }>(`/api/v2/tracks${qs}`).catch(() => ({ items: [] })),
+      apiFetch<{ items: PlaylistItem[] }>('/api/v2/playlists').catch(() => ({ items: [] })),
+    ]);
     setTracks(tRes.items);
     setPlaylists(pRes.items);
 
     if (isAuthenticated) {
-      const [favRes, mixRes, stRes] = await Promise.all([
+      const [favRes, stRes] = await Promise.all([
         apiFetch<{ items: WebTrackItem[] }>('/api/v2/me/favorites').catch(() => ({ items: [] })),
-        apiFetch<{ items: MixItem[] }>('/api/v2/mixes').catch(() => ({ items: [] })),
         apiFetch<ListeningStats>('/api/v2/me/stats').catch(() => null),
       ]);
       setFavorites(favRes.items);
-      setMixes(mixRes.items);
       if (stRes) setStats(stRes);
     }
-  }, [camelotFilter, isAuthenticated, query]);
+  }, [isAuthenticated, query]);
 
   useEffect(() => {
     void refreshAllData();
@@ -166,14 +166,9 @@ export function App() {
     if (!isAuthenticated) return;
     return connectRealtimeEvents((type, payload) => {
       if (type === 'track.ready') {
-        setStatusBanner(`Đã sẵn sàng phát Apple CMAF HLS: ${String(payload.title ?? '')}`);
+        notify(`Bài hát đã sẵn sàng phát: ${String(payload.title ?? '')}`);
         void refreshAllData();
       } else if (type === 'track.enriched') {
-        setStatusBanner(
-          `AI DSP hoàn tất: ${String(payload.bpm ?? '')} BPM • Key ${String(payload.camelotKey ?? '')}`,
-        );
-        void refreshAllData();
-      } else if (type === 'mix.progress' || type === 'mix.ready') {
         void refreshAllData();
       } else if (type === 'player.handoff' && payload.activePlatform === 'ios') {
         setHandoffDevice({
@@ -183,7 +178,7 @@ export function App() {
         });
       }
     });
-  }, [isAuthenticated, refreshAllData]);
+  }, [isAuthenticated, notify, refreshAllData]);
 
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,25 +197,46 @@ export function App() {
       );
       saveTokens(session);
       setIsAuthenticated(true);
-      setStatusBanner(null);
+      setToast(null);
       void refreshAllData();
     } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : 'Xác thực thất bại');
+      notify(err instanceof Error ? err.message : 'Thông tin đăng nhập không chính xác.', 'error');
     }
   };
 
-  const handleDirectUpload = async (file: File) => {
-    setStatusBanner(`Đang tính mã băm SHA-256 & tải trực tiếp ${file.name} lên S3...`);
+  const handleUploadFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files);
+    if (list.length === 0) return;
+
+    for (const file of list) {
+      notify(`Đang tải lên "${file.name}"...`);
+      try {
+        const res = await uploadTrackDirectToS3(file);
+        notify(
+          res.deduplicated
+            ? `"${file.name}" đã có sẵn trong thư viện của bạn.`
+            : `Đã tải lên "${file.name}". Hệ thống đang xử lý để phát nhạc.`,
+        );
+        void refreshAllData();
+      } catch (err) {
+        notify(err instanceof Error ? err.message : `Không thể tải lên "${file.name}".`, 'error');
+      }
+    }
+  };
+
+  const handleImportLink = async () => {
+    const url = externalUrl.trim();
+    if (!url) return;
     try {
-      const res = await uploadTrackDirectToS3(file);
-      setStatusBanner(
-        res.deduplicated
-          ? '✓ Khớp SHA-256 (0.2s Instant Deduplication) — liên kết tức thì không cần upload lại!'
-          : `✓ Đã xếp hàng ưu tiên cao ingest-fast (Track #${res.trackId})`,
-      );
+      await apiFetch('/api/v2/ingest/link', {
+        method: 'POST',
+        body: JSON.stringify({ url }),
+      });
+      setExternalUrl('');
+      notify('Đã thêm liên kết vào hàng đợi tải về thư viện.');
       void refreshAllData();
     } catch (err) {
-      setStatusBanner(err instanceof Error ? err.message : 'Lỗi tải file');
+      notify(err instanceof Error ? err.message : 'Liên kết chưa được hỗ trợ.', 'error');
     }
   };
 
@@ -229,84 +245,241 @@ export function App() {
       `/api/v2/playlists/${id}`,
     );
     setSelectedPlaylist(detail);
+    setSection('playlists');
   };
 
-  const isLight = theme === 'light';
+  const handleCreatePlaylist = async () => {
+    const title = newPlaylistTitle.trim();
+    if (!title) return;
+    await apiFetch('/api/v2/playlists', {
+      method: 'POST',
+      body: JSON.stringify({ title, visibility: 'private' }),
+    });
+    setNewPlaylistTitle('');
+    notify(`Đã tạo playlist "${title}".`);
+    void refreshAllData();
+  };
 
-  // Dedicated Glassmorphic Onboarding / Sign-In Screen when unauthenticated
+  const handleToggleFavorite = (t: WebTrackItem) => {
+    void apiFetch(`/api/v2/me/favorites/${t.id}`, {
+      method: t.isFavorite ? 'DELETE' : 'PUT',
+    }).then(() => refreshAllData());
+  };
+
+  const handlePlaySimilar = (t: WebTrackItem) => {
+    void apiFetch<{ items: WebTrackItem[] }>(`/api/v2/tracks/${t.id}/radio`).then((r) => {
+      void playTrack(t, [t, ...r.items]);
+      notify(`Đang phát danh sách nhạc tương tự "${t.title}".`);
+    });
+  };
+
+  const handleAddToPlaylist = (playlistId: number, trackId: number) => {
+    void apiFetch(`/api/v2/playlists/${playlistId}/tracks`, {
+      method: 'POST',
+      body: JSON.stringify({ trackId }),
+    }).then(() => {
+      notify('Đã thêm bài hát vào playlist.');
+      void refreshAllData();
+    });
+  };
+
+  const filteredLibraryTracks =
+    libraryFilter === 'favorites'
+      ? favorites
+      : libraryFilter === 'processing'
+        ? tracks.filter((t) => t.status !== 'ready')
+        : tracks;
+
+  const quickAccessTracks = (favorites.length > 0 ? favorites : tracks).slice(0, 6);
+
+  // ==========================================================
+  // AUTH SCREEN
+  // ==========================================================
   if (!isAuthenticated) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-gradient-to-br from-zinc-950 via-zinc-900 to-rose-950/40 p-6 text-zinc-100">
-        <div className="w-full max-w-md rounded-3xl border border-white/15 bg-zinc-900/80 p-8 shadow-2xl backdrop-blur-2xl">
-          <div className="mb-6 flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-rose-500 to-amber-500 shadow-lg shadow-rose-500/25">
-              <Disc3 className="h-7 w-7 text-white" />
+      <div
+        className="relative flex min-h-screen flex-col items-center justify-center p-6"
+        style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
+      >
+        <div
+          className="pointer-events-none fixed inset-0"
+          style={{ background: 'var(--hero-glow)' }}
+        />
+
+        {/* Subtle theme selector at top right */}
+        <div
+          className="fixed top-5 right-5 z-10 flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 backdrop-blur-md"
+          style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-subtle)' }}
+        >
+          {THEME_PRESETS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => setTheme(preset.id)}
+              title={preset.name}
+              className="flex h-5 w-5 items-center justify-center rounded-full transition hover:scale-110"
+              style={{
+                backgroundColor: preset.accent,
+                boxShadow:
+                  theme === preset.id
+                    ? '0 0 0 2px var(--bg-surface), 0 0 0 4px var(--accent)'
+                    : undefined,
+              }}
+            />
+          ))}
+        </div>
+
+        <div
+          className="relative z-10 w-full max-w-md rounded-3xl border p-8 shadow-2xl"
+          style={{
+            backgroundColor: 'var(--bg-surface)',
+            borderColor: 'var(--border-strong)',
+          }}
+        >
+          <div className="mb-7 flex items-center gap-3.5">
+            <div
+              className="flex h-12 w-12 items-center justify-center rounded-2xl shadow-lg"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+            >
+              <Disc3 className="h-6 w-6" />
             </div>
             <div>
-              <h1 className="text-xl font-bold">Personal Music v2</h1>
-              <p className="text-xs text-zinc-400">Hi-Res Apple CMAF • ALAC • AI DJ Studio</p>
+              <h1 className="text-xl font-extrabold tracking-tight">Personal Music</h1>
+              <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                Thư viện âm nhạc cá nhân chất lượng cao
+              </p>
             </div>
           </div>
 
-          <div className="mb-6 grid grid-cols-2 rounded-xl bg-zinc-950 p-1 text-xs font-semibold">
+          <div
+            className="mb-6 grid grid-cols-2 rounded-xl p-1 text-xs font-semibold"
+            style={{ backgroundColor: 'var(--bg-elevated)' }}
+          >
             <button
               type="button"
               onClick={() => setAuthMode('login')}
-              className={`rounded-lg py-2 ${authMode === 'login' ? 'bg-rose-500 text-white' : 'text-zinc-400'}`}
+              className="rounded-lg py-2 transition"
+              style={
+                authMode === 'login'
+                  ? { backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }
+                  : { color: 'var(--text-secondary)' }
+              }
             >
               Đăng nhập
             </button>
             <button
               type="button"
               onClick={() => setAuthMode('register')}
-              className={`rounded-lg py-2 ${authMode === 'register' ? 'bg-rose-500 text-white' : 'text-zinc-400'}`}
+              className="rounded-lg py-2 transition"
+              style={
+                authMode === 'register'
+                  ? { backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }
+                  : { color: 'var(--text-secondary)' }
+              }
             >
-              Tạo tài khoản
+              Đăng ký
             </button>
           </div>
 
-          {statusBanner && (
-            <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-xs text-rose-200">
-              {statusBanner}
+          {toast && (
+            <div
+              className="mb-4 rounded-xl border px-3.5 py-2.5 text-xs font-medium"
+              style={{
+                borderColor: 'var(--accent)',
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              {toast.text}
             </div>
           )}
 
           <form onSubmit={(e) => void handleAuthSubmit(e)} className="space-y-3.5">
-            <input
-              type="text"
-              required
-              value={authEmail}
-              onChange={(e) => setAuthEmail(e.target.value)}
-              placeholder={
-                authMode === 'login' ? 'Email hoặc Username' : 'Email (vd: thao@music.vn)'
-              }
-              className="w-full rounded-xl border border-white/10 bg-zinc-950 px-4 py-3 text-sm outline-none focus:border-rose-500"
-            />
-            {authMode === 'register' && (
+            <div>
+              <label
+                htmlFor="auth-email"
+                className="mb-1.5 block text-xs font-medium"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                {authMode === 'login' ? 'Email hoặc tên đăng nhập' : 'Địa chỉ email'}
+              </label>
               <input
+                id="auth-email"
                 type="text"
                 required
-                minLength={3}
-                value={authUsername}
-                onChange={(e) => setAuthUsername(e.target.value)}
-                placeholder="Username (vd: thao_hires)"
-                className="w-full rounded-xl border border-white/10 bg-zinc-950 px-4 py-3 text-sm outline-none focus:border-rose-500"
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                placeholder="ban@example.com"
+                className="w-full rounded-xl border px-4 py-2.5 text-sm outline-none transition focus:border-[var(--accent)]"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
               />
+            </div>
+
+            {authMode === 'register' && (
+              <div>
+                <label
+                  htmlFor="auth-username"
+                  className="mb-1.5 block text-xs font-medium"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  Tên người dùng
+                </label>
+                <input
+                  id="auth-username"
+                  type="text"
+                  required
+                  minLength={3}
+                  value={authUsername}
+                  onChange={(e) => setAuthUsername(e.target.value)}
+                  placeholder="ten_cua_ban"
+                  className="w-full rounded-xl border px-4 py-2.5 text-sm outline-none transition focus:border-[var(--accent)]"
+                  style={{
+                    backgroundColor: 'var(--bg-canvas)',
+                    borderColor: 'var(--border-subtle)',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+              </div>
             )}
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={authPassword}
-              onChange={(e) => setAuthPassword(e.target.value)}
-              placeholder="Mật khẩu (tối thiểu 8 ký tự)"
-              className="w-full rounded-xl border border-white/10 bg-zinc-950 px-4 py-3 text-sm outline-none focus:border-rose-500"
-            />
+
+            <div>
+              <label
+                htmlFor="auth-password"
+                className="mb-1.5 block text-xs font-medium"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                Mật khẩu
+              </label>
+              <input
+                id="auth-password"
+                type="password"
+                required
+                minLength={8}
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                placeholder="Tối thiểu 8 ký tự"
+                className="w-full rounded-xl border px-4 py-2.5 text-sm outline-none transition focus:border-[var(--accent)]"
+                style={{
+                  backgroundColor: 'var(--bg-canvas)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+            </div>
+
             <button
               type="submit"
-              className="w-full rounded-xl bg-rose-500 py-3 text-sm font-semibold text-white shadow-lg shadow-rose-500/25 transition hover:bg-rose-400"
+              className="mt-2 w-full rounded-xl py-3 text-sm font-semibold shadow-md transition hover:opacity-95"
+              style={{
+                backgroundColor: 'var(--accent)',
+                color: 'var(--accent-contrast)',
+              }}
             >
-              {authMode === 'login' ? 'Vào phòng nghe Studio' : 'Khởi tạo Kho nhạc Cá nhân'}
+              {authMode === 'login' ? 'Tiếp tục nghe nhạc' : 'Tạo tài khoản'}
             </button>
           </form>
         </div>
@@ -314,53 +487,51 @@ export function App() {
     );
   }
 
+  // ==========================================================
+  // AUTHENTICATED SPOTIFY / YOUTUBE MUSIC APP SHELL
+  // ==========================================================
   return (
     <div
-      className={`flex min-h-screen pb-32 transition-colors ${
-        isLight ? 'bg-zinc-50 text-zinc-900' : 'bg-zinc-950 text-zinc-100'
-      }`}
+      className="flex min-h-screen pb-28 md:pb-24"
+      style={{ backgroundColor: 'var(--bg-canvas)', color: 'var(--text-primary)' }}
     >
-      {/* Left Studio Sidebar */}
+      {/* Left Navigation Sidebar */}
       <aside
-        className={`hidden w-64 shrink-0 flex-col justify-between border-r p-5 md:flex ${
-          isLight ? 'border-zinc-200 bg-white' : 'border-white/10 bg-zinc-950'
-        }`}
+        className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col justify-between border-r p-4 md:flex"
+        style={{
+          backgroundColor: 'var(--bg-sidebar)',
+          borderColor: 'var(--border-subtle)',
+        }}
       >
-        <div className="space-y-6">
-          <div className="flex items-center gap-3 px-2">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-rose-500 to-amber-500">
-              <Disc3 className="h-5 w-5 text-white" />
-            </div>
-            <div>
-              <p className="text-sm font-bold">Personal Music</p>
-              <p className="text-[10px] text-rose-400">v2 Hi-Res Studio</p>
-            </div>
-          </div>
-
+        <div className="flex min-h-0 flex-1 flex-col gap-5">
+          {/* Brand Header */}
           <button
             type="button"
-            onClick={() => setShowCommandPalette(true)}
-            className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs ${
-              isLight
-                ? 'border-zinc-200 bg-zinc-100 text-zinc-600'
-                : 'border-white/10 bg-zinc-900 text-zinc-400'
-            }`}
+            onClick={() => setSection('home')}
+            className="flex items-center gap-3 rounded-xl px-2 py-1 text-left"
           >
-            <span className="flex items-center gap-2">
-              <Search className="h-3.5 w-3.5" /> Tìm nhanh...
-            </span>
-            <kbd className="rounded bg-black/20 px-1.5 py-0.5 text-[10px]">⌘K</kbd>
+            <div
+              className="flex h-9 w-9 items-center justify-center rounded-xl shadow-sm"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+            >
+              <Disc3 className="h-5 w-5" />
+            </div>
+            <div>
+              <p className="text-sm font-extrabold tracking-tight">Personal Music</p>
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                Thư viện cá nhân
+              </p>
+            </div>
           </button>
 
+          {/* Primary Navigation */}
           <nav className="space-y-1">
             {(
               [
-                ['discover', 'Khám phá', Compass],
-                ['library', 'Kho nhạc & Upload', Library],
-                ['playlists', 'Playlists & Smart', ListMusic],
-                ['mixes', 'DJ Mix Studio', Wand2],
-                ['analytics', 'Thống kê nghe', BarChart3],
-                ['settings', 'Cài đặt & Giao diện', Settings],
+                ['home', 'Trang chủ', Home],
+                ['library', 'Thư viện', Library],
+                ['playlists', 'Playlist', ListMusic],
+                ['add', 'Thêm nhạc', CloudUpload],
               ] as const
             ).map(([id, label, Icon]) => {
               const active = section === id;
@@ -369,13 +540,12 @@ export function App() {
                   key={id}
                   type="button"
                   onClick={() => setSection(id)}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
+                  className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition"
+                  style={
                     active
-                      ? 'bg-rose-500 text-white shadow-md shadow-rose-500/20'
-                      : isLight
-                        ? 'text-zinc-600 hover:bg-zinc-100'
-                        : 'text-zinc-400 hover:bg-white/5 hover:text-white'
-                  }`}
+                      ? { backgroundColor: 'var(--bg-active)', color: 'var(--accent)' }
+                      : { color: 'var(--text-secondary)' }
+                  }
                 >
                   <Icon className="h-4 w-4" />
                   <span>{label}</span>
@@ -383,655 +553,1077 @@ export function App() {
               );
             })}
           </nav>
+
+          {/* Sidebar Playlist Shortcuts */}
+          <div
+            className="flex min-h-0 flex-1 flex-col border-t pt-4"
+            style={{ borderColor: 'var(--border-subtle)' }}
+          >
+            <div className="mb-2 flex items-center justify-between px-3">
+              <span
+                className="text-[11px] font-bold tracking-wider uppercase"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                Playlist của bạn
+              </span>
+              <button
+                type="button"
+                onClick={() => setSection('playlists')}
+                className="rounded-md p-1 transition hover:bg-[var(--bg-hover)]"
+                style={{ color: 'var(--text-secondary)' }}
+                title="Tạo playlist mới"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-0.5 overflow-y-auto pr-1">
+              {playlists.length === 0 ? (
+                <p className="px-3 py-2 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  Chưa có playlist nào.
+                </p>
+              ) : (
+                playlists.map((pl) => {
+                  const isSelected =
+                    section === 'playlists' && selectedPlaylist?.playlist.id === pl.id;
+                  return (
+                    <button
+                      key={pl.id}
+                      type="button"
+                      onClick={() => void openPlaylistDetail(pl.id)}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs font-medium transition hover:bg-[var(--bg-hover)]"
+                      style={{
+                        backgroundColor: isSelected ? 'var(--bg-active)' : undefined,
+                        color: isSelected ? 'var(--accent)' : 'var(--text-secondary)',
+                      }}
+                    >
+                      <div
+                        className="h-6 w-6 shrink-0 rounded-md"
+                        style={{ background: getArtworkGradient(pl.id + 11) }}
+                      />
+                      <span className="truncate">{pl.title}</span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            saveTokens(null);
-            setIsAuthenticated(false);
-          }}
-          className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs text-zinc-500 hover:text-rose-400"
-        >
-          <LogOut className="h-4 w-4" /> Đăng xuất
-        </button>
-      </aside>
+        {/* Bottom Profile & Logout */}
+        <div className="space-y-1 border-t pt-3" style={{ borderColor: 'var(--border-subtle)' }}>
+          <button
+            type="button"
+            onClick={() => setSection('settings')}
+            className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-medium transition hover:bg-[var(--bg-hover)]"
+            style={
+              section === 'settings'
+                ? { backgroundColor: 'var(--bg-active)', color: 'var(--accent)' }
+                : { color: 'var(--text-secondary)' }
+            }
+          >
+            <Palette className="h-4 w-4" />
+            <span>Giao diện & Hồ sơ</span>
+          </button>
 
-      {/* Main Content Workspace */}
-      <div className="flex-1 px-6 pt-6 lg:px-10">
-        {/* Top Search & Quick Theme Header */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
-          <div className="relative flex-1 max-w-lg">
-            <Search className="pointer-events-none absolute top-2.5 left-3.5 h-4 w-4 text-zinc-400" />
-            <input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Tìm không dấu bài hát, nghệ sĩ (vd: son tung, chung ta)..."
-              className={`w-full rounded-xl border py-2 pr-4 pl-10 text-sm outline-none focus:border-rose-500 ${
-                isLight
-                  ? 'border-zinc-300 bg-white text-zinc-900'
-                  : 'border-white/10 bg-zinc-900 text-zinc-100'
-              }`}
-            />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setShowCommandPalette(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-400"
-            >
-              <Command className="h-3.5 w-3.5" /> ⌘K
-            </button>
-            <button
-              type="button"
-              onClick={() => setTheme(isLight ? 'dark' : 'light')}
-              className="rounded-xl border border-white/10 p-2 text-zinc-400 hover:text-rose-400"
-              title="Đổi giao diện Sáng / Tối"
-            >
-              {isLight ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-            </button>
-          </div>
-        </div>
-
-        {statusBanner && (
-          <div className="mb-6 rounded-2xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-300">
-            {statusBanner}
-          </div>
-        )}
-
-        {handoffDevice && (
           <button
             type="button"
             onClick={() => {
-              const target = tracks.find((t) => t.id === handoffDevice.trackId);
-              if (target) {
-                void playTrack(target, tracks).then(() => seekTo(handoffDevice.positionMs));
-                setHandoffDevice(null);
-              }
+              saveTokens(null);
+              setIsAuthenticated(false);
             }}
-            className="mb-6 flex w-full items-center justify-between rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-5 py-3.5 text-left"
+            className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-xs font-medium transition hover:bg-[var(--bg-hover)]"
+            style={{ color: 'var(--text-muted)' }}
           >
-            <div className="flex items-center gap-3">
-              <Smartphone className="h-5 w-5 text-emerald-400" />
+            <LogOut className="h-4 w-4" />
+            <span>Đăng xuất</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <div className="relative flex-1 overflow-x-hidden">
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-80"
+          style={{ background: 'var(--hero-glow)' }}
+        />
+
+        {/* Sticky Top Header */}
+        <header
+          className="sticky top-0 z-30 border-b px-5 py-3.5 backdrop-blur-xl lg:px-8"
+          style={{
+            backgroundColor: 'var(--bg-glass)',
+            borderColor: 'var(--border-subtle)',
+          }}
+        >
+          <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
+            <div className="relative flex-1 max-w-md">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2"
+                style={{ color: 'var(--text-muted)' }}
+              />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Tìm bài hát, nghệ sĩ..."
+                className="w-full rounded-full border py-2 pr-14 pl-10 text-sm outline-none transition focus:border-[var(--accent)]"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => setShowCommandPalette(true)}
+                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
+                style={{
+                  borderColor: 'var(--border-subtle)',
+                  backgroundColor: 'var(--bg-elevated)',
+                  color: 'var(--text-muted)',
+                }}
+                title="Mở tìm kiếm nhanh"
+              >
+                ⌘K
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              {/* Instant 5-Theme Swatch Switcher */}
+              <div
+                className="hidden items-center gap-1.5 rounded-full border px-2.5 py-1.5 sm:flex"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                {THEME_PRESETS.map((preset) => (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => setTheme(preset.id)}
+                    title={`Chủ đề: ${preset.name}`}
+                    className="h-4 w-4 rounded-full transition hover:scale-110"
+                    style={{
+                      backgroundColor: preset.accent,
+                      boxShadow:
+                        theme === preset.id
+                          ? '0 0 0 2px var(--bg-surface), 0 0 0 3.5px var(--accent)'
+                          : undefined,
+                    }}
+                  />
+                ))}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setSection('add')}
+                className="inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold shadow-sm transition hover:opacity-90"
+                style={{
+                  backgroundColor: 'var(--accent)',
+                  color: 'var(--accent-contrast)',
+                }}
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Thêm nhạc</span>
+              </button>
+            </div>
+          </div>
+        </header>
+
+        <main className="relative mx-auto max-w-6xl px-5 pt-7 pb-10 lg:px-8">
+          {/* Toast Notification */}
+          {toast && (
+            <div
+              className="mb-6 flex items-center justify-between rounded-2xl border px-4 py-3 text-xs font-medium shadow-sm"
+              style={{
+                borderColor: 'var(--accent)',
+                backgroundColor: 'var(--accent-soft)',
+                color: 'var(--text-primary)',
+              }}
+            >
+              <span>{toast.text}</span>
+              <button
+                type="button"
+                onClick={() => setToast(null)}
+                className="ml-4 text-[11px] font-semibold opacity-75 hover:opacity-100"
+              >
+                Đóng
+              </button>
+            </div>
+          )}
+
+          {/* Cross-Device Continue Listening Banner */}
+          {handoffDevice && (
+            <button
+              type="button"
+              onClick={() => {
+                const target = tracks.find((t) => t.id === handoffDevice.trackId);
+                if (target) {
+                  void playTrack(target, tracks).then(() => seekTo(handoffDevice.positionMs));
+                  setHandoffDevice(null);
+                }
+              }}
+              className="mb-6 flex w-full items-center justify-between rounded-2xl border px-5 py-3.5 text-left transition hover:border-[var(--accent)]"
+              style={{
+                backgroundColor: 'var(--bg-surface)',
+                borderColor: 'var(--border-strong)',
+              }}
+            >
+              <div className="flex items-center gap-3.5">
+                <div
+                  className="flex h-10 w-10 items-center justify-center rounded-xl"
+                  style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                >
+                  <Smartphone className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold">Đang phát trên {handoffDevice.deviceName}</p>
+                  <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    Chạm để tiếp tục nghe tại trình duyệt này
+                  </p>
+                </div>
+              </div>
+              <span
+                className="rounded-full px-3 py-1 text-xs font-semibold"
+                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+              >
+                Nghe tiếp
+              </span>
+            </button>
+          )}
+
+          {/* ========================================================== */}
+          {/* VIEW 1: TRANG CHỦ (HOME) */}
+          {/* ========================================================== */}
+          {section === 'home' && (
+            <div className="space-y-9">
               <div>
-                <p className="text-sm font-semibold text-emerald-300">
-                  Đang phát trên {handoffDevice.deviceName}
-                </p>
-                <p className="text-xs text-emerald-400/80">
-                  Chạm để nhận phiên Handoff từ iPhone sang Studio Web ngay lập tức
+                <h2 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
+                  {getGreetingByHour()}
+                </h2>
+                <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                  Chọn nhanh một bản nhạc yêu thích hoặc tiếp tục từ thư viện của bạn.
                 </p>
               </div>
-            </div>
-          </button>
-        )}
 
-        {/* SECTION 1: DISCOVER */}
-        {section === 'discover' && (
-          <div className="space-y-8">
-            <div className="rounded-3xl bg-gradient-to-r from-rose-600 via-pink-600 to-amber-500 p-8 text-white shadow-xl">
-              <span className="inline-flex items-center gap-1 rounded-full bg-black/25 px-3 py-1 text-xs font-semibold">
-                <Sparkles className="h-3.5 w-3.5" /> Chuẩn Apple HLS CMAF + ALAC Lossless
-              </span>
-              <h2 className="mt-3 text-2xl font-bold">Không gian Âm nhạc Cá nhân Thế hệ 2</h2>
-              <p className="mt-1 max-w-2xl text-sm text-white/85">
-                Phát trực tuyến fMP4 0ms Gapless, tự động chuẩn hoá âm lượng -14 LUFS, gợi ý Track
-                Radio bằng vector âm thanh 512 chiều và đồng bộ tức thì với ứng dụng Native iOS 18.
-              </p>
-            </div>
+              {/* Spotify / YT Music Quick-Play Grid */}
+              {quickAccessTracks.length > 0 && (
+                <section>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    {quickAccessTracks.map((item) => {
+                      const active = currentTrack?.id === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={item.status !== 'ready'}
+                          onClick={() => void playTrack(item, quickAccessTracks)}
+                          className="group flex items-center gap-3.5 overflow-hidden rounded-xl border pr-3.5 text-left transition hover:border-[var(--border-strong)] disabled:opacity-50"
+                          style={{
+                            backgroundColor: active ? 'var(--bg-active)' : 'var(--bg-surface)',
+                            borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                          }}
+                        >
+                          <div
+                            className="flex h-16 w-16 shrink-0 items-center justify-center text-white"
+                            style={{ background: getArtworkGradient(item.id) }}
+                          >
+                            <Music2 className="h-6 w-6 opacity-90" />
+                          </div>
+                          <div className="min-w-0 flex-1 py-2">
+                            <p
+                              className="truncate text-sm font-bold"
+                              style={{ color: active ? 'var(--accent)' : 'var(--text-primary)' }}
+                            >
+                              {item.title}
+                            </p>
+                            <p
+                              className="truncate text-xs"
+                              style={{ color: 'var(--text-secondary)' }}
+                            >
+                              {item.artists.map((a) => a.name).join(', ') || 'Thư viện cá nhân'}
+                            </p>
+                          </div>
+                          <span
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full opacity-0 shadow-md transition group-hover:opacity-100"
+                            style={{
+                              backgroundColor: 'var(--accent)',
+                              color: 'var(--accent-contrast)',
+                            }}
+                          >
+                            <Play className="h-4 w-4 translate-x-0.5" fill="currentColor" />
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
 
-            {favorites.length > 0 && (
-              <div>
-                <h3 className="mb-3 text-base font-bold">Bài hát Đã thích ({favorites.length})</h3>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {favorites.slice(0, 6).map((fav) => (
+              {/* Playlists Row */}
+              {playlists.length > 0 && (
+                <section>
+                  <div className="mb-3.5 flex items-center justify-between">
+                    <h3 className="text-lg font-bold tracking-tight">Playlist của bạn</h3>
                     <button
-                      key={fav.id}
                       type="button"
-                      onClick={() => void playTrack(fav, favorites)}
-                      className="flex items-center justify-between rounded-2xl border border-white/10 bg-zinc-900/50 p-4 text-left transition hover:border-rose-500/50"
+                      onClick={() => setSection('playlists')}
+                      className="text-xs font-semibold hover:underline"
+                      style={{ color: 'var(--text-secondary)' }}
                     >
-                      <div className="min-w-0">
-                        <p className="truncate font-semibold">{fav.title}</p>
-                        <p className="text-xs text-zinc-400">
-                          {fav.audioFeatures?.bpm
-                            ? `${Math.round(fav.audioFeatures.bpm)} BPM • ${fav.audioFeatures.camelotKey ?? ''}`
-                            : 'Hi-Res Ready'}
+                      Xem tất cả
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+                    {playlists.slice(0, 5).map((pl) => (
+                      <button
+                        key={pl.id}
+                        type="button"
+                        onClick={() => void openPlaylistDetail(pl.id)}
+                        className="group rounded-2xl border p-3.5 text-left transition hover:border-[var(--border-strong)]"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-subtle)',
+                        }}
+                      >
+                        <div
+                          className="mb-3 flex aspect-square w-full items-center justify-center rounded-xl text-white shadow-sm transition group-hover:scale-[1.02]"
+                          style={{ background: getArtworkGradient(pl.id + 11) }}
+                        >
+                          <ListMusic className="h-9 w-9 opacity-90" />
+                        </div>
+                        <p className="truncate text-sm font-bold">{pl.title}</p>
+                        <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
+                          {pl.trackCount} bài hát
                         </p>
-                      </div>
-                      <Heart className="h-4 w-4 shrink-0 text-rose-500" fill="currentColor" />
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* Recently Added List */}
+              <section>
+                <div className="mb-3.5 flex items-center justify-between">
+                  <h3 className="text-lg font-bold tracking-tight">Mới thêm gần đây</h3>
+                  {tracks.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSection('library')}
+                      className="text-xs font-semibold hover:underline"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      Mở toàn bộ thư viện
+                    </button>
+                  )}
+                </div>
+                <TrackListTable
+                  tracks={tracks.slice(0, 15)}
+                  playlists={playlists}
+                  currentTrackId={currentTrack?.id ?? null}
+                  isPlaying={isPlaying}
+                  onPlay={(t) => void playTrack(t, tracks)}
+                  onPlaySimilar={handlePlaySimilar}
+                  onToggleFav={handleToggleFavorite}
+                  onEditLyrics={(t) => setEditingLyricsTrack(t)}
+                  onAddToPlaylist={handleAddToPlaylist}
+                  onEmptyAction={() => setSection('add')}
+                />
+              </section>
+            </div>
+          )}
+
+          {/* ========================================================== */}
+          {/* VIEW 2: THƯ VIỆN (LIBRARY) */}
+          {/* ========================================================== */}
+          {section === 'library' && (
+            <div className="space-y-6">
+              <div className="flex flex-wrap items-end justify-between gap-4">
+                <div>
+                  <h2 className="text-2xl font-extrabold tracking-tight">Thư viện nhạc</h2>
+                  <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                    {tracks.length} bài hát trong kho lưu trữ cá nhân
+                  </p>
+                </div>
+
+                <div
+                  className="inline-flex rounded-full border p-1 text-xs font-semibold"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  {(
+                    [
+                      ['all', `Tất cả (${tracks.length})`],
+                      ['favorites', `Yêu thích (${favorites.length})`],
+                      ['processing', 'Đang xử lý'],
+                    ] as const
+                  ).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setLibraryFilter(key)}
+                      className="rounded-full px-3.5 py-1.5 transition"
+                      style={
+                        libraryFilter === key
+                          ? { backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }
+                          : { color: 'var(--text-secondary)' }
+                      }
+                    >
+                      {label}
                     </button>
                   ))}
                 </div>
               </div>
-            )}
 
-            <div>
-              <h3 className="mb-3 text-base font-bold">Mới thêm gần đây</h3>
-              <TrackTable
-                tracks={tracks.slice(0, 15)}
+              <TrackListTable
+                tracks={filteredLibraryTracks}
                 playlists={playlists}
                 currentTrackId={currentTrack?.id ?? null}
-                onPlay={(t) => void playTrack(t, tracks)}
-                onRadio={(t) => {
-                  void apiFetch<{ items: WebTrackItem[] }>(`/api/v2/tracks/${t.id}/radio`).then(
-                    (r) => void playTrack(t, [t, ...r.items]),
-                  );
-                }}
-                onToggleFav={(t) => {
-                  void apiFetch(`/api/v2/me/favorites/${t.id}`, {
-                    method: t.isFavorite ? 'DELETE' : 'PUT',
-                  }).then(() => refreshAllData());
-                }}
+                isPlaying={isPlaying}
+                onPlay={(t) => void playTrack(t, filteredLibraryTracks)}
+                onPlaySimilar={handlePlaySimilar}
+                onToggleFav={handleToggleFavorite}
                 onEditLyrics={(t) => setEditingLyricsTrack(t)}
-                onAddToPlaylist={(playlistId, trackId) => {
-                  void apiFetch(`/api/v2/playlists/${playlistId}/tracks`, {
-                    method: 'POST',
-                    body: JSON.stringify({ trackId }),
-                  }).then(() => {
-                    setStatusBanner('✓ Đã thêm bài hát vào Playlist');
-                    void refreshAllData();
-                  });
-                }}
+                onAddToPlaylist={handleAddToPlaylist}
+                onEmptyAction={() => setSection('add')}
               />
             </div>
-          </div>
-        )}
+          )}
 
-        {/* SECTION 2: LIBRARY & DIRECT INGEST */}
-        {section === 'library' && (
-          <div className="space-y-6">
-            <div className="grid gap-4 md:grid-cols-2">
-              <label className="flex cursor-pointer items-center gap-4 rounded-2xl border border-dashed border-rose-500/40 bg-rose-500/5 p-5 transition hover:bg-rose-500/10">
-                <Upload className="h-8 w-8 text-rose-400" />
-                <div>
-                  <p className="text-sm font-semibold">
-                    Tải lên trực tiếp S3 (Hi-Res FLAC / WAV / MP3)
-                  </p>
-                  <p className="text-xs text-zinc-400">
-                    Tự động băm WebCrypto SHA-256 chống trùng 0.2s & tạo luồng ALAC/CMAF
-                  </p>
-                </div>
-                <input
-                  type="file"
-                  accept="audio/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) void handleDirectUpload(f);
-                  }}
-                />
-              </label>
-
-              <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-zinc-900/50 p-5">
-                <Link2 className="h-6 w-6 shrink-0 text-sky-400" />
-                <input
-                  type="url"
-                  value={externalUrl}
-                  onChange={(e) => setExternalUrl(e.target.value)}
-                  placeholder="Dán link YouTube, YT Music, SoundCloud, Bandcamp..."
-                  className="min-w-0 flex-1 bg-transparent text-xs outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!externalUrl.trim()) return;
-                    void apiFetch('/api/v2/ingest/link', {
-                      method: 'POST',
-                      body: JSON.stringify({ url: externalUrl }),
-                    }).then(() => {
-                      setExternalUrl('');
-                      setStatusBanner('✓ Đã xếp hàng thu nạp link nhạc ngoại');
-                      void refreshAllData();
-                    });
-                  }}
-                  className="rounded-xl bg-sky-500 px-4 py-2 text-xs font-semibold text-white hover:bg-sky-400"
-                >
-                  Thu nạp
-                </button>
-              </div>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-xs text-zinc-400">Lọc theo khóa hòa âm Camelot:</span>
-              {['', '8A', '8B', '9A', '9B', '7A', '10A', '11B'].map((key) => (
-                <button
-                  key={key || 'all'}
-                  type="button"
-                  onClick={() => setCamelotFilter(key)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-medium ${
-                    camelotFilter === key
-                      ? 'bg-rose-500 text-white'
-                      : 'border border-white/10 text-zinc-400 hover:text-white'
-                  }`}
-                >
-                  {key || 'Tất cả'}
-                </button>
-              ))}
-            </div>
-
-            <TrackTable
-              tracks={tracks}
-              playlists={playlists}
-              currentTrackId={currentTrack?.id ?? null}
-              onPlay={(t) => void playTrack(t, tracks)}
-              onRadio={(t) => {
-                void apiFetch<{ items: WebTrackItem[] }>(`/api/v2/tracks/${t.id}/radio`).then(
-                  (r) => void playTrack(t, [t, ...r.items]),
-                );
-              }}
-              onToggleFav={(t) => {
-                void apiFetch(`/api/v2/me/favorites/${t.id}`, {
-                  method: t.isFavorite ? 'DELETE' : 'PUT',
-                }).then(() => refreshAllData());
-              }}
-              onEditLyrics={(t) => setEditingLyricsTrack(t)}
-              onAddToPlaylist={(playlistId, trackId) => {
-                void apiFetch(`/api/v2/playlists/${playlistId}/tracks`, {
-                  method: 'POST',
-                  body: JSON.stringify({ trackId }),
-                }).then(() => {
-                  setStatusBanner('✓ Đã thêm bài hát vào Playlist');
-                  void refreshAllData();
-                });
-              }}
-            />
-          </div>
-        )}
-
-        {/* SECTION 3: PLAYLISTS & SMART PLAYLISTS */}
-        {section === 'playlists' && (
-          <div className="grid gap-6 lg:grid-cols-2">
-            <div className="space-y-4">
-              <div className="rounded-2xl border border-white/10 bg-zinc-900/50 p-5">
-                <h3 className="mb-3 flex items-center gap-2 text-sm font-bold">
-                  <FolderPlus className="h-4 w-4 text-rose-400" /> Tạo Playlist mới
-                </h3>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newPlaylistTitle}
-                    onChange={(e) => setNewPlaylistTitle(e.target.value)}
-                    placeholder="Tên Playlist (vd: Acoustic Đêm Khuya)"
-                    className="flex-1 rounded-xl border border-white/10 bg-zinc-950 px-3 py-2 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!newPlaylistTitle.trim()) return;
-                      void apiFetch('/api/v2/playlists', {
-                        method: 'POST',
-                        body: JSON.stringify({ title: newPlaylistTitle, visibility: 'private' }),
-                      }).then(() => {
-                        setNewPlaylistTitle('');
-                        void refreshAllData();
-                      });
-                    }}
-                    className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-semibold text-white"
-                  >
-                    Tạo
-                  </button>
-                </div>
+          {/* ========================================================== */}
+          {/* VIEW 3: PLAYLIST */}
+          {/* ========================================================== */}
+          {section === 'playlists' && (
+            <div className="space-y-6">
+              <div>
+                <h2 className="text-2xl font-extrabold tracking-tight">Playlist</h2>
+                <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                  Sắp xếp các bản nhạc yêu thích theo tâm trạng và chủ đề riêng.
+                </p>
               </div>
 
-              <div className="rounded-2xl border border-purple-500/25 bg-purple-500/5 p-5">
-                <h3 className="mb-3 flex items-center gap-2 text-sm font-bold text-purple-300">
-                  <Sparkles className="h-4 w-4" /> Smart Playlist (Tự động lọc theo BPM)
-                </h3>
-                <div className="space-y-3 text-xs">
-                  <input
-                    type="text"
-                    value={smartTitle}
-                    onChange={(e) => setSmartTitle(e.target.value)}
-                    placeholder="Tên Smart Playlist (vd: Running 120-130 BPM)"
-                    className="w-full rounded-xl border border-white/10 bg-zinc-950 px-3 py-2"
-                  />
-                  <div className="grid grid-cols-2 gap-2">
-                    <label>
-                      BPM tối thiểu:
-                      <input
-                        type="number"
-                        value={smartMinBpm}
-                        onChange={(e) => setSmartMinBpm(Number(e.target.value))}
-                        className="mt-1 w-full rounded-lg border border-white/10 bg-zinc-950 px-2 py-1.5"
-                      />
-                    </label>
-                    <label>
-                      BPM tối đa:
-                      <input
-                        type="number"
-                        value={smartMaxBpm}
-                        onChange={(e) => setSmartMaxBpm(Number(e.target.value))}
-                        className="mt-1 w-full rounded-lg border border-white/10 bg-zinc-950 px-2 py-1.5"
-                      />
-                    </label>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (!smartTitle.trim()) return;
-                      void apiFetch<{ title: string; tracks: WebTrackItem[] }>(
-                        '/api/v2/playlists/smart',
-                        {
-                          method: 'POST',
-                          body: JSON.stringify({
-                            title: smartTitle,
-                            rules: { minBpm: smartMinBpm, maxBpm: smartMaxBpm, limit: 40 },
-                          }),
-                        },
-                      ).then((res) => {
-                        setSmartTitle('');
-                        setStatusBanner(
-                          `✓ Smart Playlist "${res.title}" khớp ${res.tracks.length} bài hát!`,
-                        );
-                        if (res.tracks[0]) void playTrack(res.tracks[0], res.tracks);
-                      });
-                    }}
-                    className="w-full rounded-xl bg-purple-500 py-2 font-semibold text-white hover:bg-purple-400"
-                  >
-                    Tạo & Phát Smart Playlist
-                  </button>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                {playlists.map((pl) => (
+              <div className="grid gap-6 lg:grid-cols-12">
+                {/* Left Column: Create & List */}
+                <div className="space-y-4 lg:col-span-5">
                   <div
-                    key={pl.id}
-                    className="flex items-center justify-between rounded-2xl border border-white/10 bg-zinc-900/40 px-4 py-3"
+                    className="rounded-2xl border p-4"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => void openPlaylistDetail(pl.id)}
-                      className="text-left"
+                    <label
+                      htmlFor="new-playlist-title"
+                      className="mb-2 flex items-center gap-2 text-xs font-bold"
+                      style={{ color: 'var(--text-secondary)' }}
                     >
-                      <p className="text-sm font-semibold">{pl.title}</p>
-                      <p className="text-xs text-zinc-400">
-                        {pl.trackCount} bài • {pl.visibility}
-                      </p>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void apiFetch(`/api/v2/playlists/${pl.id}`, { method: 'DELETE' }).then(() =>
-                          refreshAllData(),
-                        );
-                      }}
-                      className="text-zinc-500 hover:text-rose-400"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="rounded-2xl border border-white/10 bg-zinc-900/40 p-5">
-              {selectedPlaylist ? (
-                <>
-                  <div className="mb-4 flex items-center justify-between">
-                    <div>
-                      <h3 className="text-base font-bold">{selectedPlaylist.playlist.title}</h3>
-                      <p className="text-xs text-zinc-400">
-                        {selectedPlaylist.tracks.length} bản thu trong danh sách
-                      </p>
-                    </div>
-                    {selectedPlaylist.tracks[0] && (
+                      <FolderPlus className="h-4 w-4" style={{ color: 'var(--accent)' }} />
+                      Tạo playlist mới
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        id="new-playlist-title"
+                        type="text"
+                        value={newPlaylistTitle}
+                        onChange={(e) => setNewPlaylistTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') void handleCreatePlaylist();
+                        }}
+                        placeholder="Ví dụ: Acoustic cuối tuần..."
+                        className="min-w-0 flex-1 rounded-xl border px-3.5 py-2 text-sm outline-none focus:border-[var(--accent)]"
+                        style={{
+                          backgroundColor: 'var(--bg-canvas)',
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-primary)',
+                        }}
+                      />
                       <button
                         type="button"
-                        onClick={() =>
-                          void playTrack(selectedPlaylist.tracks[0]!, selectedPlaylist.tracks)
-                        }
-                        className="rounded-xl bg-rose-500 px-4 py-2 text-xs font-semibold text-white"
+                        onClick={() => void handleCreatePlaylist()}
+                        className="rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90"
+                        style={{
+                          backgroundColor: 'var(--accent)',
+                          color: 'var(--accent-contrast)',
+                        }}
                       >
-                        Phát tất cả
+                        Tạo
                       </button>
-                    )}
-                  </div>
-                  <div className="space-y-2">
-                    {selectedPlaylist.tracks.map((t) => (
-                      <div
-                        key={t.id}
-                        className="flex items-center justify-between rounded-xl bg-white/[0.03] px-3 py-2 text-xs"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => void playTrack(t, selectedPlaylist.tracks)}
-                          className="truncate font-medium"
-                        >
-                          {t.title}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            void apiFetch(
-                              `/api/v2/playlists/${selectedPlaylist.playlist.id}/tracks/${t.id}`,
-                              { method: 'DELETE' },
-                            ).then(() => openPlaylistDetail(selectedPlaylist.playlist.id));
-                          }}
-                          className="text-zinc-500 hover:text-rose-400"
-                        >
-                          Xoá
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                </>
-              ) : (
-                <p className="py-20 text-center text-xs text-zinc-500">
-                  Chọn một Playlist bên trái để xem và phát các bài hát.
-                </p>
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* SECTION 4: DJ MIX STUDIO */}
-        {section === 'mixes' && (
-          <div className="grid gap-6 lg:grid-cols-3">
-            <div className="rounded-2xl border border-purple-500/30 bg-purple-500/10 p-6">
-              <h3 className="mb-4 flex items-center gap-2 text-base font-bold text-purple-200">
-                <Wand2 className="h-5 w-5" /> Phòng phối AI Stem DJ
-              </h3>
-              <div className="space-y-4 text-xs">
-                <label className="block">
-                  Số lượng bài hát ({mixCount} bài):
-                  <input
-                    type="range"
-                    min={2}
-                    max={15}
-                    value={mixCount}
-                    onChange={(e) => setMixCount(Number(e.target.value))}
-                    className="mt-1 w-full accent-purple-500"
-                  />
-                </label>
-
-                <label className="block">
-                  Đường cong năng lượng (Energy Flow):
-                  <select
-                    value={mixFlow}
-                    onChange={(e) =>
-                      setMixFlow(e.target.value as 'consistent' | 'progressive' | 'peak_time')
-                    }
-                    className="mt-1 w-full rounded-xl border border-white/15 bg-zinc-950 px-3 py-2"
-                  >
-                    <option value="progressive">Progressive (Tăng dần cao trào)</option>
-                    <option value="consistent">Consistent (Giữ nhịp ổn định)</option>
-                    <option value="peak_time">Peak Time (Năng lượng cao)</option>
-                  </select>
-                </label>
-
-                <label className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={mixUseStems}
-                    onChange={(e) => setMixUseStems(e.target.checked)}
-                  />
-                  <span>Tách Vocal/Beat bằng AI Stem khi nối bài</span>
-                </label>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    void apiFetch('/api/v2/mixes/auto', {
-                      method: 'POST',
-                      body: JSON.stringify({
-                        trackCount: mixCount,
-                        energyFlow: mixFlow,
-                        useStemSeparation: mixUseStems,
-                      }),
-                    })
-                      .then(() => {
-                        setStatusBanner(
-                          '✓ Đã đẩy bản phối vào hàng đợi độc lập mix-render (không chặn upload nhạc)!',
-                        );
-                        void refreshAllData();
-                      })
-                      .catch((err: Error) => setStatusBanner(err.message));
-                  }}
-                  className="w-full rounded-xl bg-purple-500 py-2.5 font-semibold text-white hover:bg-purple-400"
-                >
-                  Khởi tạo Bản phối Tự động
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-3 lg:col-span-2">
-              <h3 className="text-base font-bold">Danh sách Bản phối DJ ({mixes.length})</h3>
-              {mixes.length === 0 ? (
-                <p className="rounded-2xl border border-white/10 py-16 text-center text-xs text-zinc-500">
-                  Chưa có bản phối nào. Hãy tạo bản phối đầu tiên ở khung bên trái!
-                </p>
-              ) : (
-                mixes.map((mix) => (
-                  <div
-                    key={mix.id}
-                    className="rounded-2xl border border-white/10 bg-zinc-900/50 p-4"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <p className="font-semibold">{mix.title}</p>
-                        <p className="text-xs text-zinc-400">
-                          {mix.mixType.toUpperCase()} • {mix.trackIds.length} bài •{' '}
-                          {mix.targetBpm ? `${mix.targetBpm} BPM` : ''} • Trạng thái: {mix.status}
-                        </p>
-                      </div>
-                      <span className="rounded-full bg-purple-500/20 px-3 py-1 text-xs font-semibold text-purple-300">
-                        {mix.status === 'ready' ? '100% Ready' : `${mix.progressPercent}%`}
-                      </span>
                     </div>
                   </div>
-                ))
-              )}
-            </div>
-          </div>
-        )}
 
-        {/* SECTION 5: ANALYTICS */}
-        {section === 'analytics' && (
-          <div className="space-y-6">
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="rounded-2xl border border-white/10 bg-zinc-900/50 p-5">
-                <p className="text-xs text-zinc-400">Tổng lượt phát cá nhân</p>
-                <p className="mt-1 text-2xl font-bold text-rose-400">{stats?.totalPlays ?? 0}</p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-zinc-900/50 p-5">
-                <p className="text-xs text-zinc-400">Thời lượng thưởng thức</p>
-                <p className="mt-1 text-2xl font-bold text-amber-400">
-                  {Math.round((stats?.totalDurationPlayedMs ?? 0) / 60_000)} phút
-                </p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-zinc-900/50 p-5">
-                <p className="text-xs text-zinc-400">Bài hát Yêu thích</p>
-                <p className="mt-1 text-2xl font-bold text-emerald-400">
-                  {stats?.totalFavorites ?? 0}
-                </p>
-              </div>
-              <div className="rounded-2xl border border-white/10 bg-zinc-900/50 p-5">
-                <p className="text-xs text-zinc-400">Playlists sở hữu</p>
-                <p className="mt-1 text-2xl font-bold text-sky-400">{stats?.totalPlaylists ?? 0}</p>
+                  <div className="space-y-2">
+                    {playlists.length === 0 ? (
+                      <div
+                        className="rounded-2xl border py-12 text-center text-xs"
+                        style={{
+                          backgroundColor: 'var(--bg-surface)',
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-muted)',
+                        }}
+                      >
+                        Bạn chưa có playlist nào. Hãy tạo playlist đầu tiên ở trên.
+                      </div>
+                    ) : (
+                      playlists.map((pl) => {
+                        const active = selectedPlaylist?.playlist.id === pl.id;
+                        return (
+                          <div
+                            key={pl.id}
+                            className="flex items-center justify-between gap-3 rounded-2xl border p-3 transition"
+                            style={{
+                              backgroundColor: active ? 'var(--bg-active)' : 'var(--bg-surface)',
+                              borderColor: active ? 'var(--accent)' : 'var(--border-subtle)',
+                            }}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void openPlaylistDetail(pl.id)}
+                              className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                            >
+                              <div
+                                className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white"
+                                style={{ background: getArtworkGradient(pl.id + 11) }}
+                              >
+                                <ListMusic className="h-5 w-5" />
+                              </div>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-bold">{pl.title}</p>
+                                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                                  {pl.trackCount} bài hát
+                                </p>
+                              </div>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void apiFetch(`/api/v2/playlists/${pl.id}`, {
+                                  method: 'DELETE',
+                                }).then(() => {
+                                  if (selectedPlaylist?.playlist.id === pl.id) {
+                                    setSelectedPlaylist(null);
+                                  }
+                                  notify(`Đã xoá playlist "${pl.title}".`);
+                                  void refreshAllData();
+                                });
+                              }}
+                              className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+                              style={{ color: 'var(--text-muted)' }}
+                              title="Xoá playlist"
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+
+                {/* Right Column: Selected Playlist Detail */}
+                <div
+                  className="rounded-2xl border p-6 lg:col-span-7"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  {selectedPlaylist ? (
+                    <>
+                      <div className="mb-6 flex flex-wrap items-center justify-between gap-4">
+                        <div className="flex items-center gap-4">
+                          <div
+                            className="flex h-20 w-20 items-center justify-center rounded-2xl text-white shadow-md"
+                            style={{
+                              background: getArtworkGradient(selectedPlaylist.playlist.id + 11),
+                            }}
+                          >
+                            <ListMusic className="h-8 w-8" />
+                          </div>
+                          <div>
+                            <p
+                              className="text-[11px] font-bold tracking-wider uppercase"
+                              style={{ color: 'var(--text-muted)' }}
+                            >
+                              Playlist
+                            </p>
+                            <h3 className="text-xl font-extrabold">
+                              {selectedPlaylist.playlist.title}
+                            </h3>
+                            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                              {selectedPlaylist.tracks.length} bài hát
+                            </p>
+                          </div>
+                        </div>
+
+                        {selectedPlaylist.tracks[0] && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void playTrack(selectedPlaylist.tracks[0]!, selectedPlaylist.tracks)
+                            }
+                            className="inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs font-bold shadow-md transition hover:scale-[1.02]"
+                            style={{
+                              backgroundColor: 'var(--accent)',
+                              color: 'var(--accent-contrast)',
+                            }}
+                          >
+                            <Play className="h-4 w-4" fill="currentColor" />
+                            Phát tất cả
+                          </button>
+                        )}
+                      </div>
+
+                      {selectedPlaylist.tracks.length === 0 ? (
+                        <div
+                          className="py-16 text-center text-xs"
+                          style={{ color: 'var(--text-muted)' }}
+                        >
+                          Playlist này chưa có bài hát. Bạn có thể thêm từ mục Thư viện.
+                        </div>
+                      ) : (
+                        <div className="space-y-1.5">
+                          {selectedPlaylist.tracks.map((t, index) => (
+                            <div
+                              key={t.id}
+                              className="flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 transition hover:bg-[var(--bg-hover)]"
+                            >
+                              <button
+                                type="button"
+                                onClick={() => void playTrack(t, selectedPlaylist.tracks)}
+                                className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                              >
+                                <span
+                                  className="w-5 text-center text-xs tabular-nums"
+                                  style={{ color: 'var(--text-muted)' }}
+                                >
+                                  {index + 1}
+                                </span>
+                                <div
+                                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
+                                  style={{ background: getArtworkGradient(t.id) }}
+                                >
+                                  <Music2 className="h-4 w-4" />
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-semibold">{t.title}</p>
+                                  <p
+                                    className="truncate text-xs"
+                                    style={{ color: 'var(--text-muted)' }}
+                                  >
+                                    {t.artists.map((a) => a.name).join(', ') || 'Thư viện cá nhân'}
+                                  </p>
+                                </div>
+                              </button>
+                              <span
+                                className="text-xs tabular-nums"
+                                style={{ color: 'var(--text-muted)' }}
+                              >
+                                {formatDurationMs(t.durationMs)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void apiFetch(
+                                    `/api/v2/playlists/${selectedPlaylist.playlist.id}/tracks/${t.id}`,
+                                    { method: 'DELETE' },
+                                  ).then(() => openPlaylistDetail(selectedPlaylist.playlist.id));
+                                }}
+                                className="rounded-lg px-2 py-1 text-xs font-medium transition hover:bg-[var(--bg-hover)]"
+                                style={{ color: 'var(--text-muted)' }}
+                              >
+                                Gỡ
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div
+                      className="flex flex-col items-center justify-center py-24 text-center"
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      <ListMusic className="mb-3 h-10 w-10 opacity-40" />
+                      <p className="text-sm font-medium">
+                        Chọn một playlist để xem danh sách bài hát
+                      </p>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
+          )}
 
-            {stats && stats.recentTracks.length > 0 && (
+          {/* ========================================================== */}
+          {/* VIEW 4: THÊM NHẠC (UPLOAD & IMPORT LINK) */}
+          {/* ========================================================== */}
+          {section === 'add' && (
+            <div className="space-y-6">
               <div>
-                <h3 className="mb-3 text-base font-bold">Nghe gần đây</h3>
-                <TrackTable
-                  tracks={stats.recentTracks}
-                  playlists={playlists}
-                  currentTrackId={currentTrack?.id ?? null}
-                  onPlay={(t) => void playTrack(t, stats.recentTracks)}
-                  onRadio={(t) => {
-                    void apiFetch<{ items: WebTrackItem[] }>(`/api/v2/tracks/${t.id}/radio`).then(
-                      (r) => void playTrack(t, [t, ...r.items]),
-                    );
-                  }}
-                  onToggleFav={(t) => {
-                    void apiFetch(`/api/v2/me/favorites/${t.id}`, {
-                      method: t.isFavorite ? 'DELETE' : 'PUT',
-                    }).then(() => refreshAllData());
-                  }}
-                  onEditLyrics={(t) => setEditingLyricsTrack(t)}
-                  onAddToPlaylist={(playlistId, trackId) => {
-                    void apiFetch(`/api/v2/playlists/${playlistId}/tracks`, {
-                      method: 'POST',
-                      body: JSON.stringify({ trackId }),
-                    });
-                  }}
-                />
+                <h2 className="text-2xl font-extrabold tracking-tight">Thêm nhạc vào thư viện</h2>
+                <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                  Tải lên tệp âm thanh từ máy tính hoặc dán liên kết trực tuyến để lưu về kho cá
+                  nhân.
+                </p>
               </div>
-            )}
-          </div>
-        )}
 
-        {/* SECTION 6: SETTINGS & AUDIO PREFERENCES */}
-        {section === 'settings' && (
-          <div className="max-w-xl space-y-5 rounded-2xl border border-white/10 bg-zinc-900/50 p-6">
-            <h3 className="text-base font-bold">Cấu hình Âm thanh & Giao diện Studio</h3>
-            <div className="flex items-center justify-between text-sm">
-              <span>Chế độ màu giao diện</span>
-              <button
-                type="button"
-                onClick={() => setTheme(isLight ? 'dark' : 'light')}
-                className="rounded-xl border border-white/15 px-4 py-2 text-xs font-semibold"
+              <div className="grid gap-6 lg:grid-cols-2">
+                {/* Drag & Drop Audio Upload */}
+                <label
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDraggingFile(true);
+                  }}
+                  onDragLeave={() => setIsDraggingFile(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDraggingFile(false);
+                    if (e.dataTransfer.files.length > 0) {
+                      void handleUploadFiles(e.dataTransfer.files);
+                    }
+                  }}
+                  className="flex cursor-pointer flex-col items-center justify-center rounded-3xl border-2 border-dashed p-10 text-center transition"
+                  style={{
+                    backgroundColor: isDraggingFile ? 'var(--bg-active)' : 'var(--bg-surface)',
+                    borderColor: isDraggingFile ? 'var(--accent)' : 'var(--border-strong)',
+                  }}
+                >
+                  <div
+                    className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl"
+                    style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                  >
+                    <Upload className="h-7 w-7" />
+                  </div>
+                  <p className="text-base font-bold">Kéo thả hoặc chọn tệp âm thanh</p>
+                  <p
+                    className="mt-1.5 max-w-xs text-xs leading-relaxed"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    Hỗ trợ FLAC, WAV, ALAC, MP3, M4A và OGG. Tự động nhận diện tệp trùng lặp để tiết
+                    kiệm dung lượng.
+                  </p>
+                  <span
+                    className="mt-5 rounded-full px-5 py-2 text-xs font-semibold"
+                    style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+                  >
+                    Chọn tệp từ thiết bị
+                  </span>
+                  <input
+                    type="file"
+                    multiple
+                    accept="audio/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      if (e.target.files) void handleUploadFiles(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+
+                {/* Import from Link */}
+                <div
+                  className="flex flex-col justify-between rounded-3xl border p-8"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div>
+                    <div
+                      className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl"
+                      style={{ backgroundColor: 'var(--accent-soft)', color: 'var(--accent)' }}
+                    >
+                      <Link2 className="h-6 w-6" />
+                    </div>
+                    <h3 className="text-base font-bold">Lưu nhạc từ liên kết</h3>
+                    <p
+                      className="mt-1 text-xs leading-relaxed"
+                      style={{ color: 'var(--text-secondary)' }}
+                    >
+                      Dán đường dẫn bài hát để hệ thống tự động tải về và đồng bộ lên mọi thiết bị
+                      của bạn.
+                    </p>
+
+                    <div className="mt-4 flex flex-wrap gap-1.5">
+                      {['YouTube', 'YouTube Music', 'SoundCloud', 'Bandcamp'].map((source) => (
+                        <span
+                          key={source}
+                          className="rounded-full border px-2.5 py-1 text-[11px] font-medium"
+                          style={{
+                            backgroundColor: 'var(--bg-elevated)',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-secondary)',
+                          }}
+                        >
+                          {source}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="mt-6 space-y-3">
+                    <input
+                      type="url"
+                      value={externalUrl}
+                      onChange={(e) => setExternalUrl(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') void handleImportLink();
+                      }}
+                      placeholder="https://music.youtube.com/watch?v=..."
+                      className="w-full rounded-xl border px-4 py-3 text-sm outline-none focus:border-[var(--accent)]"
+                      style={{
+                        backgroundColor: 'var(--bg-canvas)',
+                        borderColor: 'var(--border-subtle)',
+                        color: 'var(--text-primary)',
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleImportLink()}
+                      className="w-full rounded-xl py-3 text-sm font-semibold transition hover:opacity-90"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--accent-contrast)',
+                      }}
+                    >
+                      Thêm vào hàng đợi tải về
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* ========================================================== */}
+          {/* VIEW 5: GIAO DIỆN & HỒ SƠ (THEMES, STATS & PREFERENCES) */}
+          {/* ========================================================== */}
+          {section === 'settings' && (
+            <div className="space-y-8">
+              <div>
+                <h2 className="text-2xl font-extrabold tracking-tight">Giao diện & Hồ sơ</h2>
+                <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                  Tùy chỉnh chủ đề hiển thị, chất lượng phát nhạc và xem thống kê nghe cá nhân.
+                </p>
+              </div>
+
+              {/* Listening Overview Cards */}
+              <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                {[
+                  { label: 'Lượt phát', value: String(stats?.totalPlays ?? 0) },
+                  {
+                    label: 'Thời lượng nghe',
+                    value: `${Math.round((stats?.totalDurationPlayedMs ?? 0) / 60_000)} phút`,
+                  },
+                  { label: 'Bài hát yêu thích', value: String(stats?.totalFavorites ?? 0) },
+                  { label: 'Playlist đang có', value: String(stats?.totalPlaylists ?? 0) },
+                ].map((stat) => (
+                  <div
+                    key={stat.label}
+                    className="rounded-2xl border p-5"
+                    style={{
+                      backgroundColor: 'var(--bg-surface)',
+                      borderColor: 'var(--border-subtle)',
+                    }}
+                  >
+                    <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                      {stat.label}
+                    </p>
+                    <p
+                      className="mt-1.5 text-2xl font-extrabold tabular-nums"
+                      style={{ color: 'var(--accent)' }}
+                    >
+                      {stat.value}
+                    </p>
+                  </div>
+                ))}
+              </section>
+
+              {/* 5-Theme Visual Gallery */}
+              <section
+                className="rounded-3xl border p-6"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
               >
-                {isLight ? 'Chuyển sang Dark Studio' : 'Chuyển sang Light Mode'}
-              </button>
+                <div className="mb-4 flex items-center gap-2.5">
+                  <Palette className="h-5 w-5" style={{ color: 'var(--accent)' }} />
+                  <div>
+                    <h3 className="text-base font-bold">Chủ đề giao diện</h3>
+                    <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      Chọn phong cách màu sắc phù hợp với không gian nghe nhạc của bạn
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-5">
+                  {THEME_PRESETS.map((preset) => {
+                    const selected = theme === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => setTheme(preset.id)}
+                        className="group relative flex flex-col overflow-hidden rounded-2xl border p-3 text-left transition hover:scale-[1.01]"
+                        style={{
+                          backgroundColor: 'var(--bg-canvas)',
+                          borderColor: selected ? 'var(--accent)' : 'var(--border-subtle)',
+                          boxShadow: selected ? '0 0 0 1px var(--accent)' : undefined,
+                        }}
+                      >
+                        {/* Mini UI Preview Swatch */}
+                        <div
+                          className="mb-3 flex h-16 w-full flex-col justify-between rounded-xl border p-2.5"
+                          style={{
+                            backgroundColor: preset.canvas,
+                            borderColor: 'rgba(128,128,128,0.2)',
+                          }}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span
+                              className="h-2.5 w-10 rounded-full"
+                              style={{ backgroundColor: preset.surface }}
+                            />
+                            <span
+                              className="h-3.5 w-3.5 rounded-full"
+                              style={{ backgroundColor: preset.accent }}
+                            />
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className="h-2 flex-1 rounded-full"
+                              style={{ backgroundColor: preset.surface }}
+                            />
+                            <span
+                              className="h-2 w-6 rounded-full"
+                              style={{ backgroundColor: preset.accent }}
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-bold">{preset.name}</span>
+                          {selected && (
+                            <span
+                              className="flex h-4 w-4 items-center justify-center rounded-full"
+                              style={{
+                                backgroundColor: 'var(--accent)',
+                                color: 'var(--accent-contrast)',
+                              }}
+                            >
+                              <Check className="h-2.5 w-2.5" />
+                            </span>
+                          )}
+                        </div>
+                        <p className="mt-0.5 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                          {preset.subtitle}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+
+              {/* Playback Preferences */}
+              <section
+                className="max-w-xl rounded-3xl border p-6"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                }}
+              >
+                <div className="mb-4 flex items-center gap-2.5">
+                  <Settings className="h-5 w-5" style={{ color: 'var(--accent)' }} />
+                  <h3 className="text-base font-bold">Tùy chọn phát nhạc</h3>
+                </div>
+
+                <div className="space-y-5">
+                  <div>
+                    <div className="mb-2 flex items-center justify-between text-sm">
+                      <span>Chuyển bài mượt (Crossfade)</span>
+                      <span
+                        className="font-semibold tabular-nums"
+                        style={{ color: 'var(--accent)' }}
+                      >
+                        {crossfadeSec === 0 ? 'Tắt' : `${crossfadeSec} giây`}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={12}
+                      value={crossfadeSec}
+                      onChange={(e) => setCrossfadeSec(Number(e.target.value))}
+                      className="pm-range h-1.5 w-full"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void apiFetch('/api/v2/auth/me', {
+                        method: 'PATCH',
+                        body: JSON.stringify({
+                          preferences: {
+                            theme: theme === 'daylight' ? 'light' : 'dark',
+                            crossfadeSec,
+                            preferredStreamTier: 'lossless_alac',
+                            loudnessNormalization: true,
+                          },
+                        }),
+                      }).then(() => notify('Đã lưu tùy chọn lên tài khoản của bạn.'));
+                    }}
+                    className="rounded-xl px-5 py-2.5 text-xs font-semibold transition hover:opacity-90"
+                    style={{
+                      backgroundColor: 'var(--accent)',
+                      color: 'var(--accent-contrast)',
+                    }}
+                  >
+                    Lưu tùy chọn lên tài khoản
+                  </button>
+                </div>
+              </section>
             </div>
-            <div>
-              <span className="text-sm">Thời gian Crossfade mặc định: {crossfadeSec} giây</span>
-              <input
-                type="range"
-                min={0}
-                max={12}
-                value={crossfadeSec}
-                onChange={(e) => setCrossfadeSec(Number(e.target.value))}
-                className="mt-2 w-full accent-rose-500"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                void apiFetch('/api/v2/auth/me', {
-                  method: 'PATCH',
-                  body: JSON.stringify({
-                    preferences: {
-                      theme,
-                      crossfadeSec,
-                      preferredStreamTier: 'lossless_alac',
-                      loudnessNormalization: true,
-                    },
-                  }),
-                }).then(() => setStatusBanner('✓ Đã đồng bộ cấu hình âm thanh lên tài khoản!'));
-              }}
-              className="rounded-xl bg-rose-500 px-5 py-2.5 text-xs font-semibold text-white hover:bg-rose-400"
-            >
-              Đồng bộ cấu hình với iPhone (Cloud Sync)
-            </button>
-          </div>
-        )}
+          )}
+        </main>
       </div>
+
+      {/* Mobile Bottom Navigation */}
+      <nav
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t py-1.5 backdrop-blur-xl md:hidden"
+        style={{
+          backgroundColor: 'var(--bg-glass)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        {(
+          [
+            ['home', 'Trang chủ', Home],
+            ['library', 'Thư viện', Library],
+            ['playlists', 'Playlist', ListMusic],
+            ['add', 'Thêm nhạc', CloudUpload],
+            ['settings', 'Giao diện', Palette],
+          ] as const
+        ).map(([id, label, Icon]) => {
+          const active = section === id;
+          return (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setSection(id)}
+              className="flex flex-col items-center gap-0.5 py-1 text-[10px] font-semibold"
+              style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }}
+            >
+              <Icon className="h-4 w-4" />
+              <span>{label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       {showCommandPalette && (
         <CommandPaletteModal
@@ -1047,7 +1639,7 @@ export function App() {
           track={editingLyricsTrack}
           onClose={() => setEditingLyricsTrack(null)}
           onSaved={() => {
-            setStatusBanner('✓ Đã lưu lời bài hát đồng bộ (.lrc)');
+            notify('Đã lưu lời bài hát.');
             void refreshAllData();
             void reloadCurrentLyrics();
           }}
@@ -1063,107 +1655,231 @@ export function App() {
   );
 }
 
-function TrackTable({
+function TrackListTable({
   tracks,
   playlists,
   currentTrackId,
+  isPlaying,
   onPlay,
-  onRadio,
+  onPlaySimilar,
   onToggleFav,
   onEditLyrics,
   onAddToPlaylist,
+  onEmptyAction,
 }: {
   tracks: WebTrackItem[];
   playlists: PlaylistItem[];
   currentTrackId: number | null;
+  isPlaying: boolean;
   onPlay: (t: WebTrackItem) => void;
-  onRadio: (t: WebTrackItem) => void;
+  onPlaySimilar: (t: WebTrackItem) => void;
   onToggleFav: (t: WebTrackItem) => void;
   onEditLyrics: (t: WebTrackItem) => void;
   onAddToPlaylist: (playlistId: number, trackId: number) => void;
+  onEmptyAction: () => void;
 }) {
   if (tracks.length === 0) {
     return (
-      <div className="rounded-2xl border border-white/10 py-14 text-center text-xs text-zinc-500">
-        Chưa có bản thu nào khớp bộ lọc hiện tại.
+      <div
+        className="flex flex-col items-center justify-center rounded-2xl border py-16 text-center"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-subtle)',
+        }}
+      >
+        <Music2 className="mb-3 h-10 w-10 opacity-35" />
+        <p className="text-sm font-semibold">Chưa có bài hát nào</p>
+        <p className="mt-1 text-xs" style={{ color: 'var(--text-muted)' }}>
+          Tải lên tệp nhạc hoặc lưu liên kết từ YouTube, SoundCloud để bắt đầu nghe.
+        </p>
+        <button
+          type="button"
+          onClick={onEmptyAction}
+          className="mt-4 rounded-full px-4 py-2 text-xs font-semibold"
+          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+        >
+          + Thêm nhạc ngay
+        </button>
       </div>
     );
   }
 
   return (
-    <div className="divide-y divide-white/5 overflow-hidden rounded-2xl border border-white/10 bg-zinc-900/40">
-      {tracks.map((track) => (
-        <div
-          key={track.id}
-          className={`flex items-center justify-between gap-4 px-5 py-3 transition hover:bg-white/[0.03] ${
-            currentTrackId === track.id ? 'bg-rose-500/10' : ''
-          }`}
-        >
-          <button
-            type="button"
-            disabled={track.status !== 'ready'}
-            onClick={() => onPlay(track)}
-            className="min-w-0 flex-1 text-left disabled:opacity-50"
-          >
-            <p className="truncate text-sm font-medium">{track.title}</p>
-            <p className="text-xs text-zinc-500">
-              {track.status}
-              {track.audioFeatures?.bpm
-                ? ` • ${Math.round(track.audioFeatures.bpm)} BPM • Camelot ${track.audioFeatures.camelotKey ?? '—'}`
-                : ''}
-              {track.hasSyncedLyrics ? ' • LRC ✓' : ''}
-            </p>
-          </button>
+    <div
+      className="overflow-hidden rounded-2xl border"
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        borderColor: 'var(--border-subtle)',
+      }}
+    >
+      {/* Table Header */}
+      <div
+        className="hidden grid-cols-[2.5rem_1fr_auto_auto] items-center gap-4 border-b px-4 py-2.5 text-[11px] font-semibold tracking-wider uppercase sm:grid"
+        style={{
+          borderColor: 'var(--border-subtle)',
+          color: 'var(--text-muted)',
+        }}
+      >
+        <span className="text-center">#</span>
+        <span>Tiêu đề</span>
+        <span className="pr-2">Thao tác</span>
+        <span className="flex w-12 justify-end">
+          <Clock3 className="h-3.5 w-3.5" />
+        </span>
+      </div>
 
-          <div className="flex items-center gap-1.5">
-            {playlists.length > 0 && (
-              <select
-                defaultValue=""
-                onChange={(e) => {
-                  const pid = Number(e.target.value);
-                  if (pid) onAddToPlaylist(pid, track.id);
-                  e.target.value = '';
-                }}
-                className="rounded-lg border border-white/10 bg-zinc-900 px-2 py-1 text-[11px] text-zinc-400"
-                title="Thêm vào Playlist"
+      {/* Track Rows */}
+      <div className="divide-y" style={{ borderColor: 'var(--border-subtle)' }}>
+        {tracks.map((track, idx) => {
+          const isCurrent = currentTrackId === track.id;
+          const artistLine = track.artists.map((a) => a.name).join(', ') || 'Thư viện cá nhân';
+
+          return (
+            <div
+              key={track.id}
+              className="group flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-[var(--bg-hover)] sm:grid sm:grid-cols-[2.5rem_1fr_auto_auto] sm:gap-4"
+              style={{
+                backgroundColor: isCurrent ? 'var(--bg-active)' : undefined,
+                borderColor: 'var(--border-subtle)',
+              }}
+            >
+              {/* Index / Animated Playing Equalizer */}
+              <div className="hidden items-center justify-center sm:flex">
+                {isCurrent && isPlaying ? (
+                  <div className="flex h-3.5 items-end gap-0.5">
+                    <span
+                      className="eq-bar w-0.5 h-full rounded-full"
+                      style={{ backgroundColor: 'var(--accent)', animationDelay: '0ms' }}
+                    />
+                    <span
+                      className="eq-bar w-0.5 h-full rounded-full"
+                      style={{ backgroundColor: 'var(--accent)', animationDelay: '220ms' }}
+                    />
+                    <span
+                      className="eq-bar w-0.5 h-full rounded-full"
+                      style={{ backgroundColor: 'var(--accent)', animationDelay: '440ms' }}
+                    />
+                  </div>
+                ) : (
+                  <span
+                    className="text-xs tabular-nums"
+                    style={{ color: isCurrent ? 'var(--accent)' : 'var(--text-muted)' }}
+                  >
+                    {idx + 1}
+                  </span>
+                )}
+              </div>
+
+              {/* Artwork + Title + Artist */}
+              <button
+                type="button"
+                disabled={track.status !== 'ready'}
+                onClick={() => onPlay(track)}
+                className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-50"
               >
-                <option value="">+ Playlist</option>
-                {playlists.map((pl) => (
-                  <option key={pl.id} value={pl.id}>
-                    {pl.title}
-                  </option>
-                ))}
-              </select>
-            )}
-            <button
-              type="button"
-              onClick={() => onEditLyrics(track)}
-              className="rounded-lg p-2 text-zinc-400 hover:bg-white/5 hover:text-amber-300"
-              title="Chỉnh sửa Lyrics (.lrc)"
-            >
-              <FileText className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onRadio(track)}
-              className="rounded-lg p-2 text-zinc-400 hover:bg-white/5 hover:text-rose-400"
-              title="Phát Track Radio tương đồng (pgvector)"
-            >
-              <Radio className="h-4 w-4" />
-            </button>
-            <button
-              type="button"
-              onClick={() => onToggleFav(track)}
-              className={`rounded-lg p-2 ${
-                track.isFavorite ? 'text-rose-500' : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              <Heart className="h-4 w-4" fill={track.isFavorite ? 'currentColor' : 'none'} />
-            </button>
-            <Plus className="hidden h-3 w-3" />
-          </div>
-        </div>
-      ))}
+                <div
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-white shadow-sm"
+                  style={{ background: getArtworkGradient(track.id) }}
+                >
+                  <Music2 className="h-4 w-4 opacity-90" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p
+                      className="truncate text-sm font-semibold"
+                      style={{ color: isCurrent ? 'var(--accent)' : 'var(--text-primary)' }}
+                    >
+                      {track.title}
+                    </p>
+                    {track.status !== 'ready' && (
+                      <span
+                        className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                        style={{
+                          backgroundColor: 'var(--bg-elevated)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        {formatTrackStatus(track.status)}
+                      </span>
+                    )}
+                  </div>
+                  <p className="truncate text-xs" style={{ color: 'var(--text-secondary)' }}>
+                    {artistLine}
+                  </p>
+                </div>
+              </button>
+
+              {/* Inline Actions */}
+              <div className="flex items-center gap-1">
+                {playlists.length > 0 && (
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      const pid = Number(e.target.value);
+                      if (pid) onAddToPlaylist(pid, track.id);
+                      e.target.value = '';
+                    }}
+                    className="hidden rounded-lg border px-2 py-1 text-[11px] outline-none sm:block"
+                    style={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--text-secondary)',
+                    }}
+                    title="Thêm vào playlist"
+                  >
+                    <option value="">+ Playlist</option>
+                    {playlists.map((pl) => (
+                      <option key={pl.id} value={pl.id}>
+                        {pl.title}
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => onEditLyrics(track)}
+                  className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+                  style={{ color: 'var(--text-muted)' }}
+                  title="Lời bài hát"
+                >
+                  <FileText className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onPlaySimilar(track)}
+                  className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+                  style={{ color: 'var(--text-muted)' }}
+                  title="Phát nhạc tương tự"
+                >
+                  <Radio className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onToggleFav(track)}
+                  className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+                  style={{
+                    color: track.isFavorite ? 'var(--accent)' : 'var(--text-muted)',
+                  }}
+                  title={track.isFavorite ? 'Bỏ yêu thích' : 'Yêu thích'}
+                >
+                  <Heart className="h-4 w-4" fill={track.isFavorite ? 'currentColor' : 'none'} />
+                </button>
+              </div>
+
+              {/* Duration */}
+              <span
+                className="hidden w-12 text-right text-xs tabular-nums sm:block"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                {formatDurationMs(track.durationMs)}
+              </span>
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -11,15 +11,19 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
         didConnect interfaceController: CPInterfaceController
     ) {
         self.interfaceController = interfaceController
-        let libraryItem = CPListItem(
-            text: "Bài hát đã thích",
-            detailText: "Phát trực tuyến chuẩn Apple CMAF / Offline"
+        let favoritesItem = CPListItem(
+            text: "Bài hát yêu thích",
+            detailText: "Phát nhanh các bản nhạc bạn đã thích"
         )
-        let mixesItem = CPListItem(
-            text: "AI Harmonic DJ Mixes",
-            detailText: "Phối nhạc tự động theo nhịp BPM"
+        let recentItem = CPListItem(
+            text: "Mới thêm gần đây",
+            detailText: "Thư viện cá nhân & bản tải ngoại tuyến"
         )
-        let section = CPListSection(items: [libraryItem, mixesItem])
+        let playlistsItem = CPListItem(
+            text: "Playlist của tôi",
+            detailText: "Danh sách phát đã tạo"
+        )
+        let section = CPListSection(items: [favoritesItem, recentItem, playlistsItem])
         let listTemplate = CPListTemplate(title: "Personal Music", sections: [section])
         interfaceController.setRootTemplate(listTemplate, animated: true, completion: nil)
     }
