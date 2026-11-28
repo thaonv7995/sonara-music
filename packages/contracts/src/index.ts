@@ -110,6 +110,13 @@ export const UpdateProfileRequestSchema = z
   })
   .openapi('UpdateProfileRequest');
 
+export const ChangePasswordRequestSchema = z
+  .object({
+    currentPassword: z.string().min(1),
+    newPassword: z.string().min(8).max(128),
+  })
+  .openapi('ChangePasswordRequest');
+
 // ==========================================================
 // Catalog, Audio DSP, Apple HLS Stream & Lyrics Schemas
 // ==========================================================

@@ -3,6 +3,7 @@ import { createDatabaseClient, runPostgresMigrations } from '@music/db';
 import pino from 'pino';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
+import { ensureBootstrapAdmin } from './lib/bootstrap.js';
 import { BullMqQueueDispatcher, InMemoryQueueDispatcher } from './lib/queues.js';
 import { RealtimeHub } from './lib/realtime.js';
 import { MockStoragePresigner, S3StoragePresigner } from './lib/s3.js';
@@ -16,6 +17,17 @@ async function main() {
 
   if (useInMemory) {
     const repo = new InMemoryMusicRepository();
+    const bootstrap = await ensureBootstrapAdmin(repo, config);
+    if (bootstrap.created) {
+      logger.info(
+        {
+          email: bootstrap.email,
+          username: bootstrap.username,
+          generatedPassword: bootstrap.generatedPassword,
+        },
+        'Initialized first Sonara admin account',
+      );
+    }
     const queues = new InMemoryQueueDispatcher();
     const storage = new MockStoragePresigner();
     const realtime = new RealtimeHub();
@@ -32,6 +44,17 @@ async function main() {
 
   const { db, sqlClient } = createDatabaseClient(config.databaseUrl);
   const repo = new DrizzleMusicRepository(db);
+  const bootstrap = await ensureBootstrapAdmin(repo, config);
+  if (bootstrap.created) {
+    logger.info(
+      {
+        email: bootstrap.email,
+        username: bootstrap.username,
+        ...(bootstrap.generatedPassword ? { generatedPassword: bootstrap.generatedPassword } : {}),
+      },
+      'Initialized first Sonara admin account',
+    );
+  }
   const queues = new BullMqQueueDispatcher(config.valkeyUrl);
   const storage = new S3StoragePresigner(config);
   const realtime = new RealtimeHub();

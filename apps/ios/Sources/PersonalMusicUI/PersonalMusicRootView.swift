@@ -59,33 +59,16 @@ public struct PersonalMusicRootView: View {
                     }
 
                     VStack(spacing: 16) {
-                        Picker("Chế độ", selection: $player.authIsRegisterMode) {
-                            Text("Đăng nhập").tag(false)
-                            Text("Đăng ký").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-
                         VStack(spacing: 12) {
-                            TextField(
-                                player.authIsRegisterMode ? "Email" : "Email hoặc tên đăng nhập",
-                                text: $player.authEmailOrUser
-                            )
-                            .textFieldStyle(.roundedBorder)
-                            .autocorrectionDisabled()
-                            #if os(iOS)
-                            .textInputAutocapitalization(.never)
-                            #endif
+                            TextField("admin@sonara.com", text: $player.authEmailOrUser)
+                                .textFieldStyle(.roundedBorder)
+                                .autocorrectionDisabled()
+                                #if os(iOS)
+                                .textInputAutocapitalization(.never)
+                                .keyboardType(.emailAddress)
+                                #endif
 
-                            if player.authIsRegisterMode {
-                                TextField("Tên người dùng", text: $player.authUsername)
-                                    .textFieldStyle(.roundedBorder)
-                                    .autocorrectionDisabled()
-                                    #if os(iOS)
-                                    .textInputAutocapitalization(.never)
-                                    #endif
-                            }
-
-                            SecureField("Mật khẩu (tối thiểu 8 ký tự)", text: $player.authPassword)
+                            SecureField("Mật khẩu", text: $player.authPassword)
                                 .textFieldStyle(.roundedBorder)
                         }
 
@@ -99,7 +82,7 @@ public struct PersonalMusicRootView: View {
                         Button {
                             Task { await player.submitAuth() }
                         } label: {
-                            Text(player.authIsRegisterMode ? "Tạo tài khoản" : "Tiếp tục nghe nhạc")
+                            Text("Đăng nhập")
                                 .font(.headline)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 12)
@@ -441,6 +424,32 @@ public struct PersonalMusicRootView: View {
                                 LabeledContent("Bài hát yêu thích", value: "\(st.totalFavorites)")
                                 LabeledContent("Playlist", value: "\(st.totalPlaylists)")
                             }
+                        }
+
+                        Section("Đổi mật khẩu") {
+                            SecureField("Mật khẩu hiện tại", text: $player.currentPasswordInput)
+                            SecureField("Mật khẩu mới (tối thiểu 8 ký tự)", text: $player.newPasswordInput)
+                            SecureField("Nhập lại mật khẩu mới", text: $player.confirmPasswordInput)
+
+                            if let fb = player.passwordFeedback {
+                                Text(fb)
+                                    .font(.caption)
+                                    .foregroundStyle(player.passwordFeedbackIsError ? Color.red : theme.accentColor)
+                            }
+
+                            Button {
+                                Task { await player.changePassword() }
+                            } label: {
+                                HStack {
+                                    if player.isUpdatingPassword {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                    }
+                                    Text(player.isUpdatingPassword ? "Đang cập nhật..." : "Cập nhật mật khẩu")
+                                        .fontWeight(.semibold)
+                                }
+                            }
+                            .disabled(player.isUpdatingPassword)
                         }
 
                         Section("Máy chủ kết nối") {

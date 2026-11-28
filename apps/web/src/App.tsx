@@ -6,6 +6,7 @@ import {
   FolderPlus,
   Heart,
   Home,
+  KeyRound,
   Library,
   Link2,
   ListMusic,
@@ -76,10 +77,12 @@ interface ListeningStats {
 
 export function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(() => Boolean(loadSavedTokens()));
-  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [authEmail, setAuthEmail] = useState('');
-  const [authUsername, setAuthUsername] = useState('');
   const [authPassword, setAuthPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
   const [section, setSection] = useState<NavSection>('home');
   const [theme, setTheme] = useState<ThemeId>(() => loadSavedTheme());
 
@@ -196,24 +199,62 @@ export function App() {
   const handleAuthSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const body =
-        authMode === 'login'
-          ? { emailOrUsername: authEmail, password: authPassword, clientPlatform: 'web' }
-          : {
-              email: authEmail,
-              username: authUsername || authEmail.split('@')[0],
-              password: authPassword,
-            };
       const session = await apiFetch<{ accessToken: string; refreshToken: string }>(
-        `/api/v2/auth/${authMode}`,
-        { method: 'POST', body: JSON.stringify(body) },
+        '/api/v2/auth/login',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            emailOrUsername: authEmail.trim(),
+            password: authPassword,
+            clientPlatform: 'web',
+          }),
+        },
       );
       saveTokens(session);
+      setAuthPassword('');
       setIsAuthenticated(true);
       setToast(null);
       void refreshAllData();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Thông tin đăng nhập không chính xác.', 'error');
+    }
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (newPassword.length < 8) {
+      notify('Mật khẩu mới cần tối thiểu 8 ký tự.', 'error');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      notify('Mật khẩu xác nhận không khớp.', 'error');
+      return;
+    }
+    if (newPassword === currentPassword) {
+      notify('Mật khẩu mới phải khác mật khẩu hiện tại.', 'error');
+      return;
+    }
+    setIsChangingPassword(true);
+    try {
+      const session = await apiFetch<{ accessToken: string; refreshToken: string }>(
+        '/api/v2/auth/password',
+        {
+          method: 'PUT',
+          body: JSON.stringify({
+            currentPassword,
+            newPassword,
+          }),
+        },
+      );
+      saveTokens(session);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmPassword('');
+      notify('Đã cập nhật mật khẩu mới thành công.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Không thể đổi mật khẩu lúc này.', 'error');
+    } finally {
+      setIsChangingPassword(false);
     }
   };
 
@@ -344,39 +385,9 @@ export function App() {
             <div>
               <h1 className="text-xl font-extrabold tracking-tight">Sonara</h1>
               <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-                Thư viện âm nhạc cá nhân chất lượng cao
+                Không gian âm nhạc cá nhân
               </p>
             </div>
-          </div>
-
-          <div
-            className="mb-6 grid grid-cols-2 rounded-xl p-1 text-xs font-semibold"
-            style={{ backgroundColor: 'var(--bg-elevated)' }}
-          >
-            <button
-              type="button"
-              onClick={() => setAuthMode('login')}
-              className="rounded-lg py-2 transition"
-              style={
-                authMode === 'login'
-                  ? { backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }
-                  : { color: 'var(--text-secondary)' }
-              }
-            >
-              Đăng nhập
-            </button>
-            <button
-              type="button"
-              onClick={() => setAuthMode('register')}
-              className="rounded-lg py-2 transition"
-              style={
-                authMode === 'register'
-                  ? { backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }
-                  : { color: 'var(--text-secondary)' }
-              }
-            >
-              Đăng ký
-            </button>
           </div>
 
           {toast && (
@@ -399,7 +410,7 @@ export function App() {
                 className="mb-1.5 block text-xs font-medium"
                 style={{ color: 'var(--text-secondary)' }}
               >
-                {authMode === 'login' ? 'Email hoặc tên đăng nhập' : 'Địa chỉ email'}
+                Email hoặc tên đăng nhập
               </label>
               <input
                 id="auth-email"
@@ -407,7 +418,7 @@ export function App() {
                 required
                 value={authEmail}
                 onChange={(e) => setAuthEmail(e.target.value)}
-                placeholder="ban@example.com"
+                placeholder="admin@sonara.com"
                 className="w-full rounded-xl border px-4 py-2.5 text-sm outline-none transition focus:border-[var(--accent)]"
                 style={{
                   backgroundColor: 'var(--bg-canvas)',
@@ -416,33 +427,6 @@ export function App() {
                 }}
               />
             </div>
-
-            {authMode === 'register' && (
-              <div>
-                <label
-                  htmlFor="auth-username"
-                  className="mb-1.5 block text-xs font-medium"
-                  style={{ color: 'var(--text-secondary)' }}
-                >
-                  Tên người dùng
-                </label>
-                <input
-                  id="auth-username"
-                  type="text"
-                  required
-                  minLength={3}
-                  value={authUsername}
-                  onChange={(e) => setAuthUsername(e.target.value)}
-                  placeholder="ten_cua_ban"
-                  className="w-full rounded-xl border px-4 py-2.5 text-sm outline-none transition focus:border-[var(--accent)]"
-                  style={{
-                    backgroundColor: 'var(--bg-canvas)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-primary)',
-                  }}
-                />
-              </div>
-            )}
 
             <div>
               <label
@@ -459,7 +443,7 @@ export function App() {
                 minLength={8}
                 value={authPassword}
                 onChange={(e) => setAuthPassword(e.target.value)}
-                placeholder="Tối thiểu 8 ký tự"
+                placeholder="Nhập mật khẩu của bạn"
                 className="w-full rounded-xl border px-4 py-2.5 text-sm outline-none transition focus:border-[var(--accent)]"
                 style={{
                   backgroundColor: 'var(--bg-canvas)',
@@ -477,7 +461,7 @@ export function App() {
                 color: 'var(--accent-contrast)',
               }}
             >
-              {authMode === 'login' ? 'Tiếp tục nghe nhạc' : 'Tạo tài khoản'}
+              Đăng nhập
             </button>
           </form>
         </div>
@@ -1547,65 +1531,171 @@ export function App() {
                 </div>
               </section>
 
-              {/* Playback Preferences */}
-              <section
-                className="max-w-xl rounded-3xl border p-6"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                }}
-              >
-                <div className="mb-4 flex items-center gap-2.5">
-                  <Settings className="h-5 w-5" style={{ color: 'var(--accent)' }} />
-                  <h3 className="text-base font-bold">Tùy chọn phát nhạc</h3>
-                </div>
-
-                <div className="space-y-5">
-                  <div>
-                    <div className="mb-2 flex items-center justify-between text-sm">
-                      <span>Chuyển bài mượt (Crossfade)</span>
-                      <span
-                        className="font-semibold tabular-nums"
-                        style={{ color: 'var(--accent)' }}
-                      >
-                        {crossfadeSec === 0 ? 'Tắt' : `${crossfadeSec} giây`}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={12}
-                      value={crossfadeSec}
-                      onChange={(e) => setCrossfadeSec(Number(e.target.value))}
-                      className="pm-range h-1.5 w-full"
-                    />
+              {/* Playback Preferences & Security Password Update */}
+              <div className="grid gap-5 lg:grid-cols-2">
+                <section
+                  className="rounded-3xl border p-6"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="mb-4 flex items-center gap-2.5">
+                    <Settings className="h-5 w-5" style={{ color: 'var(--accent)' }} />
+                    <h3 className="text-base font-bold">Tùy chọn phát nhạc</h3>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void apiFetch('/api/v2/auth/me', {
-                        method: 'PATCH',
-                        body: JSON.stringify({
-                          preferences: {
-                            theme: theme === 'daylight' ? 'light' : 'dark',
-                            crossfadeSec,
-                            preferredStreamTier: 'lossless_alac',
-                            loudnessNormalization: true,
-                          },
-                        }),
-                      }).then(() => notify('Đã lưu tùy chọn lên tài khoản của bạn.'));
-                    }}
-                    className="rounded-xl px-5 py-2.5 text-xs font-semibold transition hover:opacity-90"
-                    style={{
-                      backgroundColor: 'var(--accent)',
-                      color: 'var(--accent-contrast)',
-                    }}
-                  >
-                    Lưu tùy chọn lên tài khoản
-                  </button>
-                </div>
-              </section>
+                  <div className="space-y-5">
+                    <div>
+                      <div className="mb-2 flex items-center justify-between text-sm">
+                        <span>Chuyển bài mượt (Crossfade)</span>
+                        <span
+                          className="font-semibold tabular-nums"
+                          style={{ color: 'var(--accent)' }}
+                        >
+                          {crossfadeSec === 0 ? 'Tắt' : `${crossfadeSec} giây`}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={12}
+                        value={crossfadeSec}
+                        onChange={(e) => setCrossfadeSec(Number(e.target.value))}
+                        className="pm-range h-1.5 w-full"
+                      />
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void apiFetch('/api/v2/auth/me', {
+                          method: 'PATCH',
+                          body: JSON.stringify({
+                            preferences: {
+                              theme: theme === 'daylight' ? 'light' : 'dark',
+                              crossfadeSec,
+                              preferredStreamTier: 'lossless_alac',
+                              loudnessNormalization: true,
+                            },
+                          }),
+                        }).then(() => notify('Đã lưu tùy chọn lên tài khoản của bạn.'));
+                      }}
+                      className="rounded-xl px-5 py-2.5 text-xs font-semibold transition hover:opacity-90"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--accent-contrast)',
+                      }}
+                    >
+                      Lưu tùy chọn lên tài khoản
+                    </button>
+                  </div>
+                </section>
+
+                <section
+                  className="rounded-3xl border p-6"
+                  style={{
+                    backgroundColor: 'var(--bg-surface)',
+                    borderColor: 'var(--border-subtle)',
+                  }}
+                >
+                  <div className="mb-4 flex items-center gap-2.5">
+                    <KeyRound className="h-5 w-5" style={{ color: 'var(--accent)' }} />
+                    <div>
+                      <h3 className="text-base font-bold">Đổi mật khẩu</h3>
+                      <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                        Cập nhật mật khẩu tài khoản quản trị cá nhân của bạn
+                      </p>
+                    </div>
+                  </div>
+
+                  <form onSubmit={(e) => void handleChangePassword(e)} className="space-y-3">
+                    <div>
+                      <label
+                        htmlFor="cur-password"
+                        className="mb-1 block text-xs font-medium"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        Mật khẩu hiện tại
+                      </label>
+                      <input
+                        id="cur-password"
+                        type="password"
+                        required
+                        value={currentPassword}
+                        onChange={(e) => setCurrentPassword(e.target.value)}
+                        placeholder="Nhập mật khẩu hiện tại"
+                        className="w-full rounded-xl border px-3.5 py-2 text-sm outline-none transition focus:border-[var(--accent)]"
+                        style={{
+                          backgroundColor: 'var(--bg-canvas)',
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-primary)',
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="new-password"
+                        className="mb-1 block text-xs font-medium"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        Mật khẩu mới
+                      </label>
+                      <input
+                        id="new-password"
+                        type="password"
+                        required
+                        minLength={8}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Tối thiểu 8 ký tự"
+                        className="w-full rounded-xl border px-3.5 py-2 text-sm outline-none transition focus:border-[var(--accent)]"
+                        style={{
+                          backgroundColor: 'var(--bg-canvas)',
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-primary)',
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="confirm-password"
+                        className="mb-1 block text-xs font-medium"
+                        style={{ color: 'var(--text-secondary)' }}
+                      >
+                        Nhập lại mật khẩu mới
+                      </label>
+                      <input
+                        id="confirm-password"
+                        type="password"
+                        required
+                        minLength={8}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        placeholder="Nhập lại mật khẩu mới"
+                        className="w-full rounded-xl border px-3.5 py-2 text-sm outline-none transition focus:border-[var(--accent)]"
+                        style={{
+                          backgroundColor: 'var(--bg-canvas)',
+                          borderColor: 'var(--border-subtle)',
+                          color: 'var(--text-primary)',
+                        }}
+                      />
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isChangingPassword}
+                      className="rounded-xl px-5 py-2.5 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
+                      style={{
+                        backgroundColor: 'var(--accent)',
+                        color: 'var(--accent-contrast)',
+                      }}
+                    >
+                      {isChangingPassword ? 'Đang cập nhật...' : 'Cập nhật mật khẩu'}
+                    </button>
+                  </form>
+                </section>
+              </div>
             </div>
           )}
         </main>

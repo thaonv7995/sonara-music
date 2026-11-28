@@ -115,6 +115,26 @@ public actor MusicAPIClient {
         try await request(path: "/api/v2/auth/me")
     }
 
+    public func changePassword(
+        currentPassword: String,
+        newPassword: String
+    ) async throws -> AuthSessionResponse {
+        struct Payload: Encodable {
+            let currentPassword: String
+            let newPassword: String
+        }
+        let response: AuthSessionResponse = try await request(
+            path: "/api/v2/auth/password",
+            method: "PUT",
+            body: Payload(currentPassword: currentPassword, newPassword: newPassword)
+        )
+        await tokenVault.saveTokens(
+            accessToken: response.accessToken,
+            refreshToken: response.refreshToken
+        )
+        return response
+    }
+
     public func logout() async {
         await tokenVault.clearTokens()
     }

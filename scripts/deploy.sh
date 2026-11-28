@@ -106,6 +106,19 @@ gen_secret() {
   fi
 }
 
+gen_admin_password() {
+  # Readable 16-char high-entropy password (no ambiguous O/0/I/l or shell-escaping chars)
+  local chars='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+  local out=""
+  if command -v openssl >/dev/null 2>&1; then
+    out="$(openssl rand -base64 32 | tr -dc "$chars" | head -c 16 || true)"
+  fi
+  if [[ "${#out}" -lt 16 ]]; then
+    out="$(LC_ALL=C tr -dc "$chars" </dev/urandom | head -c 16)"
+  fi
+  echo "$out"
+}
+
 detect_server_ip() {
   local ip=""
   if [[ "$(uname -s)" == "Linux" ]]; then
@@ -148,11 +161,16 @@ if [[ ! -f .env ]]; then
   PG_PASS="$(gen_secret | cut -c1-28)"
   JWT_SECRET="$(gen_secret)"
   MEDIA_SECRET="$(gen_secret)"
+  INITIAL_ADMIN_PASS="$(gen_admin_password)"
 
   set_env_var "POSTGRES_PASSWORD" "$PG_PASS" .env
   set_env_var "DATABASE_URL" "postgresql://music:${PG_PASS}@localhost:22791/personal_music_v2" .env
   set_env_var "JWT_ACCESS_SECRET" "$JWT_SECRET" .env
   set_env_var "MEDIA_SIGNING_SECRET" "$MEDIA_SECRET" .env
+  set_env_var "ALLOW_REGISTRATION" "false" .env
+  set_env_var "ADMIN_EMAIL" "admin@sonara.com" .env
+  set_env_var "ADMIN_USERNAME" "admin" .env
+  set_env_var "ADMIN_PASSWORD" "$INITIAL_ADMIN_PASS" .env
 fi
 
 # 3. Apply Domain / URL / Port settings cleanly (default port: 22795)
@@ -235,6 +253,16 @@ echo "  Web App       : ${PUBLIC_API_URL:-http://localhost:${EDGE_PORT:-22795}}"
 echo "  API Reference : ${PUBLIC_API_URL:-http://localhost:${EDGE_PORT:-22795}}/docs"
 echo "  iOS / Ext URL : ${PUBLIC_API_URL:-http://localhost:${EDGE_PORT:-22795}}"
 echo ""
+if [[ "$FIRST_DEPLOY" -eq 1 ]]; then
+  echo "  Initial Admin Account (Personal Mode — public signup disabled):"
+  echo "    Email       : ${ADMIN_EMAIL:-admin@sonara.com}"
+  echo "    Password    : ${ADMIN_PASSWORD}"
+  echo "    Note        : Đổi mật khẩu ngay tại Cài đặt -> Đổi mật khẩu sau khi đăng nhập."
+  echo ""
+else
+  echo "  Admin Account : ${ADMIN_EMAIL:-admin@sonara.com} (đăng ký công khai đang tắt)"
+  echo ""
+fi
 echo "  1-Command Update:"
 echo "    curl -fsSL https://raw.githubusercontent.com/thaonv7995/sonara-music/main/scripts/install.sh | bash -s -- --update"
 echo "=========================================================="

@@ -90,11 +90,13 @@ export interface ListTracksFilter {
 
 export interface MusicRepository {
   // Users & Tokens
+  countUsers(): Promise<number>;
   createUser(input: {
     email: string;
     username: string;
     passwordHash: string;
     displayName?: string;
+    role?: 'admin' | 'member';
   }): Promise<UserEntity>;
   findUserByLogin(emailOrUsername: string): Promise<UserEntity | null>;
   findUserById(userId: number): Promise<UserEntity | null>;
@@ -102,6 +104,7 @@ export interface MusicRepository {
     userId: number,
     patch: { displayName?: string; preferences?: UserPreferencesJson },
   ): Promise<UserEntity | null>;
+  updateUserPassword(userId: number, passwordHash: string): Promise<boolean>;
   saveRefreshToken(input: {
     userId: number;
     tokenHash: string;
@@ -116,6 +119,7 @@ export interface MusicRepository {
     deviceName: string | null;
   } | null>;
   revokeRefreshToken(tokenHash: string): Promise<void>;
+  revokeAllUserRefreshTokens(userId: number): Promise<void>;
 
   // Tracks & Deduplicated Ingest
   findTrackByContentHash(sha256: string, viewerUserId: number): Promise<TrackRecord | null>;
@@ -332,11 +336,17 @@ export interface MusicRepository {
 export class DrizzleMusicRepository implements MusicRepository {
   constructor(private readonly db: Database) {}
 
+  async countUsers(): Promise<number> {
+    const [row] = await this.db.select({ count: sql<number>`count(*)::int` }).from(users);
+    return row?.count ?? 0;
+  }
+
   async createUser(input: {
     email: string;
     username: string;
     passwordHash: string;
     displayName?: string;
+    role?: 'admin' | 'member';
   }): Promise<UserEntity> {
     const [created] = await this.db
       .insert(users)
@@ -345,6 +355,7 @@ export class DrizzleMusicRepository implements MusicRepository {
         username: input.username,
         passwordHash: input.passwordHash,
         displayName: input.displayName ?? null,
+        role: input.role ?? 'member',
       })
       .returning();
     if (!created) throw new Error('Failed to insert user');
@@ -384,6 +395,15 @@ export class DrizzleMusicRepository implements MusicRepository {
       .where(eq(users.id, userId))
       .returning();
     return updated ?? null;
+  }
+
+  async updateUserPassword(userId: number, passwordHash: string): Promise<boolean> {
+    const updated = await this.db
+      .update(users)
+      .set({ passwordHash, updatedAt: new Date() })
+      .where(eq(users.id, userId))
+      .returning({ id: users.id });
+    return updated.length > 0;
   }
 
   async saveRefreshToken(input: {
@@ -429,6 +449,13 @@ export class DrizzleMusicRepository implements MusicRepository {
       .update(refreshTokens)
       .set({ revokedAt: new Date() })
       .where(eq(refreshTokens.tokenHash, tokenHash));
+  }
+
+  async revokeAllUserRefreshTokens(userId: number): Promise<void> {
+    await this.db
+      .update(refreshTokens)
+      .set({ revokedAt: new Date() })
+      .where(eq(refreshTokens.userId, userId));
   }
 
   private async hydrateTracks(
@@ -1238,11 +1265,16 @@ export class InMemoryMusicRepository implements MusicRepository {
     };
   }
 
+  async countUsers(): Promise<number> {
+    return this.usersMap.size;
+  }
+
   async createUser(input: {
     email: string;
     username: string;
     passwordHash: string;
     displayName?: string;
+    role?: 'admin' | 'member';
   }): Promise<UserEntity> {
     for (const u of this.usersMap.values()) {
       if (u.email === input.email.toLowerCase() || u.username === input.username) {
@@ -1256,7 +1288,7 @@ export class InMemoryMusicRepository implements MusicRepository {
       passwordHash: input.passwordHash,
       displayName: input.displayName ?? null,
       avatarKey: null,
-      role: this.usersMap.size === 0 ? 'admin' : 'member',
+      role: input.role ?? (this.usersMap.size === 0 ? 'admin' : 'member'),
       isActive: true,
       storageQuotaBytes: 53_687_091_200,
       preferences: {},
@@ -1295,6 +1327,13 @@ export class InMemoryMusicRepository implements MusicRepository {
     return updated;
   }
 
+  async updateUserPassword(userId: number, passwordHash: string): Promise<boolean> {
+    const existing = this.usersMap.get(userId);
+    if (!existing) return false;
+    this.usersMap.set(userId, { ...existing, passwordHash });
+    return true;
+  }
+
   async saveRefreshToken(input: Parameters<MusicRepository['saveRefreshToken']>[0]): Promise<void> {
     this.tokensMap.set(input.tokenHash, {
       userId: input.userId,
@@ -1319,6 +1358,15 @@ export class InMemoryMusicRepository implements MusicRepository {
   async revokeRefreshToken(tokenHash: string): Promise<void> {
     const entry = this.tokensMap.get(tokenHash);
     if (entry) entry.revokedAt = new Date();
+  }
+
+  async revokeAllUserRefreshTokens(userId: number): Promise<void> {
+    const now = new Date();
+    for (const entry of this.tokensMap.values()) {
+      if (entry.userId === userId && !entry.revokedAt) {
+        entry.revokedAt = now;
+      }
+    }
   }
 
   async findTrackByContentHash(sha256: string, viewerUserId: number): Promise<TrackRecord | null> {

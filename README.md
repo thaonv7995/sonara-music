@@ -12,13 +12,14 @@
 Script [install.sh](scripts/install.sh) tự động làm trọn gói trên server mới (Ubuntu, Debian, CentOS, Rocky, AlmaLinux, Fedora, Alpine, Arch, macOS):
 1. Kiểm tra hệ điều hành (OS/Arch), RAM và dung lượng ổ đĩa.
 2. Tự động kiểm tra và cài đặt các công cụ còn thiếu (`git`, `curl`, `openssl`, **Docker Engine** & **Docker Compose v2**), bật dịch vụ Docker.
-3. Clone mã nguồn từ GitHub vào `/opt/sonara` (hoặc `~/sonara`), sinh khóa bảo mật ngẫu nhiên chuẩn production trong `.env`.
-4. Tự nhận diện IP server, mở firewall cổng **`22795`** (UFW / firewalld nếu đang bật), build & khởi chạy toàn bộ cụm dịch vụ và kiểm tra `/healthz`.
+3. Clone mã nguồn từ GitHub vào `/opt/sonara` (hoặc `~/sonara`), sinh khóa bảo mật ngẫu nhiên chuẩn production và tự khởi tạo tài khoản quản trị cá nhân **`admin@sonara.com`** kèm mật khẩu mạnh ngẫu nhiên trong `.env` (tắt hoàn toàn đăng ký công khai `ALLOW_REGISTRATION=false`).
+4. Tự nhận diện IP server, mở firewall cổng **`22795`** (UFW / firewalld nếu đang bật), build & khởi chạy toàn bộ cụm dịch vụ, kiểm tra `/healthz` và in thông tin đăng nhập lần đầu.
 
 ### 1. Deploy mới (chạy mặc định trên port `22795`)
 ```bash
 curl -fsSL https://raw.githubusercontent.com/thaonv7995/sonara-music/main/scripts/install.sh | bash
 ```
+> **Tài khoản đăng nhập lần đầu:** Khi deploy lần đầu, hệ thống tự tạo tài khoản **`admin@sonara.com`** với mật khẩu ngẫu nhiên (hiển thị ngay cuối màn hình cài đặt và lưu trong `.env`). Sau khi đăng nhập trên Web hoặc iOS, bạn có thể đổi mật khẩu mới trực tiếp tại **Cài đặt → Đổi mật khẩu**.
 
 **Tùy chọn khi chạy sau Nginx / Cloudflare Tunnel hoặc dùng Domain trực tiếp:**
 ```bash

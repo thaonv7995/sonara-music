@@ -35,12 +35,16 @@ public final class PlaybackController {
     public var selectedThemeId: String = UserDefaults.standard.string(forKey: "pm_app_theme") ?? "obsidian"
     public var isAuthenticated: Bool = false
     public var offlineBypassEnabled: Bool = false
-    public var authIsRegisterMode: Bool = false
     public var showServerUrlEditor: Bool = false
     public var serverUrlInput: String = ""
     public var authEmailOrUser: String = ""
-    public var authUsername: String = ""
     public var authPassword: String = ""
+    public var currentPasswordInput: String = ""
+    public var newPasswordInput: String = ""
+    public var confirmPasswordInput: String = ""
+    public var isUpdatingPassword: Bool = false
+    public var passwordFeedback: String?
+    public var passwordFeedbackIsError: Bool = false
     public var currentUser: UserProfile?
     public var statusBanner: String?
 
@@ -212,20 +216,11 @@ public final class PlaybackController {
             UserDefaults.standard.set(cleanedUrl, forKey: "pm_server_url")
         }
         do {
-            let session: AuthSessionResponse
-            if authIsRegisterMode {
-                session = try await apiClient.register(
-                    email: authEmailOrUser,
-                    username: authUsername.isEmpty ? authEmailOrUser : authUsername,
-                    password: authPassword
-                )
-            } else {
-                session = try await apiClient.login(
-                    emailOrUsername: authEmailOrUser,
-                    password: authPassword,
-                    deviceName: deviceName
-                )
-            }
+            let session = try await apiClient.login(
+                emailOrUsername: authEmailOrUser.trimmingCharacters(in: .whitespacesAndNewlines),
+                password: authPassword,
+                deviceName: deviceName
+            )
             currentUser = session.user
             isAuthenticated = true
             statusBanner = nil
@@ -233,6 +228,52 @@ public final class PlaybackController {
             await refreshAllTabs()
         } catch {
             statusBanner = error.localizedDescription
+        }
+    }
+
+    public func changePassword() async {
+        passwordFeedback = nil
+        passwordFeedbackIsError = false
+
+        guard !currentPasswordInput.isEmpty else {
+            passwordFeedback = "Vui lòng nhập mật khẩu hiện tại."
+            passwordFeedbackIsError = true
+            return
+        }
+        guard newPasswordInput.count >= 8 else {
+            passwordFeedback = "Mật khẩu mới cần tối thiểu 8 ký tự."
+            passwordFeedbackIsError = true
+            return
+        }
+        guard newPasswordInput == confirmPasswordInput else {
+            passwordFeedback = "Mật khẩu xác nhận không khớp."
+            passwordFeedbackIsError = true
+            return
+        }
+        guard newPasswordInput != currentPasswordInput else {
+            passwordFeedback = "Mật khẩu mới phải khác mật khẩu hiện tại."
+            passwordFeedbackIsError = true
+            return
+        }
+
+        isUpdatingPassword = true
+        defer { isUpdatingPassword = false }
+
+        do {
+            let session = try await apiClient.changePassword(
+                currentPassword: currentPasswordInput,
+                newPassword: newPasswordInput
+            )
+            currentUser = session.user
+            currentPasswordInput = ""
+            newPasswordInput = ""
+            confirmPasswordInput = ""
+            passwordFeedback = "Đã cập nhật mật khẩu mới thành công."
+            passwordFeedbackIsError = false
+            statusBanner = "Đã cập nhật mật khẩu mới."
+        } catch {
+            passwordFeedback = error.localizedDescription
+            passwordFeedbackIsError = true
         }
     }
 

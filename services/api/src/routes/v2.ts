@@ -7,6 +7,7 @@ import {
   AddPlaylistTrackRequestSchema,
   ApiErrorSchema,
   AuthSessionResponseSchema,
+  ChangePasswordRequestSchema,
   CompleteUploadRequestSchema,
   CreateAutoMixRequestSchema,
   CreatePlaylistRequestSchema,
@@ -149,6 +150,10 @@ export function createV2Router(deps: AppDependencies) {
         description: 'Registered and authenticated session',
         content: { 'application/json': { schema: AuthSessionResponseSchema } },
       },
+      403: {
+        description: 'Public registration is disabled in personal mode',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
       409: {
         description: 'Email or username already exists',
         content: { 'application/json': { schema: ApiErrorSchema } },
@@ -157,6 +162,17 @@ export function createV2Router(deps: AppDependencies) {
   });
 
   router.openapi(registerRoute, async (c) => {
+    if (!deps.config.allowRegistration) {
+      return c.json(
+        {
+          code: 'REGISTRATION_DISABLED',
+          message:
+            'Hệ thống cá nhân không mở đăng ký công khai. Vui lòng đăng nhập bằng tài khoản quản trị.',
+        },
+        403,
+      );
+    }
+
     const body = c.req.valid('json');
     const existingEmail = await deps.repo.findUserByLogin(body.email);
     const existingUsername = await deps.repo.findUserByLogin(body.username);
@@ -372,6 +388,87 @@ export function createV2Router(deps: AppDependencies) {
     const updated = await deps.repo.updateUserProfile(auth.userId, c.req.valid('json'));
     if (!updated) return c.json({ code: 'UNAUTHORIZED', message: 'User not found' }, 401);
     return c.json(serializeUser(updated, deps.config), 200);
+  });
+
+  const changePasswordRoute = createRoute({
+    method: 'put',
+    path: '/auth/password',
+    operationId: 'changePassword',
+    tags: ['Auth'],
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        content: { 'application/json': { schema: ChangePasswordRequestSchema } },
+        required: true,
+      },
+    },
+    responses: {
+      200: {
+        description: 'Password updated and fresh session tokens issued',
+        content: { 'application/json': { schema: AuthSessionResponseSchema } },
+      },
+      400: {
+        description: 'Invalid current password or weak new password',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(changePasswordRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
+
+    const { currentPassword, newPassword } = c.req.valid('json');
+    const user = await deps.repo.findUserById(auth.userId);
+    if (!user || !user.isActive) {
+      return c.json({ code: 'UNAUTHORIZED', message: 'User not found' }, 401);
+    }
+
+    const validCurrent = await verifyPassword(currentPassword, user.passwordHash);
+    if (!validCurrent) {
+      return c.json(
+        { code: 'INVALID_CURRENT_PASSWORD', message: 'Mật khẩu hiện tại không chính xác.' },
+        400,
+      );
+    }
+
+    if (currentPassword === newPassword) {
+      return c.json(
+        { code: 'SAME_PASSWORD', message: 'Mật khẩu mới phải khác mật khẩu hiện tại.' },
+        400,
+      );
+    }
+
+    const newHash = await hashPassword(newPassword);
+    await deps.repo.updateUserPassword(user.id, newHash);
+    await deps.repo.revokeAllUserRefreshTokens(user.id);
+
+    const accessToken = await signAccessToken(
+      { userId: user.id, username: user.username, role: user.role },
+      deps.config.jwtAccessSecret,
+      deps.config.jwtAccessExpiresSec,
+    );
+    const { rawToken, tokenHash } = generateOpaqueRefreshToken();
+    await deps.repo.saveRefreshToken({
+      userId: user.id,
+      tokenHash,
+      clientPlatform: 'web',
+      expiresAt: new Date(Date.now() + deps.config.refreshTokenTtlDays * 86_400_000),
+    });
+
+    return c.json(
+      {
+        user: serializeUser(user, deps.config),
+        accessToken,
+        refreshToken: rawToken,
+        expiresInSec: deps.config.jwtAccessExpiresSec,
+      },
+      200,
+    );
   });
 
   // ==========================================================

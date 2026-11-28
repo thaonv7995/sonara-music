@@ -1,29 +1,135 @@
 import { describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { loadConfig } from './config.js';
+import { ensureBootstrapAdmin } from './lib/bootstrap.js';
 import { InMemoryQueueDispatcher } from './lib/queues.js';
 import { RealtimeHub } from './lib/realtime.js';
 import { MockStoragePresigner } from './lib/s3.js';
 import { InMemoryMusicRepository } from './repositories/store.js';
 
-function setupTestHarness() {
+function setupTestHarness(options?: { allowRegistration?: boolean; adminPassword?: string }) {
   const config = loadConfig({
     JWT_ACCESS_SECRET: 'test_jwt_secret_at_least_32_characters_long',
     MEDIA_SIGNING_SECRET: 'test_hmac_media_secret_32_characters_long',
-    PUBLIC_API_URL: 'http://localhost:8088',
-    PUBLIC_MEDIA_URL: 'http://localhost:8088/media',
+    PUBLIC_API_URL: 'http://localhost:22795',
+    PUBLIC_MEDIA_URL: 'http://localhost:22795/media',
+    ALLOW_REGISTRATION: options?.allowRegistration ? 'true' : 'false',
+    ADMIN_EMAIL: 'admin@sonara.com',
+    ADMIN_USERNAME: 'admin',
+    ADMIN_PASSWORD: options?.adminPassword ?? '',
   });
   const repo = new InMemoryMusicRepository();
   const queues = new InMemoryQueueDispatcher();
   const storage = new MockStoragePresigner();
   const realtime = new RealtimeHub();
   const app = createApp({ config, repo, queues, storage, realtime });
-  return { app, repo, queues, realtime };
+  return { app, config, repo, queues, realtime };
 }
 
 describe('Core API v2 — End-to-End Integration', () => {
+  it('bootstraps admin@sonara.com on empty DB, blocks public registration by default, and rotates sessions on password change', async () => {
+    const { app, config, repo } = setupTestHarness();
+
+    // 1. Fresh DB auto-generates admin@sonara.com with a strong random password
+    const firstBoot = await ensureBootstrapAdmin(repo, config);
+    expect(firstBoot.created).toBe(true);
+    expect(firstBoot.email).toBe('admin@sonara.com');
+    expect(firstBoot.generatedPassword).toBeTruthy();
+    expect(firstBoot.generatedPassword!.length).toBeGreaterThanOrEqual(16);
+
+    // Subsequent restarts never overwrite or duplicate the admin account
+    const secondBoot = await ensureBootstrapAdmin(repo, config);
+    expect(secondBoot.created).toBe(false);
+
+    // 2. Public registration is blocked (403) in personal mode
+    const blockedRegister = await app.request('/api/v2/auth/register', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        email: 'stranger@example.com',
+        username: 'stranger',
+        password: 'StrongPassword123!',
+      }),
+    });
+    expect(blockedRegister.status).toBe(403);
+
+    // 3. Login with bootstrapped admin@sonara.com & generated password
+    const loginRes = await app.request('/api/v2/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        emailOrUsername: 'admin@sonara.com',
+        password: firstBoot.generatedPassword,
+        clientPlatform: 'web',
+      }),
+    });
+    expect(loginRes.status).toBe(200);
+    const initialSession = await loginRes.json();
+    expect(initialSession.user.role).toBe('admin');
+
+    // 4. Rejects wrong current password
+    const wrongCurrent = await app.request('/api/v2/auth/password', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${initialSession.accessToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        currentPassword: 'WrongPassword123!',
+        newPassword: 'UpdatedPassword2026!',
+      }),
+    });
+    expect(wrongCurrent.status).toBe(400);
+
+    // 5. Updates password, issues fresh tokens, and revokes old refresh token
+    const changed = await app.request('/api/v2/auth/password', {
+      method: 'PUT',
+      headers: {
+        authorization: `Bearer ${initialSession.accessToken}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({
+        currentPassword: firstBoot.generatedPassword,
+        newPassword: 'UpdatedPassword2026!',
+      }),
+    });
+    expect(changed.status).toBe(200);
+    const updatedSession = await changed.json();
+    expect(updatedSession.accessToken).toBeTruthy();
+    expect(updatedSession.refreshToken).not.toBe(initialSession.refreshToken);
+
+    // Old refresh token is revoked
+    const oldRefresh = await app.request('/api/v2/auth/refresh', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ refreshToken: initialSession.refreshToken }),
+    });
+    expect(oldRefresh.status).toBe(401);
+
+    // Old password no longer works, new password succeeds
+    const oldPassLogin = await app.request('/api/v2/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        emailOrUsername: 'admin@sonara.com',
+        password: firstBoot.generatedPassword,
+      }),
+    });
+    expect(oldPassLogin.status).toBe(401);
+
+    const newPassLogin = await app.request('/api/v2/auth/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        emailOrUsername: 'admin@sonara.com',
+        password: 'UpdatedPassword2026!',
+      }),
+    });
+    expect(newPassLogin.status).toBe(200);
+  });
+
   it('registers, rotates refresh tokens, and enforces multi-user isolation on tracks, playlists & favorites', async () => {
-    const { app, repo } = setupTestHarness();
+    const { app, repo } = setupTestHarness({ allowRegistration: true });
 
     // 1. Register User A (Thao on iPhone) and User B (Family member on Web)
     const regA = await app.request('/api/v2/auth/register', {
@@ -192,7 +298,7 @@ describe('Core API v2 — End-to-End Integration', () => {
   });
 
   it('supports instant SHA-256 upload deduplication, synced LRC lyrics, cross-device handoff, and DJ Auto-Mix', async () => {
-    const { app, repo, queues, realtime } = setupTestHarness();
+    const { app, repo, queues, realtime } = setupTestHarness({ allowRegistration: true });
 
     const reg = await app.request('/api/v2/auth/register', {
       method: 'POST',
