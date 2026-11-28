@@ -3,7 +3,6 @@ import {
   Copy,
   Download,
   ExternalLink,
-  KeyRound,
   Loader2,
   LogIn,
   LogOut,
@@ -21,16 +20,12 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AiLoginState, AiProviderId, AiProviderStatus, AiSettings } from '../api/aiTypes.js';
 import { apiFetch } from '../api/client.js';
 
-const PROVIDER_META: Record<AiProviderId, { name: string; vendor: string; oauthBrand: string }> = {
+const CLI_PROVIDER_IDS: readonly AiProviderId[] = ['cli-agy', 'cli-claude', 'cli-codex'];
+
+const PROVIDER_META: Record<string, { name: string; vendor: string; oauthBrand: string }> = {
   'cli-agy': { name: 'Antigravity', vendor: 'Google · agy CLI', oauthBrand: 'Google' },
   'cli-claude': { name: 'Claude Code', vendor: 'Anthropic · claude CLI', oauthBrand: 'Anthropic' },
   'cli-codex': { name: 'Codex', vendor: 'OpenAI · codex CLI', oauthBrand: 'OpenAI' },
-  'api-google': { name: 'Gemini API', vendor: 'Google AI Studio · REST', oauthBrand: 'Google' },
-  'api-compatible': {
-    name: 'OpenAI / Ollama',
-    vendor: 'OpenAI-Compatible Endpoint',
-    oauthBrand: 'API',
-  },
 };
 
 const CUSTOM_MODEL = '__custom__';
@@ -47,19 +42,14 @@ export function AiProviderSettings({
   const [refreshingId, setRefreshingId] = useState<AiProviderId | null>(null);
   const [installingId, setInstallingId] = useState<AiProviderId | null>(null);
   const [savingDefault, setSavingDefault] = useState(false);
-  const [savingApi, setSavingApi] = useState(false);
+  const [savingModel, setSavingModel] = useState(false);
   const [savingAdvanced, setSavingAdvanced] = useState(false);
   const [testing, setTesting] = useState(false);
   const [loggingOutId, setLoggingOutId] = useState<AiProviderId | null>(null);
 
-  // Model & API fields
+  // Model selector custom draft
   const [customModelOpen, setCustomModelOpen] = useState(false);
   const [customModelDraft, setCustomModelDraft] = useState('');
-  const [googleKey, setGoogleKey] = useState('');
-  const [googleModel, setGoogleModel] = useState('gemini-2.5-flash');
-  const [compatKey, setCompatKey] = useState('');
-  const [compatBaseUrl, setCompatBaseUrl] = useState('https://api.openai.com/v1');
-  const [compatModel, setCompatModel] = useState('gpt-4o-mini');
 
   // Shared OpenDocs-style In-UI CLI Login Modal state
   const [activeLoginProvider, setActiveLoginProvider] = useState<AiProviderStatus | null>(null);
@@ -74,11 +64,9 @@ export function AiProviderSettings({
         apiFetch<{ items: AiProviderStatus[] }>('/api/v2/ai/providers'),
         apiFetch<AiSettings>('/api/v2/ai/settings'),
       ]);
-      setProviders(provRes.items);
+      // OpenDocs-style: ONLY expose the 3 CLI providers (Antigravity, Claude Code, Codex)
+      setProviders(provRes.items.filter((p) => CLI_PROVIDER_IDS.includes(p.id)));
       setSettings(setRes);
-      setGoogleModel(setRes.apiGoogle.model || 'gemini-2.5-flash');
-      setCompatBaseUrl(setRes.apiCompatible.baseUrl || 'https://api.openai.com/v1');
-      setCompatModel(setRes.apiCompatible.model || 'gpt-4o-mini');
     } catch (err) {
       onNotify(
         err instanceof Error ? err.message : 'Không thể tải cấu hình AI Providers.',
@@ -258,22 +246,14 @@ export function AiProviderSettings({
 
   const handleSaveModel = async (providerId: AiProviderId, model: string) => {
     if (!settings) return;
-    setSavingApi(true);
+    setSavingModel(true);
     try {
-      const payload: Record<string, unknown> = {};
-      if (providerId === 'api-google') {
-        payload.apiGoogle = { model: model || 'gemini-2.5-flash' };
-      } else if (providerId === 'api-compatible') {
-        payload.apiCompatible = { model: model || 'gpt-4o-mini' };
-      } else if (settings.defaultProvider === providerId) {
-        payload.defaultModel = model;
-      } else {
-        payload.defaultProvider = providerId;
-        payload.defaultModel = model;
-      }
       const updated = await apiFetch<AiSettings>('/api/v2/ai/settings', {
         method: 'PUT',
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          defaultProvider: providerId,
+          defaultModel: model,
+        }),
       });
       setSettings(updated);
       setCustomModelOpen(false);
@@ -284,41 +264,7 @@ export function AiProviderSettings({
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Không thể đổi model.', 'error');
     } finally {
-      setSavingApi(false);
-    }
-  };
-
-  const handleSaveApiConfig = async (providerId: 'api-google' | 'api-compatible') => {
-    setSavingApi(true);
-    try {
-      const body =
-        providerId === 'api-google'
-          ? {
-              apiGoogle: {
-                ...(googleKey.trim() ? { apiKey: googleKey.trim() } : {}),
-                model: googleModel.trim() || 'gemini-2.5-flash',
-              },
-            }
-          : {
-              apiCompatible: {
-                ...(compatKey.trim() ? { apiKey: compatKey.trim() } : {}),
-                baseUrl: compatBaseUrl.trim() || 'https://api.openai.com/v1',
-                model: compatModel.trim() || 'gpt-4o-mini',
-              },
-            };
-      const updated = await apiFetch<AiSettings>('/api/v2/ai/settings', {
-        method: 'PUT',
-        body: JSON.stringify(body),
-      });
-      setSettings(updated);
-      if (providerId === 'api-google') setGoogleKey('');
-      if (providerId === 'api-compatible') setCompatKey('');
-      onNotify('Đã lưu cấu hình & mã hoá API Key.');
-      await loadData();
-    } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Không thể lưu API Key.', 'error');
-    } finally {
-      setSavingApi(false);
+      setSavingModel(false);
     }
   };
 
@@ -329,7 +275,9 @@ export function AiProviderSettings({
       const updated = await apiFetch<AiSettings>('/api/v2/ai/settings', {
         method: 'PUT',
         body: JSON.stringify({
-          fallbackProviders: settings.fallbackProviders,
+          fallbackProviders: settings.fallbackProviders.filter((id) =>
+            CLI_PROVIDER_IDS.includes(id),
+          ),
           autoReviewOnIngest: settings.autoReviewOnIngest,
           autoCleanTitle: settings.autoCleanTitle,
           autoAssignPlaylists: settings.autoAssignPlaylists,
@@ -399,14 +347,16 @@ export function AiProviderSettings({
     );
   }
 
-  const activeId: AiProviderId =
-    selectedId ?? settings.defaultProvider ?? providers[0]?.id ?? 'cli-agy';
+  const defaultCliProvider: AiProviderId = CLI_PROVIDER_IDS.includes(settings.defaultProvider)
+    ? settings.defaultProvider
+    : 'cli-agy';
+  const activeId: AiProviderId = selectedId ?? defaultCliProvider;
   const activeProvider = providers.find((p) => p.id === activeId) ?? providers[0] ?? null;
 
   const activeMeta = activeProvider
     ? (PROVIDER_META[activeProvider.id] ?? {
         name: activeProvider.displayName,
-        vendor: activeProvider.kind.toUpperCase(),
+        vendor: 'CLI',
         oauthBrand: activeProvider.displayName,
       })
     : null;
@@ -416,16 +366,10 @@ export function AiProviderSettings({
   const isRefreshing = activeProvider ? refreshingId === activeProvider.id : false;
   const isInstalling = activeProvider ? installingId === activeProvider.id : false;
   const isLoggingOut = activeProvider ? loggingOutId === activeProvider.id : false;
-
-  const activeSelectedModel = activeProvider
-    ? activeProvider.id === 'api-google'
-      ? settings.apiGoogle.model || activeProvider.defaultModel
-      : activeProvider.id === 'api-compatible'
-        ? settings.apiCompatible.model || activeProvider.defaultModel
-        : settings.defaultProvider === activeProvider.id
-          ? settings.defaultModel || ''
-          : ''
-    : '';
+  const activeSelectedModel =
+    activeProvider && settings.defaultProvider === activeProvider.id
+      ? settings.defaultModel || ''
+      : '';
 
   return (
     <section
@@ -444,7 +388,7 @@ export function AiProviderSettings({
           <div>
             <h3 className="text-base font-bold">AI Providers</h3>
             <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Đăng nhập CLI (Antigravity / Claude / Codex) ngay trong UI hoặc kết nối API Key.
+              Đăng nhập trực tiếp Antigravity, Claude Code hoặc Codex ngay trong UI.
             </p>
           </div>
         </div>
@@ -461,12 +405,12 @@ export function AiProviderSettings({
         </button>
       </div>
 
-      {/* OpenDocs-style Provider Switch Tab Bar */}
+      {/* OpenDocs-style 3-Provider Tab Bar */}
       <div className="flex flex-wrap gap-2" role="tablist" aria-label="Chọn AI provider">
         {providers.map((p) => {
           const meta = PROVIDER_META[p.id] ?? {
             name: p.displayName,
-            vendor: p.kind,
+            vendor: 'CLI',
             oauthBrand: p.displayName,
           };
           const selected = activeProvider?.id === p.id;
@@ -507,7 +451,7 @@ export function AiProviderSettings({
         })}
       </div>
 
-      {/* Single Focused Provider Detail Card (OpenDocs pattern) */}
+      {/* Single Focused Provider Card */}
       {activeProvider && activeMeta && (
         <div
           className="space-y-4 rounded-2xl border p-5 transition"
@@ -520,11 +464,7 @@ export function AiProviderSettings({
           {/* Card Head */}
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              {activeProvider.kind === 'cli' ? (
-                <Terminal className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} />
-              ) : (
-                <KeyRound className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} />
-              )}
+              <Terminal className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} />
               <div>
                 <div className="flex items-center gap-2">
                   <strong className="text-sm font-bold">{activeMeta.name}</strong>
@@ -609,8 +549,8 @@ export function AiProviderSettings({
             )}
           </ul>
 
-          {/* Inline Model Picker (for CLI providers) */}
-          {activeProvider.kind === 'cli' && activeProvider.installed && (
+          {/* Inline Model Picker */}
+          {activeProvider.installed && (
             <div className="space-y-2">
               <div className="flex flex-wrap items-center gap-2.5 text-xs">
                 <span className="font-medium" style={{ color: 'var(--text-secondary)' }}>
@@ -618,7 +558,7 @@ export function AiProviderSettings({
                 </span>
                 <select
                   value={customModelOpen ? CUSTOM_MODEL : activeSelectedModel}
-                  disabled={savingApi}
+                  disabled={savingModel}
                   onChange={(e) => {
                     const v = e.target.value;
                     if (v === CUSTOM_MODEL) {
@@ -665,7 +605,7 @@ export function AiProviderSettings({
                   />
                   <button
                     type="button"
-                    disabled={savingApi || !customModelDraft.trim()}
+                    disabled={savingModel || !customModelDraft.trim()}
                     onClick={() => void handleSaveModel(activeProvider.id, customModelDraft.trim())}
                     className="rounded-lg px-3 py-1.5 text-xs font-semibold disabled:opacity-50"
                     style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
@@ -685,111 +625,12 @@ export function AiProviderSettings({
             </div>
           )}
 
-          {/* Inline API Configuration (ONLY shown when an API tab is active — zero duplication!) */}
-          {activeProvider.id === 'api-google' && (
-            <div className="grid gap-2.5 sm:grid-cols-[1fr_12rem_auto]">
-              <input
-                type="password"
-                value={googleKey}
-                onChange={(e) => setGoogleKey(e.target.value)}
-                placeholder={
-                  settings.apiGoogle.hasApiKey
-                    ? `Đã lưu (${settings.apiGoogle.maskedApiKey}) — nhập mới để đổi`
-                    : 'AIzaSy... (Google AI Studio API Key)'
-                }
-                className="rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--accent)]"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
-                }}
-              />
-              <input
-                type="text"
-                value={googleModel}
-                onChange={(e) => setGoogleModel(e.target.value)}
-                placeholder="gemini-2.5-flash"
-                className="rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--accent)]"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
-                }}
-              />
-              <button
-                type="button"
-                disabled={savingApi}
-                onClick={() => void handleSaveApiConfig('api-google')}
-                className="rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
-                style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
-              >
-                {savingApi ? 'Đang lưu...' : 'Lưu key'}
-              </button>
-            </div>
-          )}
-
-          {activeProvider.id === 'api-compatible' && (
-            <div className="space-y-2.5">
-              <input
-                type="url"
-                value={compatBaseUrl}
-                onChange={(e) => setCompatBaseUrl(e.target.value)}
-                placeholder="https://api.openai.com/v1 hoặc http://host.docker.internal:11434/v1"
-                className="w-full rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--accent)]"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
-                }}
-              />
-              <div className="grid gap-2.5 sm:grid-cols-[1fr_12rem_auto]">
-                <input
-                  type="password"
-                  value={compatKey}
-                  onChange={(e) => setCompatKey(e.target.value)}
-                  placeholder={
-                    settings.apiCompatible.hasApiKey
-                      ? `Đã lưu (${settings.apiCompatible.maskedApiKey}) — nhập mới để đổi`
-                      : 'sk-... (để trống nếu dùng Ollama local)'
-                  }
-                  className="rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--accent)]"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-primary)',
-                  }}
-                />
-                <input
-                  type="text"
-                  value={compatModel}
-                  onChange={(e) => setCompatModel(e.target.value)}
-                  placeholder="gpt-4o-mini / qwen2.5:7b"
-                  className="rounded-xl border px-3 py-2 text-xs outline-none focus:border-[var(--accent)]"
-                  style={{
-                    backgroundColor: 'var(--bg-surface)',
-                    borderColor: 'var(--border-subtle)',
-                    color: 'var(--text-primary)',
-                  }}
-                />
-                <button
-                  type="button"
-                  disabled={savingApi}
-                  onClick={() => void handleSaveApiConfig('api-compatible')}
-                  className="rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
-                  style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
-                >
-                  {savingApi ? 'Đang lưu...' : 'Lưu'}
-                </button>
-              </div>
-            </div>
-          )}
-
           {/* Action Row */}
           <div
             className="flex flex-wrap items-center gap-2 border-t pt-3.5"
             style={{ borderColor: 'var(--border-subtle)' }}
           >
-            {activeProvider.kind === 'cli' && !activeProvider.installed && (
+            {!activeProvider.installed && (
               <button
                 type="button"
                 disabled={isInstalling}
@@ -806,7 +647,7 @@ export function AiProviderSettings({
               </button>
             )}
 
-            {activeProvider.kind === 'cli' && activeProvider.installed && !isConnected && (
+            {activeProvider.installed && !isConnected && (
               <button
                 type="button"
                 disabled={!activeProvider.supportsInUiLogin}
@@ -819,8 +660,7 @@ export function AiProviderSettings({
               </button>
             )}
 
-            {activeProvider.kind === 'cli' &&
-              activeProvider.installed &&
+            {activeProvider.installed &&
               (isConnected || activeProvider.authStatus === 'INELIGIBLE') && (
                 <button
                   type="button"
