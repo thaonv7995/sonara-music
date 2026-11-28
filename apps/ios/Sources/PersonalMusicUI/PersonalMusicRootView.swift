@@ -54,14 +54,19 @@ public struct PersonalMusicRootView: View {
     private var launchSplashScreen: some View {
         ZStack {
             ThemeMeshBackground(theme: theme, accentSeed: 4)
-            VStack(spacing: 16) {
-                SonaraBrandMark(theme: theme, size: 78)
-                Text("Sonara")
-                    .font(.title2.bold())
-                    .foregroundStyle(.white)
-                ProgressView()
-                    .tint(theme.accentColor)
-                    .padding(.top, 4)
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+                let t = timeline.date.timeIntervalSinceReferenceDate
+                let pulse = 1.0 + sin(t * 2.4) * 0.035
+                VStack(spacing: 16) {
+                    SonaraBrandMark(theme: theme, size: 80)
+                        .scaleEffect(pulse)
+                    Text("Sonara")
+                        .font(.title2.bold())
+                        .foregroundStyle(.white)
+                    ProgressView()
+                        .tint(theme.accentColor)
+                        .padding(.top, 4)
+                }
             }
         }
     }
@@ -195,27 +200,10 @@ public struct PersonalMusicRootView: View {
                 // TAB 1: TRANG CHỦ
                 NavigationStack {
                     List {
-                        if let banner = player.statusBanner {
-                            Section {
-                                HStack {
-                                    Text(banner)
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(theme.accentColor)
-                                    Spacer()
-                                    Button {
-                                        player.statusBanner = nil
-                                    } label: {
-                                        Image(systemName: "xmark.circle.fill")
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-                            }
-                        }
-
                         if let handoff = player.remoteHandoffBanner {
                             Section {
                                 Button {
+                                    player.triggerHaptic(1)
                                     Task { await player.acceptHandoff(handoff, catalog: player.libraryTracks) }
                                 } label: {
                                     HStack(spacing: 12) {
@@ -251,7 +239,7 @@ public struct PersonalMusicRootView: View {
                                                     TrackArtworkThumb(
                                                         seed: mix.id + 23,
                                                         artworkURL: mix.coverUrl,
-                                                        size: 104,
+                                                        size: 108,
                                                         cornerRadius: 16,
                                                         iconName: "music.note.list"
                                                     )
@@ -263,9 +251,14 @@ public struct PersonalMusicRootView: View {
                                                         .font(.caption2)
                                                         .foregroundStyle(.secondary)
                                                 }
-                                                .frame(width: 104)
+                                                .frame(width: 108)
+                                                .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                                    content
+                                                        .scaleEffect(phase.isIdentity ? 1.0 : 0.94)
+                                                        .opacity(phase.isIdentity ? 1.0 : 0.84)
+                                                }
                                             }
-                                            .buttonStyle(.plain)
+                                            .buttonStyle(SonaraPressableButtonStyle(pressedScale: 0.96))
                                         }
                                     }
                                     .padding(.vertical, 4)
@@ -289,28 +282,58 @@ public struct PersonalMusicRootView: View {
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: 12) {
                                         ForEach(favoriteTracks.prefix(8)) { fav in
+                                            let isFavActive = player.currentTrack?.id == fav.id
                                             Button {
+                                                player.triggerHaptic(0)
                                                 Task { await player.play(track: fav, in: favoriteTracks) }
                                             } label: {
                                                 VStack(alignment: .leading, spacing: 6) {
-                                                    TrackArtworkThumb(
-                                                        seed: fav.id,
-                                                        artworkURL: fav.artworkUrl,
-                                                        size: 112,
-                                                        cornerRadius: 16
-                                                    )
+                                                    ZStack(alignment: .bottomTrailing) {
+                                                        TrackArtworkThumb(
+                                                            seed: fav.id,
+                                                            artworkURL: fav.artworkUrl,
+                                                            size: 114,
+                                                            cornerRadius: 16
+                                                        )
+                                                        Group {
+                                                            if isFavActive && player.isPlaying {
+                                                                LiveAudioWaveView(
+                                                                    isPlaying: true,
+                                                                    color: .white,
+                                                                    barCount: 3,
+                                                                    height: 11,
+                                                                    barWidth: 2.2,
+                                                                    spacing: 1.8
+                                                                )
+                                                                .padding(7)
+                                                                .background(theme.accentColor, in: Circle())
+                                                            } else {
+                                                                Image(systemName: "play.fill")
+                                                                    .font(.system(size: 10, weight: .bold))
+                                                                    .foregroundStyle(.white)
+                                                                    .padding(7)
+                                                                    .background(.ultraThinMaterial, in: Circle())
+                                                            }
+                                                        }
+                                                        .padding(7)
+                                                    }
                                                     Text(fav.title)
                                                         .font(.caption.weight(.semibold))
-                                                        .foregroundStyle(.primary)
+                                                        .foregroundStyle(isFavActive ? theme.accentColor : .primary)
                                                         .lineLimit(1)
                                                     Text(fav.artistSubtitle)
                                                         .font(.caption2)
                                                         .foregroundStyle(.secondary)
                                                         .lineLimit(1)
                                                 }
-                                                .frame(width: 112)
+                                                .frame(width: 114)
+                                                .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                                    content
+                                                        .scaleEffect(phase.isIdentity ? 1.0 : 0.94)
+                                                        .opacity(phase.isIdentity ? 1.0 : 0.84)
+                                                }
                                             }
-                                            .buttonStyle(.plain)
+                                            .buttonStyle(SonaraPressableButtonStyle(pressedScale: 0.96))
                                         }
                                     }
                                     .padding(.vertical, 4)
@@ -558,7 +581,10 @@ public struct PersonalMusicRootView: View {
                         Section("Giao diện & Chủ đề") {
                             ForEach(AppTheme.allCases) { item in
                                 Button {
-                                    player.selectTheme(item.rawValue)
+                                    player.triggerHaptic(0)
+                                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                                        player.selectTheme(item.rawValue)
+                                    }
                                 } label: {
                                     HStack(spacing: 12) {
                                         ZStack {
@@ -567,7 +593,10 @@ public struct PersonalMusicRootView: View {
                                                 .frame(width: 34, height: 34)
                                                 .overlay(
                                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                        .stroke(.secondary.opacity(0.3), lineWidth: 1)
+                                                        .stroke(
+                                                            item == theme ? item.accentColor : .secondary.opacity(0.3),
+                                                            lineWidth: item == theme ? 1.5 : 1
+                                                        )
                                                 )
                                             Circle()
                                                 .fill(item.accentColor)
@@ -585,6 +614,7 @@ public struct PersonalMusicRootView: View {
                                         if item == theme {
                                             Image(systemName: "checkmark.circle.fill")
                                                 .foregroundStyle(theme.accentColor)
+                                                .transition(.scale.combined(with: .opacity))
                                         }
                                     }
                                 }
@@ -671,9 +701,10 @@ public struct PersonalMusicRootView: View {
                 }
             }
 
-            // Sleek Floating Mini-Player Bar with Real Artwork & Live Animated Audio Wave
+            // Sleek Floating Mini-Player Bar with Real Artwork, Swipe-to-Skip & Symbol Effects
             if let active = player.currentTrack {
                 Button {
+                    player.triggerHaptic(0)
                     player.isPlayerSheetPresented = true
                 } label: {
                     VStack(spacing: 0) {
@@ -681,10 +712,12 @@ public struct PersonalMusicRootView: View {
                             TrackArtworkThumb(
                                 seed: active.id,
                                 artworkURL: active.artworkUrl,
-                                size: 42,
+                                size: 44,
                                 cornerRadius: 10
                             )
-                            .scaleEffect(player.isPlaying ? 1.0 : 0.95)
+                            .id("mini-art-\(active.id)")
+                            .transition(.opacity.combined(with: .scale(scale: 0.92)))
+                            .scaleEffect(player.isPlaying ? 1.0 : 0.94)
                             .animation(.spring(response: 0.4, dampingFraction: 0.72), value: player.isPlaying)
 
                             VStack(alignment: .leading, spacing: 2) {
@@ -709,6 +742,8 @@ public struct PersonalMusicRootView: View {
                                     }
                                 }
                             }
+                            .id("mini-meta-\(active.id)")
+                            .transition(.opacity)
                             Spacer(minLength: 4)
 
                             LiveAudioWaveView(
@@ -722,22 +757,25 @@ public struct PersonalMusicRootView: View {
                             .padding(.trailing, 2)
 
                             Button {
+                                player.triggerHaptic(0)
                                 player.togglePlayPause()
                             } label: {
                                 Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                                     .font(.title3)
+                                    .contentTransition(.symbolEffect(.replace))
                                     .padding(6)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(SonaraPressableButtonStyle(pressedScale: 0.86))
 
                             Button {
+                                player.triggerHaptic(0)
                                 Task { await player.skipToNext() }
                             } label: {
                                 Image(systemName: "forward.fill")
                                     .font(.subheadline)
                                     .padding(6)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(SonaraPressableButtonStyle(pressedScale: 0.86))
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
@@ -751,6 +789,7 @@ public struct PersonalMusicRootView: View {
                                 Rectangle()
                                     .fill(theme.accentColor)
                                     .frame(width: geo.size.width * ratio)
+                                    .animation(.linear(duration: 0.45), value: ratio)
                             }
                         }
                         .frame(height: 2.5)
@@ -760,21 +799,48 @@ public struct PersonalMusicRootView: View {
                     .overlay(
                         RoundedRectangle(cornerRadius: 16, style: .continuous)
                             .stroke(
-                                player.isPlaying ? theme.accentColor.opacity(0.38) : Color.secondary.opacity(0.18),
+                                player.isPlaying ? theme.accentColor.opacity(0.42) : Color.secondary.opacity(0.18),
                                 lineWidth: 1
                             )
                     )
                     .shadow(
-                        color: player.isPlaying ? theme.accentColor.opacity(0.22) : .black.opacity(0.2),
-                        radius: 16,
+                        color: player.isPlaying ? theme.accentColor.opacity(0.24) : .black.opacity(0.22),
+                        radius: 18,
                         y: 6
                     )
                     .padding(.horizontal, 12)
                     .padding(.bottom, 56)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SonaraPressableButtonStyle(pressedScale: 0.985))
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 30)
+                        .onEnded { value in
+                            guard abs(value.translation.width) > abs(value.translation.height) * 1.4 else { return }
+                            if value.translation.width < -36 {
+                                player.triggerHaptic(0)
+                                Task { await player.skipToNext() }
+                            } else if value.translation.width > 36 {
+                                player.triggerHaptic(0)
+                                Task { await player.skipToPrevious() }
+                            }
+                        }
+                )
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: player.currentTrack?.id)
+        .overlay(alignment: .top) {
+            if let banner = player.statusBanner {
+                SonaraFloatingToast(message: banner, accentColor: theme.accentColor) {
+                    withAnimation(.spring(response: 0.28, dampingFraction: 0.85)) {
+                        player.statusBanner = nil
+                    }
+                }
+                .padding(.top, 8)
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.34, dampingFraction: 0.82), value: player.statusBanner)
         .sheet(isPresented: $player.isPlayerSheetPresented) {
             NowPlayingFullSheet(player: player)
         }
@@ -904,8 +970,10 @@ public struct PersonalMusicRootView: View {
         let isCurrent = player.currentTrack?.id == track.id
         let isReady = track.status == "ready" || player.downloadedTrackIds.contains(track.id)
         let downloadPct = player.downloadingProgress[track.id]
+        let manualPlaylists = player.playlists.filter { !($0.isAiManaged ?? false) }
 
         return Button {
+            player.triggerHaptic(0)
             Task { await player.play(track: track, in: queue) }
         } label: {
             HStack(spacing: 12) {
@@ -915,6 +983,8 @@ public struct PersonalMusicRootView: View {
                     size: 46,
                     cornerRadius: 10
                 )
+                .scaleEffect(isCurrent && player.isPlaying ? 1.03 : 1.0)
+                .animation(.spring(response: 0.35, dampingFraction: 0.72), value: isCurrent && player.isPlaying)
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(track.title)
@@ -948,18 +1018,21 @@ public struct PersonalMusicRootView: View {
                         barWidth: 2.4,
                         spacing: 2.0
                     )
+                    .transition(.scale.combined(with: .opacity))
                 }
 
                 if track.isFavorite {
                     Image(systemName: "heart.fill")
                         .font(.caption2)
                         .foregroundStyle(theme.accentColor)
+                        .transition(.scale.combined(with: .opacity))
                 }
 
                 if let pct = downloadPct {
                     Text("\(Int(pct * 100))%")
                         .font(.caption2.monospacedDigit().weight(.semibold))
                         .foregroundStyle(theme.accentColor)
+                        .contentTransition(.numericText())
                 } else if player.downloadedTrackIds.contains(track.id) {
                     Image(systemName: "arrow.down.circle.fill")
                         .font(.caption)
@@ -967,10 +1040,13 @@ public struct PersonalMusicRootView: View {
                 }
             }
             .opacity(isReady ? 1.0 : 0.65)
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: track.isFavorite)
+            .animation(.spring(response: 0.3, dampingFraction: 0.8), value: isCurrent)
         }
         .foregroundStyle(.primary)
         .contextMenu {
             Button {
+                player.triggerHaptic(1)
                 Task { await player.toggleFavorite(for: track) }
             } label: {
                 Label(
@@ -981,12 +1057,14 @@ public struct PersonalMusicRootView: View {
 
             if isReady {
                 Button {
+                    player.triggerHaptic(0)
                     Task { await player.playSimilarRadio(for: track) }
                 } label: {
                     Label("Phát nhạc tương tự", systemImage: "dot.radiowaves.left.and.right")
                 }
 
                 Button {
+                    player.triggerHaptic(0)
                     Task { await player.toggleOfflineDownload(for: track) }
                 } label: {
                     Label(
@@ -1008,10 +1086,11 @@ public struct PersonalMusicRootView: View {
                 Label("Đổi tên bài hát", systemImage: "pencil")
             }
 
-            if !player.playlists.isEmpty {
+            if !manualPlaylists.isEmpty {
                 Menu {
-                    ForEach(player.playlists) { pl in
+                    ForEach(manualPlaylists) { pl in
                         Button(pl.title) {
+                            player.triggerHaptic(0)
                             Task { await player.addTrack(track, to: pl) }
                         }
                     }
@@ -1035,6 +1114,18 @@ public struct PersonalMusicRootView: View {
             } label: {
                 Label("Xoá bài hát vĩnh viễn", systemImage: "trash")
             }
+        }
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button {
+                player.triggerHaptic(1)
+                Task { await player.toggleFavorite(for: track) }
+            } label: {
+                Label(
+                    track.isFavorite ? "Bỏ thích" : "Thích",
+                    systemImage: track.isFavorite ? "heart.slash.fill" : "heart.fill"
+                )
+            }
+            .tint(theme.accentColor)
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             if let playlistId = insidePlaylistId {

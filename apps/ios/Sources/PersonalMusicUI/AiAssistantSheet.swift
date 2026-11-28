@@ -3,8 +3,8 @@ import MusicAPI
 import SwiftUI
 
 /// Minimal, calm Native iOS 18+ Personal Music Assistant Sheet:
-/// 1) Pending approval inbox (only when there are suggestions) + 1-tap refresh
-/// 2) Find & add new music by Artist / Composer / Mood with 1-tap Approve
+/// 1) High-precision library hygiene inbox (max 3 visible by default, Before -> After / Keep vs Delete)
+/// 2) Find & add new music with instant unaccented DB Auto-Suggestion & candidate artwork thumbnails
 public struct AiAssistantSheet: View {
     @Bindable private var player: PlaybackController
 
@@ -27,6 +27,7 @@ public struct AiAssistantSheet: View {
                             .foregroundStyle(.secondary)
                     }
                     Button {
+                        player.triggerHaptic(0)
                         Task {
                             await player.runAiDailyCurator()
                             await player.runAiCollectionComplete()
@@ -86,6 +87,7 @@ public struct AiAssistantSheet: View {
 
                                 HStack(spacing: 10) {
                                     Button(isDup ? "Xoá bản trùng" : "Đồng ý") {
+                                        player.triggerHaptic(1)
                                         Task { await player.resolveAiAction(action, apply: true) }
                                     }
                                     .buttonStyle(.borderedProminent)
@@ -93,6 +95,7 @@ public struct AiAssistantSheet: View {
                                     .tint(isDup ? .red : theme.accentColor)
 
                                     Button("Bỏ qua") {
+                                        player.triggerHaptic(0)
                                         Task { await player.resolveAiAction(action, apply: false) }
                                     }
                                     .buttonStyle(.bordered)
@@ -104,7 +107,9 @@ public struct AiAssistantSheet: View {
 
                         if actions.count > 3 {
                             Button(player.showAllPendingAiActions ? "Thu gọn" : "Xem thêm \(actions.count - 3) mục nữa") {
-                                player.showAllPendingAiActions.toggle()
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.84)) {
+                                    player.showAllPendingAiActions.toggle()
+                                }
                             }
                             .font(.caption.weight(.semibold))
                         }
@@ -112,6 +117,7 @@ public struct AiAssistantSheet: View {
                         HStack(spacing: 12) {
                             if renameCount >= 2 {
                                 Button("Duyệt đổi tên (\(renameCount))") {
+                                    player.triggerHaptic(1)
                                     Task { await player.resolveAiActionsBatch(mode: "apply_safe") }
                                 }
                                 .font(.caption.weight(.semibold))
@@ -119,6 +125,7 @@ public struct AiAssistantSheet: View {
                             }
                             Spacer()
                             Button("Bỏ qua hết") {
+                                player.triggerHaptic(0)
                                 Task { await player.resolveAiActionsBatch(mode: "dismiss_all") }
                             }
                             .font(.caption)
@@ -133,7 +140,19 @@ public struct AiAssistantSheet: View {
                 Section("Tìm & thêm nhạc mới") {
                     HStack(spacing: 8) {
                         TextField("Gõ tên ca sĩ, nhạc sĩ hoặc chủ đề...", text: $player.discoverySeedInput)
+                        if !player.discoverySeedInput.isEmpty {
+                            Button {
+                                withAnimation(.easeOut(duration: 0.16)) {
+                                    player.discoverySeedInput = ""
+                                }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
                         Button {
+                            player.triggerHaptic(0)
                             Task { await player.runAiDiscovery() }
                         } label: {
                             if player.isRunningAiJob {
@@ -160,6 +179,7 @@ public struct AiAssistantSheet: View {
 
                         ForEach(Array(matched)) { seed in
                             Button {
+                                player.triggerHaptic(0)
                                 Task {
                                     await player.runAiDiscovery(
                                         seedType: seed.seedType,
@@ -187,13 +207,14 @@ public struct AiAssistantSheet: View {
                                         .foregroundStyle(.secondary)
                                 }
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(SonaraPressableButtonStyle(pressedScale: 0.98))
                         }
                     } else if !allCatalogSeeds.isEmpty {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(Array(allCatalogSeeds.prefix(10))) { seed in
                                     Button {
+                                        player.triggerHaptic(0)
                                         Task {
                                             await player.runAiDiscovery(
                                                 seedType: seed.seedType,
@@ -208,7 +229,7 @@ public struct AiAssistantSheet: View {
                                             .background(theme.accentColor.opacity(0.14), in: Capsule())
                                             .foregroundStyle(theme.accentColor)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(SonaraPressableButtonStyle(pressedScale: 0.94))
                                     .disabled(player.isRunningAiJob)
                                 }
                             }
@@ -220,18 +241,32 @@ public struct AiAssistantSheet: View {
                 if !player.aiDiscoveryItems.isEmpty {
                     Section("Chờ thêm vào thư viện (\(player.aiDiscoveryItems.count))") {
                         ForEach(player.aiDiscoveryItems) { item in
+                            let cand = item.candidates.first
                             HStack(spacing: 12) {
+                                TrackArtworkThumb(
+                                    seed: item.id,
+                                    artworkURL: cand?.thumbnailUrl,
+                                    size: 44,
+                                    cornerRadius: 10
+                                )
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(item.title)
                                         .font(.subheadline.weight(.semibold))
                                         .lineLimit(1)
-                                    Text(item.artistName)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                                    HStack(spacing: 4) {
+                                        Text(item.artistName)
+                                            .lineLimit(1)
+                                        if let sec = cand?.durationSec, sec > 0 {
+                                            Text("· \(sec / 60):\(String(format: "%02d", sec % 60))")
+                                                .monospacedDigit()
+                                        }
+                                    }
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 Button {
+                                    player.triggerHaptic(1)
                                     Task { await player.approveAiDiscoveryItem(item) }
                                 } label: {
                                     Text("Thêm")
@@ -242,19 +277,24 @@ public struct AiAssistantSheet: View {
                                 .tint(theme.accentColor)
 
                                 Button {
+                                    player.triggerHaptic(0)
                                     Task { await player.dismissAiDiscoveryItem(item) }
                                 } label: {
                                     Image(systemName: "xmark")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
+                                        .padding(6)
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(SonaraPressableButtonStyle(pressedScale: 0.88))
                             }
                             .padding(.vertical, 2)
                         }
                     }
                 }
             }
+            .animation(.spring(response: 0.34, dampingFraction: 0.84), value: player.discoverySeedInput)
+            .animation(.spring(response: 0.34, dampingFraction: 0.84), value: player.aiDiscoveryItems.count)
+            .animation(.spring(response: 0.34, dampingFraction: 0.84), value: player.aiOverview?.pendingActions.count ?? 0)
             .navigationTitle("Trợ lý")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -276,6 +316,9 @@ public struct AiAssistantSheet: View {
         }
         .tint(theme.accentColor)
         .preferredColorScheme(theme.colorScheme)
+        #if os(iOS)
+        .presentationCornerRadius(30)
+        #endif
     }
 
     private func seedKindLabel(_ kind: String) -> String {

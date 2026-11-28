@@ -125,18 +125,94 @@ public struct TrackArtworkThumb: View {
                 .foregroundStyle(.white.opacity(0.92))
 
             if let artworkURL, let url = URL(string: artworkURL) {
-                AsyncImage(url: url) { phase in
+                AsyncImage(
+                    url: url,
+                    transaction: Transaction(animation: .easeInOut(duration: 0.28))
+                ) { phase in
                     if case let .success(image) = phase {
                         image
                             .resizable()
                             .scaledToFill()
+                            .transition(.opacity)
                     }
                 }
             }
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .shadow(color: pair.0.opacity(0.25), radius: size * 0.14, y: 3)
+        .overlay(
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [.white.opacity(0.22), .white.opacity(0.04)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.75
+                )
+        )
+        .shadow(color: pair.0.opacity(0.26), radius: size * 0.14, y: 4)
+    }
+}
+
+/// Tactile Apple Music-style spring button feedback without needing `@State` macros.
+public struct SonaraPressableButtonStyle: ButtonStyle {
+    public var pressedScale: CGFloat
+
+    public init(pressedScale: CGFloat = 0.95) {
+        self.pressedScale = pressedScale
+    }
+
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? pressedScale : 1.0)
+            .opacity(configuration.isPressed ? 0.88 : 1.0)
+            .animation(.spring(response: 0.22, dampingFraction: 0.72), value: configuration.isPressed)
+    }
+}
+
+/// Frosted floating status pill inspired by iOS 18 Dynamic Island / Apple Music feedback toasts.
+public struct SonaraFloatingToast: View {
+    public let message: String
+    public let accentColor: Color
+    public let onDismiss: () -> Void
+
+    public init(message: String, accentColor: Color, onDismiss: @escaping () -> Void) {
+        self.message = message
+        self.accentColor = accentColor
+        self.onDismiss = onDismiss
+    }
+
+    public var body: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(accentColor)
+                .frame(width: 8, height: 8)
+            Text(message)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+            Spacer(minLength: 4)
+            Button {
+                onDismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .padding(5)
+                    .background(Color.secondary.opacity(0.14), in: Circle())
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(accentColor.opacity(0.28), lineWidth: 0.8)
+        )
+        .shadow(color: .black.opacity(0.24), radius: 14, y: 6)
+        .padding(.horizontal, 16)
     }
 }
 
