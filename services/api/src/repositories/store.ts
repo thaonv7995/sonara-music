@@ -1,0 +1,1486 @@
+import {
+  getCompatibleCamelotKeys,
+  normalizeSearchText,
+  parseLrc,
+  scoreHarmonicTransition,
+} from '@music/audio-core';
+import {
+  type Database,
+  type SmartPlaylistRulesJson,
+  type UserPreferencesJson,
+  favorites,
+  mixSegments,
+  mixes,
+  playHistory,
+  playbackSessions,
+  playlistTracks,
+  playlists,
+  refreshTokens,
+  smartPlaylists,
+  trackAudioFeatures,
+  trackLyrics,
+  tracks,
+  users,
+} from '@music/db';
+import { and, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
+
+export interface UserEntity {
+  id: number;
+  email: string;
+  username: string;
+  passwordHash: string;
+  displayName: string | null;
+  avatarKey: string | null;
+  role: 'admin' | 'member';
+  isActive: boolean;
+  storageQuotaBytes: number;
+  preferences: UserPreferencesJson;
+  createdAt: Date;
+}
+
+export interface TrackRecord {
+  id: number;
+  ownerId: number;
+  visibility: 'private' | 'shared' | 'public_link';
+  title: string;
+  searchNormalized: string;
+  releaseYear: number | null;
+  durationMs: number | null;
+  status: 'uploading' | 'queued' | 'processing' | 'ready' | 'failed';
+  analysisStatus: 'pending' | 'processing' | 'done' | 'skipped' | 'failed';
+  sourceType: 'upload' | 'youtube' | 'youtube_music' | 'soundcloud' | 'bandcamp' | 'external';
+  sourceUrl: string | null;
+  sourceRef: string | null;
+  contentHashSha256: string | null;
+  fileSizeBytes: number | null;
+  masterKey: string | null;
+  hlsCmafMasterKey: string | null;
+  losslessKey: string | null;
+  artworkKey: string | null;
+  blurhash: string | null;
+  isGaplessAlbum: boolean;
+  artists: Array<{ id: number; name: string; role: string }>;
+  genres: string[];
+  audioFeatures: {
+    bpm: number | null;
+    musicalKey: string | null;
+    camelotKey: string | null;
+    loudnessLufs: number | null;
+    energy: number | null;
+    introEndSec: number | null;
+    outroStartSec: number | null;
+    waveformKey: string | null;
+    stemsPrefixKey: string | null;
+  } | null;
+  hasSyncedLyrics: boolean;
+  isFavorite: boolean;
+  createdAt: Date;
+}
+
+export interface ListTracksFilter {
+  viewerUserId?: number | null;
+  query?: string;
+  minBpm?: number;
+  maxBpm?: number;
+  camelotKey?: string;
+  onlyMine?: boolean;
+  page: number;
+  limit: number;
+}
+
+export interface MusicRepository {
+  // Users & Tokens
+  createUser(input: {
+    email: string;
+    username: string;
+    passwordHash: string;
+    displayName?: string;
+  }): Promise<UserEntity>;
+  findUserByLogin(emailOrUsername: string): Promise<UserEntity | null>;
+  findUserById(userId: number): Promise<UserEntity | null>;
+  updateUserProfile(
+    userId: number,
+    patch: { displayName?: string; preferences?: UserPreferencesJson },
+  ): Promise<UserEntity | null>;
+  saveRefreshToken(input: {
+    userId: number;
+    tokenHash: string;
+    deviceName?: string;
+    clientPlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
+    ipAddress?: string;
+    expiresAt: Date;
+  }): Promise<void>;
+  consumeRefreshToken(tokenHash: string): Promise<{
+    userId: number;
+    clientPlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
+    deviceName: string | null;
+  } | null>;
+  revokeRefreshToken(tokenHash: string): Promise<void>;
+
+  // Tracks & Deduplicated Ingest
+  findTrackByContentHash(sha256: string, viewerUserId: number): Promise<TrackRecord | null>;
+  findTrackBySourceRef(sourceRef: string, viewerUserId: number): Promise<TrackRecord | null>;
+  createTrack(input: {
+    ownerId: number;
+    visibility: 'private' | 'shared' | 'public_link';
+    title: string;
+    status: 'uploading' | 'queued' | 'ready';
+    sourceType: 'upload' | 'youtube' | 'youtube_music' | 'soundcloud' | 'bandcamp' | 'external';
+    sourceUrl?: string | null;
+    sourceRef?: string | null;
+    contentHashSha256?: string | null;
+    fileSizeBytes?: number | null;
+    masterKey?: string | null;
+    hlsCmafMasterKey?: string | null;
+    losslessKey?: string | null;
+    bpm?: number | null;
+    camelotKey?: string | null;
+    energy?: number | null;
+  }): Promise<TrackRecord>;
+  markTrackQueuedAfterUpload(
+    trackId: number,
+    ownerId: number,
+    objectKey: string,
+  ): Promise<TrackRecord | null>;
+  getTrackForViewer(trackId: number, viewerUserId?: number | null): Promise<TrackRecord | null>;
+  listTracks(filter: ListTracksFilter): Promise<{ items: TrackRecord[]; total: number }>;
+  getTrackRadio(
+    trackId: number,
+    viewerUserId: number | null,
+    limit: number,
+  ): Promise<TrackRecord[]>;
+
+  // Synced Lyrics
+  getLyrics(
+    trackId: number,
+    language?: string,
+  ): Promise<{
+    trackId: number;
+    language: string;
+    isSynced: boolean;
+    source: 'embedded' | 'lrclib' | 'whisper' | 'manual';
+    plainText: string | null;
+    lrcContent: string | null;
+    updatedAt: Date;
+  } | null>;
+  upsertLyrics(input: {
+    trackId: number;
+    language: string;
+    lrcContent?: string;
+    plainText?: string;
+    source: 'embedded' | 'lrclib' | 'whisper' | 'manual';
+  }): Promise<{
+    trackId: number;
+    language: string;
+    isSynced: boolean;
+    source: 'embedded' | 'lrclib' | 'whisper' | 'manual';
+    plainText: string | null;
+    lrcContent: string | null;
+    updatedAt: Date;
+  }>;
+
+  // Playlists & Smart Playlists (Multi-user scoped)
+  createPlaylist(input: {
+    ownerId: number;
+    title: string;
+    description?: string;
+    visibility: 'private' | 'shared' | 'public_link';
+  }): Promise<{
+    id: number;
+    ownerId: number;
+    visibility: 'private' | 'shared' | 'public_link';
+    title: string;
+    description: string | null;
+    trackIds: number[];
+    updatedAt: Date;
+  }>;
+  listPlaylistsForViewer(viewerUserId?: number | null): Promise<
+    Array<{
+      id: number;
+      ownerId: number;
+      visibility: 'private' | 'shared' | 'public_link';
+      title: string;
+      description: string | null;
+      trackCount: number;
+      updatedAt: Date;
+    }>
+  >;
+  addTrackToPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean>;
+  createSmartPlaylist(input: {
+    ownerId: number;
+    title: string;
+    description?: string;
+    rules: SmartPlaylistRulesJson;
+  }): Promise<{ id: number; title: string; tracks: TrackRecord[] }>;
+
+  // Personal Library: Favorites, History & Cross-Device Session Sync
+  addFavorite(userId: number, trackId: number): Promise<void>;
+  removeFavorite(userId: number, trackId: number): Promise<void>;
+  listFavorites(userId: number): Promise<TrackRecord[]>;
+  recordPlayEvent(input: {
+    userId: number;
+    trackId: number;
+    durationPlayedMs: number;
+    completed: boolean;
+    clientPlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
+  }): Promise<void>;
+  getPlaybackSession(userId: number): Promise<{
+    userId: number;
+    currentTrackId: number | null;
+    positionMs: number;
+    isPlaying: boolean;
+    repeatMode: 'off' | 'all' | 'one';
+    shuffleEnabled: boolean;
+    queueTrackIds: number[];
+    activeDeviceId: string | null;
+    activeDeviceName: string | null;
+    activePlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
+    updatedAt: Date;
+  }>;
+  upsertPlaybackSession(input: {
+    userId: number;
+    currentTrackId: number | null;
+    positionMs: number;
+    isPlaying: boolean;
+    repeatMode: 'off' | 'all' | 'one';
+    shuffleEnabled: boolean;
+    queueTrackIds: number[];
+    deviceId: string;
+    deviceName: string;
+    platform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
+  }): Promise<{
+    userId: number;
+    currentTrackId: number | null;
+    positionMs: number;
+    isPlaying: boolean;
+    repeatMode: 'off' | 'all' | 'one';
+    shuffleEnabled: boolean;
+    queueTrackIds: number[];
+    activeDeviceId: string | null;
+    activeDeviceName: string | null;
+    activePlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
+    updatedAt: Date;
+  }>;
+
+  // DJ Auto-Mix
+  createMix(input: {
+    ownerId: number;
+    title: string;
+    mixType: 'manual' | 'auto' | 'stem_ai';
+    energyFlow: 'consistent' | 'progressive' | 'peak_time';
+    targetBpm: number | null;
+    trackIds: number[];
+  }): Promise<{
+    id: number;
+    ownerId: number;
+    title: string;
+    mixType: 'manual' | 'auto' | 'stem_ai';
+    status: 'queued' | 'processing' | 'ready' | 'failed';
+    progressPercent: number;
+    targetBpm: number | null;
+    energyFlow: 'consistent' | 'progressive' | 'peak_time';
+    durationMs: number | null;
+    trackIds: number[];
+    createdAt: Date;
+  }>;
+  listMixes(ownerId: number): Promise<
+    Array<{
+      id: number;
+      ownerId: number;
+      title: string;
+      mixType: 'manual' | 'auto' | 'stem_ai';
+      status: 'queued' | 'processing' | 'ready' | 'failed';
+      progressPercent: number;
+      targetBpm: number | null;
+      energyFlow: 'consistent' | 'progressive' | 'peak_time';
+      durationMs: number | null;
+      trackIds: number[];
+      createdAt: Date;
+    }>
+  >;
+}
+
+/**
+ * Production PostgreSQL 17 + Drizzle ORM + pgvector Repository
+ */
+export class DrizzleMusicRepository implements MusicRepository {
+  constructor(private readonly db: Database) {}
+
+  async createUser(input: {
+    email: string;
+    username: string;
+    passwordHash: string;
+    displayName?: string;
+  }): Promise<UserEntity> {
+    const [created] = await this.db
+      .insert(users)
+      .values({
+        email: input.email.toLowerCase(),
+        username: input.username,
+        passwordHash: input.passwordHash,
+        displayName: input.displayName ?? null,
+      })
+      .returning();
+    if (!created) throw new Error('Failed to insert user');
+    return created;
+  }
+
+  async findUserByLogin(emailOrUsername: string): Promise<UserEntity | null> {
+    const lowered = emailOrUsername.toLowerCase();
+    const [user] = await this.db
+      .select()
+      .from(users)
+      .where(or(eq(users.email, lowered), eq(users.username, emailOrUsername)))
+      .limit(1);
+    return user ?? null;
+  }
+
+  async findUserById(userId: number): Promise<UserEntity | null> {
+    const [user] = await this.db.select().from(users).where(eq(users.id, userId)).limit(1);
+    return user ?? null;
+  }
+
+  async updateUserProfile(
+    userId: number,
+    patch: { displayName?: string; preferences?: UserPreferencesJson },
+  ): Promise<UserEntity | null> {
+    const existing = await this.findUserById(userId);
+    if (!existing) return null;
+    const [updated] = await this.db
+      .update(users)
+      .set({
+        displayName: patch.displayName !== undefined ? patch.displayName : existing.displayName,
+        preferences: patch.preferences
+          ? { ...existing.preferences, ...patch.preferences }
+          : existing.preferences,
+        updatedAt: new Date(),
+      })
+      .where(eq(users.id, userId))
+      .returning();
+    return updated ?? null;
+  }
+
+  async saveRefreshToken(input: {
+    userId: number;
+    tokenHash: string;
+    deviceName?: string;
+    clientPlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
+    ipAddress?: string;
+    expiresAt: Date;
+  }): Promise<void> {
+    await this.db.insert(refreshTokens).values({
+      userId: input.userId,
+      tokenHash: input.tokenHash,
+      deviceName: input.deviceName ?? null,
+      clientPlatform: input.clientPlatform,
+      ipAddress: input.ipAddress ?? null,
+      expiresAt: input.expiresAt,
+    });
+  }
+
+  async consumeRefreshToken(tokenHash: string) {
+    const [row] = await this.db
+      .select()
+      .from(refreshTokens)
+      .where(eq(refreshTokens.tokenHash, tokenHash))
+      .limit(1);
+    if (!row || row.revokedAt || row.expiresAt.getTime() < Date.now()) {
+      return null;
+    }
+    await this.db
+      .update(refreshTokens)
+      .set({ revokedAt: new Date() })
+      .where(eq(refreshTokens.id, row.id));
+    return {
+      userId: row.userId,
+      clientPlatform: row.clientPlatform,
+      deviceName: row.deviceName,
+    };
+  }
+
+  async revokeRefreshToken(tokenHash: string): Promise<void> {
+    await this.db
+      .update(refreshTokens)
+      .set({ revokedAt: new Date() })
+      .where(eq(refreshTokens.tokenHash, tokenHash));
+  }
+
+  private async hydrateTracks(
+    rawTracks: Array<typeof tracks.$inferSelect>,
+    viewerUserId?: number | null,
+  ): Promise<TrackRecord[]> {
+    if (rawTracks.length === 0) return [];
+    const ids = rawTracks.map((t) => t.id);
+
+    const [featuresRows, lyricRows, favRows] = await Promise.all([
+      this.db.select().from(trackAudioFeatures).where(inArray(trackAudioFeatures.trackId, ids)),
+      this.db.select().from(trackLyrics).where(inArray(trackLyrics.trackId, ids)),
+      viewerUserId
+        ? this.db
+            .select()
+            .from(favorites)
+            .where(and(eq(favorites.userId, viewerUserId), inArray(favorites.trackId, ids)))
+        : Promise.resolve([]),
+    ]);
+
+    const featureMap = new Map(featuresRows.map((f) => [f.trackId, f]));
+    const syncedLyricSet = new Set(lyricRows.filter((l) => l.isSynced).map((l) => l.trackId));
+    const favSet = new Set(favRows.map((f) => f.trackId));
+
+    return rawTracks.map((t) => {
+      const af = featureMap.get(t.id);
+      return {
+        id: t.id,
+        ownerId: t.ownerId,
+        visibility: t.visibility,
+        title: t.title,
+        searchNormalized: t.searchNormalized,
+        releaseYear: t.releaseYear,
+        durationMs: t.durationMs,
+        status: t.status,
+        analysisStatus: t.analysisStatus,
+        sourceType: t.sourceType,
+        sourceUrl: t.sourceUrl,
+        sourceRef: t.sourceRef,
+        contentHashSha256: t.contentHashSha256,
+        fileSizeBytes: t.fileSizeBytes,
+        masterKey: t.masterKey,
+        hlsCmafMasterKey: t.hlsCmafMasterKey,
+        losslessKey: t.losslessKey,
+        artworkKey: t.artworkKey,
+        blurhash: t.blurhash,
+        isGaplessAlbum: false,
+        artists: [],
+        genres: [],
+        audioFeatures: af
+          ? {
+              bpm: af.bpm,
+              musicalKey: af.musicalKey,
+              camelotKey: af.camelotKey,
+              loudnessLufs: af.loudnessLufs,
+              energy: af.energy,
+              introEndSec: af.introEndSec,
+              outroStartSec: af.outroStartSec,
+              waveformKey: af.waveformKey,
+              stemsPrefixKey: af.stemsPrefixKey,
+            }
+          : null,
+        hasSyncedLyrics: syncedLyricSet.has(t.id),
+        isFavorite: favSet.has(t.id),
+        createdAt: t.createdAt,
+      };
+    });
+  }
+
+  async findTrackByContentHash(sha256: string, viewerUserId: number): Promise<TrackRecord | null> {
+    const rows = await this.db
+      .select()
+      .from(tracks)
+      .where(
+        and(
+          eq(tracks.contentHashSha256, sha256),
+          or(eq(tracks.ownerId, viewerUserId), eq(tracks.visibility, 'shared')),
+        ),
+      )
+      .limit(1);
+    const hydrated = await this.hydrateTracks(rows, viewerUserId);
+    return hydrated[0] ?? null;
+  }
+
+  async findTrackBySourceRef(sourceRef: string, viewerUserId: number): Promise<TrackRecord | null> {
+    const rows = await this.db
+      .select()
+      .from(tracks)
+      .where(
+        and(
+          eq(tracks.sourceRef, sourceRef),
+          or(eq(tracks.ownerId, viewerUserId), eq(tracks.visibility, 'shared')),
+        ),
+      )
+      .limit(1);
+    const hydrated = await this.hydrateTracks(rows, viewerUserId);
+    return hydrated[0] ?? null;
+  }
+
+  async createTrack(input: Parameters<MusicRepository['createTrack']>[0]): Promise<TrackRecord> {
+    const [inserted] = await this.db
+      .insert(tracks)
+      .values({
+        ownerId: input.ownerId,
+        visibility: input.visibility,
+        title: input.title,
+        searchNormalized: normalizeSearchText(input.title),
+        status: input.status,
+        sourceType: input.sourceType,
+        sourceUrl: input.sourceUrl ?? null,
+        sourceRef: input.sourceRef ?? null,
+        contentHashSha256: input.contentHashSha256 ?? null,
+        fileSizeBytes: input.fileSizeBytes ?? null,
+        masterKey: input.masterKey ?? null,
+        hlsCmafMasterKey: input.hlsCmafMasterKey ?? null,
+        losslessKey: input.losslessKey ?? null,
+      })
+      .returning();
+    if (!inserted) throw new Error('Failed to create track');
+
+    if (input.bpm || input.camelotKey || input.energy !== undefined) {
+      await this.db.insert(trackAudioFeatures).values({
+        trackId: inserted.id,
+        bpm: input.bpm ?? null,
+        camelotKey: input.camelotKey ?? null,
+        energy: input.energy ?? null,
+      });
+    }
+
+    const hydrated = await this.hydrateTracks([inserted], input.ownerId);
+    return hydrated[0]!;
+  }
+
+  async markTrackQueuedAfterUpload(
+    trackId: number,
+    ownerId: number,
+    objectKey: string,
+  ): Promise<TrackRecord | null> {
+    const [updated] = await this.db
+      .update(tracks)
+      .set({
+        masterKey: objectKey,
+        status: 'queued',
+        updatedAt: new Date(),
+      })
+      .where(and(eq(tracks.id, trackId), eq(tracks.ownerId, ownerId)))
+      .returning();
+    if (!updated) return null;
+    const hydrated = await this.hydrateTracks([updated], ownerId);
+    return hydrated[0] ?? null;
+  }
+
+  async getTrackForViewer(
+    trackId: number,
+    viewerUserId?: number | null,
+  ): Promise<TrackRecord | null> {
+    const [row] = await this.db.select().from(tracks).where(eq(tracks.id, trackId)).limit(1);
+    if (!row) return null;
+    if (row.visibility === 'private' && row.ownerId !== viewerUserId) {
+      return null;
+    }
+    const hydrated = await this.hydrateTracks([row], viewerUserId);
+    return hydrated[0] ?? null;
+  }
+
+  async listTracks(filter: ListTracksFilter): Promise<{ items: TrackRecord[]; total: number }> {
+    const conditions = [];
+    if (filter.onlyMine && filter.viewerUserId) {
+      conditions.push(eq(tracks.ownerId, filter.viewerUserId));
+    } else if (filter.viewerUserId) {
+      conditions.push(or(eq(tracks.ownerId, filter.viewerUserId), nePrivateCondition()));
+    } else {
+      conditions.push(nePrivateCondition());
+    }
+
+    if (filter.query) {
+      const norm = normalizeSearchText(filter.query);
+      if (norm) {
+        conditions.push(sql`${tracks.searchNormalized} LIKE ${`%${norm}%`}`);
+      }
+    }
+
+    const whereClause = and(...conditions);
+    const offset = (filter.page - 1) * filter.limit;
+
+    const [rows, countRows] = await Promise.all([
+      this.db
+        .select()
+        .from(tracks)
+        .where(whereClause)
+        .orderBy(desc(tracks.createdAt))
+        .limit(filter.limit)
+        .offset(offset),
+      this.db.select({ count: sql<number>`count(*)::int` }).from(tracks).where(whereClause),
+    ]);
+
+    let hydrated = await this.hydrateTracks(rows, filter.viewerUserId);
+    if (filter.minBpm !== undefined) {
+      hydrated = hydrated.filter((t) => (t.audioFeatures?.bpm ?? 0) >= filter.minBpm!);
+    }
+    if (filter.maxBpm !== undefined) {
+      hydrated = hydrated.filter((t) => (t.audioFeatures?.bpm ?? 999) <= filter.maxBpm!);
+    }
+    if (filter.camelotKey) {
+      hydrated = hydrated.filter((t) => t.audioFeatures?.camelotKey === filter.camelotKey);
+    }
+
+    return { items: hydrated, total: countRows[0]?.count ?? hydrated.length };
+  }
+
+  /**
+   * Uses PostgreSQL `pgvector` cosine distance (`<=>`) when an audio embedding exists,
+   * falling back to Camelot harmonic wheel + BPM proximity when pending analysis.
+   */
+  async getTrackRadio(
+    trackId: number,
+    viewerUserId: number | null,
+    limit: number,
+  ): Promise<TrackRecord[]> {
+    const seed = await this.getTrackForViewer(trackId, viewerUserId);
+    if (!seed) return [];
+
+    const [seedFeature] = await this.db
+      .select()
+      .from(trackAudioFeatures)
+      .where(eq(trackAudioFeatures.trackId, trackId))
+      .limit(1);
+
+    if (seedFeature?.embedding) {
+      const vectorLiteral = `[${seedFeature.embedding.join(',')}]`;
+      const similarIds = await this.db
+        .select({ trackId: trackAudioFeatures.trackId })
+        .from(trackAudioFeatures)
+        .where(
+          sql`${trackAudioFeatures.trackId} != ${trackId} AND ${trackAudioFeatures.embedding} IS NOT NULL`,
+        )
+        .orderBy(sql`${trackAudioFeatures.embedding} <=> ${vectorLiteral}::vector`)
+        .limit(limit);
+
+      if (similarIds.length > 0) {
+        const rows = await this.db
+          .select()
+          .from(tracks)
+          .where(
+            inArray(
+              tracks.id,
+              similarIds.map((s) => s.trackId),
+            ),
+          );
+        const visible = rows.filter(
+          (r) => r.visibility !== 'private' || r.ownerId === viewerUserId,
+        );
+        return this.hydrateTracks(visible, viewerUserId);
+      }
+    }
+
+    const { items } = await this.listTracks({ viewerUserId, page: 1, limit: 100 });
+    return items
+      .filter((t) => t.id !== trackId && t.status === 'ready')
+      .sort(
+        (a, b) =>
+          scoreHarmonicTransition(seed.audioFeatures ?? {}, b.audioFeatures ?? {}) -
+          scoreHarmonicTransition(seed.audioFeatures ?? {}, a.audioFeatures ?? {}),
+      )
+      .slice(0, limit);
+  }
+
+  async getLyrics(trackId: number, language = 'vi') {
+    const rows = await this.db.select().from(trackLyrics).where(eq(trackLyrics.trackId, trackId));
+    const exact = rows.find((r) => r.language === language) ?? rows[0];
+    return exact ?? null;
+  }
+
+  async upsertLyrics(input: {
+    trackId: number;
+    language: string;
+    lrcContent?: string;
+    plainText?: string;
+    source: 'embedded' | 'lrclib' | 'whisper' | 'manual';
+  }) {
+    const isSynced = Boolean(input.lrcContent && parseLrc(input.lrcContent).lines.length > 0);
+    const [row] = await this.db
+      .insert(trackLyrics)
+      .values({
+        trackId: input.trackId,
+        language: input.language,
+        isSynced,
+        lrcContent: input.lrcContent ?? null,
+        plainText: input.plainText ?? null,
+        source: input.source,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: [trackLyrics.trackId, trackLyrics.language],
+        set: {
+          isSynced,
+          lrcContent: input.lrcContent ?? null,
+          plainText: input.plainText ?? null,
+          source: input.source,
+          updatedAt: new Date(),
+        },
+      })
+      .returning();
+    return row!;
+  }
+
+  async createPlaylist(input: {
+    ownerId: number;
+    title: string;
+    description?: string;
+    visibility: 'private' | 'shared' | 'public_link';
+  }) {
+    const [created] = await this.db
+      .insert(playlists)
+      .values({
+        ownerId: input.ownerId,
+        visibility: input.visibility,
+        title: input.title,
+        searchNormalized: normalizeSearchText(input.title),
+        description: input.description ?? null,
+      })
+      .returning();
+    return {
+      id: created!.id,
+      ownerId: created!.ownerId,
+      visibility: created!.visibility,
+      title: created!.title,
+      description: created!.description,
+      trackIds: [],
+      updatedAt: created!.updatedAt,
+    };
+  }
+
+  async listPlaylistsForViewer(viewerUserId?: number | null) {
+    const cond = viewerUserId
+      ? or(eq(playlists.ownerId, viewerUserId), eq(playlists.visibility, 'shared'))
+      : eq(playlists.visibility, 'shared');
+    const rows = await this.db
+      .select()
+      .from(playlists)
+      .where(cond)
+      .orderBy(desc(playlists.updatedAt));
+
+    const counts = await Promise.all(
+      rows.map(async (p) => {
+        const [c] = await this.db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(playlistTracks)
+          .where(eq(playlistTracks.playlistId, p.id));
+        return {
+          id: p.id,
+          ownerId: p.ownerId,
+          visibility: p.visibility,
+          title: p.title,
+          description: p.description,
+          trackCount: c?.count ?? 0,
+          updatedAt: p.updatedAt,
+        };
+      }),
+    );
+    return counts;
+  }
+
+  async addTrackToPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean> {
+    const [playlist] = await this.db
+      .select()
+      .from(playlists)
+      .where(and(eq(playlists.id, playlistId), eq(playlists.ownerId, ownerId)))
+      .limit(1);
+    if (!playlist) return false;
+
+    const [maxPos] = await this.db
+      .select({ pos: sql<number>`COALESCE(MAX(${playlistTracks.position}), -1)::int` })
+      .from(playlistTracks)
+      .where(eq(playlistTracks.playlistId, playlistId));
+
+    await this.db
+      .insert(playlistTracks)
+      .values({
+        playlistId,
+        trackId,
+        position: (maxPos?.pos ?? -1) + 1,
+      })
+      .onConflictDoNothing();
+    return true;
+  }
+
+  async createSmartPlaylist(input: {
+    ownerId: number;
+    title: string;
+    description?: string;
+    rules: SmartPlaylistRulesJson;
+  }) {
+    const [created] = await this.db
+      .insert(smartPlaylists)
+      .values({
+        ownerId: input.ownerId,
+        title: input.title,
+        description: input.description ?? null,
+        rules: input.rules,
+      })
+      .returning();
+
+    const { items } = await this.listTracks({
+      viewerUserId: input.ownerId,
+      query: input.rules.query,
+      minBpm: input.rules.minBpm,
+      maxBpm: input.rules.maxBpm,
+      page: 1,
+      limit: input.rules.limit ?? 50,
+    });
+
+    const filtered = items.filter((t) => {
+      if (input.rules.onlyFavorites && !t.isFavorite) return false;
+      if (input.rules.camelotKeys?.length) {
+        if (
+          !t.audioFeatures?.camelotKey ||
+          !input.rules.camelotKeys.includes(t.audioFeatures.camelotKey)
+        ) {
+          return false;
+        }
+      }
+      if (
+        input.rules.minEnergy !== undefined &&
+        (t.audioFeatures?.energy ?? 0) < input.rules.minEnergy
+      ) {
+        return false;
+      }
+      if (
+        input.rules.maxEnergy !== undefined &&
+        (t.audioFeatures?.energy ?? 1) > input.rules.maxEnergy
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    return { id: created!.id, title: created!.title, tracks: filtered };
+  }
+
+  async addFavorite(userId: number, trackId: number): Promise<void> {
+    await this.db.insert(favorites).values({ userId, trackId }).onConflictDoNothing();
+  }
+
+  async removeFavorite(userId: number, trackId: number): Promise<void> {
+    await this.db
+      .delete(favorites)
+      .where(and(eq(favorites.userId, userId), eq(favorites.trackId, trackId)));
+  }
+
+  async listFavorites(userId: number): Promise<TrackRecord[]> {
+    const favRows = await this.db
+      .select()
+      .from(favorites)
+      .where(eq(favorites.userId, userId))
+      .orderBy(desc(favorites.favoritedAt));
+    if (favRows.length === 0) return [];
+    const rows = await this.db
+      .select()
+      .from(tracks)
+      .where(
+        inArray(
+          tracks.id,
+          favRows.map((f) => f.trackId),
+        ),
+      );
+    return this.hydrateTracks(rows, userId);
+  }
+
+  async recordPlayEvent(input: {
+    userId: number;
+    trackId: number;
+    durationPlayedMs: number;
+    completed: boolean;
+    clientPlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
+  }): Promise<void> {
+    await this.db.insert(playHistory).values(input);
+  }
+
+  async getPlaybackSession(userId: number) {
+    const [row] = await this.db
+      .select()
+      .from(playbackSessions)
+      .where(eq(playbackSessions.userId, userId))
+      .limit(1);
+    if (!row) {
+      return {
+        userId,
+        currentTrackId: null,
+        positionMs: 0,
+        isPlaying: false,
+        repeatMode: 'off' as const,
+        shuffleEnabled: false,
+        queueTrackIds: [],
+        activeDeviceId: null,
+        activeDeviceName: null,
+        activePlatform: 'ios' as const,
+        updatedAt: new Date(),
+      };
+    }
+    return row;
+  }
+
+  async upsertPlaybackSession(input: Parameters<MusicRepository['upsertPlaybackSession']>[0]) {
+    const now = new Date();
+    const [row] = await this.db
+      .insert(playbackSessions)
+      .values({
+        userId: input.userId,
+        currentTrackId: input.currentTrackId,
+        positionMs: input.positionMs,
+        isPlaying: input.isPlaying,
+        repeatMode: input.repeatMode,
+        shuffleEnabled: input.shuffleEnabled,
+        queueTrackIds: input.queueTrackIds,
+        activeDeviceId: input.deviceId,
+        activeDeviceName: input.deviceName,
+        activePlatform: input.platform,
+        updatedAt: now,
+      })
+      .onConflictDoUpdate({
+        target: playbackSessions.userId,
+        set: {
+          currentTrackId: input.currentTrackId,
+          positionMs: input.positionMs,
+          isPlaying: input.isPlaying,
+          repeatMode: input.repeatMode,
+          shuffleEnabled: input.shuffleEnabled,
+          queueTrackIds: input.queueTrackIds,
+          activeDeviceId: input.deviceId,
+          activeDeviceName: input.deviceName,
+          activePlatform: input.platform,
+          updatedAt: now,
+        },
+      })
+      .returning();
+    return row!;
+  }
+
+  async createMix(input: Parameters<MusicRepository['createMix']>[0]) {
+    const [created] = await this.db
+      .insert(mixes)
+      .values({
+        ownerId: input.ownerId,
+        title: input.title,
+        mixType: input.mixType,
+        energyFlow: input.energyFlow,
+        targetBpm: input.targetBpm,
+        status: 'queued',
+        progressPercent: 0,
+      })
+      .returning();
+
+    for (const [idx, trackId] of input.trackIds.entries()) {
+      await this.db.insert(mixSegments).values({
+        mixId: created!.id,
+        trackId,
+        position: idx,
+      });
+    }
+
+    return {
+      id: created!.id,
+      ownerId: created!.ownerId,
+      title: created!.title,
+      mixType: created!.mixType,
+      status: created!.status,
+      progressPercent: created!.progressPercent,
+      targetBpm: created!.targetBpm,
+      energyFlow: created!.energyFlow,
+      durationMs: created!.durationMs,
+      trackIds: input.trackIds,
+      createdAt: created!.createdAt,
+    };
+  }
+
+  async listMixes(ownerId: number) {
+    const rows = await this.db
+      .select()
+      .from(mixes)
+      .where(eq(mixes.ownerId, ownerId))
+      .orderBy(desc(mixes.createdAt));
+
+    return Promise.all(
+      rows.map(async (m) => {
+        const segs = await this.db
+          .select()
+          .from(mixSegments)
+          .where(eq(mixSegments.mixId, m.id))
+          .orderBy(mixSegments.position);
+        return {
+          id: m.id,
+          ownerId: m.ownerId,
+          title: m.title,
+          mixType: m.mixType,
+          status: m.status,
+          progressPercent: m.progressPercent,
+          targetBpm: m.targetBpm,
+          energyFlow: m.energyFlow,
+          durationMs: m.durationMs,
+          trackIds: segs.map((s) => s.trackId),
+          createdAt: m.createdAt,
+        };
+      }),
+    );
+  }
+}
+
+function nePrivateCondition() {
+  return or(eq(tracks.visibility, 'shared'), eq(tracks.visibility, 'public_link'))!;
+}
+
+// Re-export unused helpers cleanly if needed
+void gte;
+void lte;
+void getCompatibleCamelotKeys;
+
+/**
+ * Fast In-Memory Repository implementing exact multi-user scoping & Camelot radio semantics
+ * for unit/integration tests and deterministic OpenAPI spec export.
+ */
+export class InMemoryMusicRepository implements MusicRepository {
+  private usersSeq = 1;
+  private tracksSeq = 1;
+  private playlistsSeq = 1;
+  private smartSeq = 1;
+  private mixesSeq = 1;
+
+  private readonly usersMap = new Map<number, UserEntity>();
+  private readonly tokensMap = new Map<
+    string,
+    {
+      userId: number;
+      clientPlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
+      deviceName: string | null;
+      expiresAt: Date;
+      revokedAt: Date | null;
+    }
+  >();
+  private readonly tracksMap = new Map<
+    number,
+    Omit<TrackRecord, 'isFavorite' | 'hasSyncedLyrics'>
+  >();
+  private readonly lyricsMap = new Map<
+    string,
+    {
+      trackId: number;
+      language: string;
+      isSynced: boolean;
+      source: 'embedded' | 'lrclib' | 'whisper' | 'manual';
+      plainText: string | null;
+      lrcContent: string | null;
+      updatedAt: Date;
+    }
+  >();
+  private readonly playlistsMap = new Map<
+    number,
+    {
+      id: number;
+      ownerId: number;
+      visibility: 'private' | 'shared' | 'public_link';
+      title: string;
+      description: string | null;
+      trackIds: number[];
+      updatedAt: Date;
+    }
+  >();
+  private readonly favoritesSet = new Set<string>(); // `${userId}:${trackId}`
+  private readonly sessionsMap = new Map<
+    number,
+    Awaited<ReturnType<MusicRepository['getPlaybackSession']>>
+  >();
+  private readonly mixesList: Awaited<ReturnType<MusicRepository['listMixes']>> = [];
+
+  private toView(
+    base: Omit<TrackRecord, 'isFavorite' | 'hasSyncedLyrics'>,
+    viewerUserId?: number | null,
+  ): TrackRecord {
+    const hasSynced = [...this.lyricsMap.values()].some((l) => l.trackId === base.id && l.isSynced);
+    return {
+      ...base,
+      hasSyncedLyrics: hasSynced,
+      isFavorite: viewerUserId ? this.favoritesSet.has(`${viewerUserId}:${base.id}`) : false,
+    };
+  }
+
+  async createUser(input: {
+    email: string;
+    username: string;
+    passwordHash: string;
+    displayName?: string;
+  }): Promise<UserEntity> {
+    for (const u of this.usersMap.values()) {
+      if (u.email === input.email.toLowerCase() || u.username === input.username) {
+        throw new Error('DUPLICATE_USER');
+      }
+    }
+    const entity: UserEntity = {
+      id: this.usersSeq++,
+      email: input.email.toLowerCase(),
+      username: input.username,
+      passwordHash: input.passwordHash,
+      displayName: input.displayName ?? null,
+      avatarKey: null,
+      role: this.usersMap.size === 0 ? 'admin' : 'member',
+      isActive: true,
+      storageQuotaBytes: 53_687_091_200,
+      preferences: {},
+      createdAt: new Date(),
+    };
+    this.usersMap.set(entity.id, entity);
+    return entity;
+  }
+
+  async findUserByLogin(emailOrUsername: string): Promise<UserEntity | null> {
+    const lowered = emailOrUsername.toLowerCase();
+    for (const u of this.usersMap.values()) {
+      if (u.email === lowered || u.username === emailOrUsername) return u;
+    }
+    return null;
+  }
+
+  async findUserById(userId: number): Promise<UserEntity | null> {
+    return this.usersMap.get(userId) ?? null;
+  }
+
+  async updateUserProfile(
+    userId: number,
+    patch: { displayName?: string; preferences?: UserPreferencesJson },
+  ): Promise<UserEntity | null> {
+    const existing = this.usersMap.get(userId);
+    if (!existing) return null;
+    const updated: UserEntity = {
+      ...existing,
+      displayName: patch.displayName !== undefined ? patch.displayName : existing.displayName,
+      preferences: patch.preferences
+        ? { ...existing.preferences, ...patch.preferences }
+        : existing.preferences,
+    };
+    this.usersMap.set(userId, updated);
+    return updated;
+  }
+
+  async saveRefreshToken(input: Parameters<MusicRepository['saveRefreshToken']>[0]): Promise<void> {
+    this.tokensMap.set(input.tokenHash, {
+      userId: input.userId,
+      clientPlatform: input.clientPlatform,
+      deviceName: input.deviceName ?? null,
+      expiresAt: input.expiresAt,
+      revokedAt: null,
+    });
+  }
+
+  async consumeRefreshToken(tokenHash: string) {
+    const entry = this.tokensMap.get(tokenHash);
+    if (!entry || entry.revokedAt || entry.expiresAt.getTime() < Date.now()) return null;
+    entry.revokedAt = new Date();
+    return {
+      userId: entry.userId,
+      clientPlatform: entry.clientPlatform,
+      deviceName: entry.deviceName,
+    };
+  }
+
+  async revokeRefreshToken(tokenHash: string): Promise<void> {
+    const entry = this.tokensMap.get(tokenHash);
+    if (entry) entry.revokedAt = new Date();
+  }
+
+  async findTrackByContentHash(sha256: string, viewerUserId: number): Promise<TrackRecord | null> {
+    for (const t of this.tracksMap.values()) {
+      if (
+        t.contentHashSha256 === sha256 &&
+        (t.ownerId === viewerUserId || t.visibility !== 'private')
+      ) {
+        return this.toView(t, viewerUserId);
+      }
+    }
+    return null;
+  }
+
+  async findTrackBySourceRef(sourceRef: string, viewerUserId: number): Promise<TrackRecord | null> {
+    for (const t of this.tracksMap.values()) {
+      if (t.sourceRef === sourceRef && (t.ownerId === viewerUserId || t.visibility !== 'private')) {
+        return this.toView(t, viewerUserId);
+      }
+    }
+    return null;
+  }
+
+  async createTrack(input: Parameters<MusicRepository['createTrack']>[0]): Promise<TrackRecord> {
+    const id = this.tracksSeq++;
+    const base: Omit<TrackRecord, 'isFavorite' | 'hasSyncedLyrics'> = {
+      id,
+      ownerId: input.ownerId,
+      visibility: input.visibility,
+      title: input.title,
+      searchNormalized: normalizeSearchText(input.title),
+      releaseYear: null,
+      durationMs: 210_000,
+      status: input.status,
+      analysisStatus: input.bpm ? 'done' : 'pending',
+      sourceType: input.sourceType,
+      sourceUrl: input.sourceUrl ?? null,
+      sourceRef: input.sourceRef ?? null,
+      contentHashSha256: input.contentHashSha256 ?? null,
+      fileSizeBytes: input.fileSizeBytes ?? null,
+      masterKey: input.masterKey ?? null,
+      hlsCmafMasterKey:
+        input.hlsCmafMasterKey ??
+        (input.status === 'ready' ? `audio/cmaf/${id}/master.m3u8` : null),
+      losslessKey: input.losslessKey ?? null,
+      artworkKey: null,
+      blurhash: null,
+      isGaplessAlbum: false,
+      artists: [],
+      genres: [],
+      audioFeatures:
+        input.bpm || input.camelotKey || input.energy !== undefined
+          ? {
+              bpm: input.bpm ?? null,
+              musicalKey: null,
+              camelotKey: input.camelotKey ?? null,
+              loudnessLufs: -14.0,
+              energy: input.energy ?? null,
+              introEndSec: 8,
+              outroStartSec: 195,
+              waveformKey: null,
+              stemsPrefixKey: null,
+            }
+          : null,
+      createdAt: new Date(),
+    };
+    this.tracksMap.set(id, base);
+    return this.toView(base, input.ownerId);
+  }
+
+  async markTrackQueuedAfterUpload(
+    trackId: number,
+    ownerId: number,
+    objectKey: string,
+  ): Promise<TrackRecord | null> {
+    const existing = this.tracksMap.get(trackId);
+    if (!existing || existing.ownerId !== ownerId) return null;
+    existing.masterKey = objectKey;
+    existing.status = 'queued';
+    return this.toView(existing, ownerId);
+  }
+
+  async getTrackForViewer(
+    trackId: number,
+    viewerUserId?: number | null,
+  ): Promise<TrackRecord | null> {
+    const existing = this.tracksMap.get(trackId);
+    if (!existing) return null;
+    if (existing.visibility === 'private' && existing.ownerId !== viewerUserId) return null;
+    return this.toView(existing, viewerUserId);
+  }
+
+  async listTracks(filter: ListTracksFilter): Promise<{ items: TrackRecord[]; total: number }> {
+    const normQuery = filter.query ? normalizeSearchText(filter.query) : '';
+    const matched = [...this.tracksMap.values()]
+      .filter((t) => {
+        if (filter.onlyMine) return t.ownerId === filter.viewerUserId;
+        return t.visibility !== 'private' || t.ownerId === filter.viewerUserId;
+      })
+      .filter((t) => (!normQuery ? true : t.searchNormalized.includes(normQuery)))
+      .filter((t) =>
+        filter.minBpm !== undefined ? (t.audioFeatures?.bpm ?? 0) >= filter.minBpm : true,
+      )
+      .filter((t) =>
+        filter.maxBpm !== undefined ? (t.audioFeatures?.bpm ?? 999) <= filter.maxBpm : true,
+      )
+      .filter((t) => (filter.camelotKey ? t.audioFeatures?.camelotKey === filter.camelotKey : true))
+      .map((t) => this.toView(t, filter.viewerUserId));
+
+    const offset = (filter.page - 1) * filter.limit;
+    return {
+      items: matched.slice(offset, offset + filter.limit),
+      total: matched.length,
+    };
+  }
+
+  async getTrackRadio(
+    trackId: number,
+    viewerUserId: number | null,
+    limit: number,
+  ): Promise<TrackRecord[]> {
+    const seed = await this.getTrackForViewer(trackId, viewerUserId);
+    if (!seed) return [];
+    const { items } = await this.listTracks({ viewerUserId, page: 1, limit: 100 });
+    return items
+      .filter((t) => t.id !== trackId)
+      .sort(
+        (a, b) =>
+          scoreHarmonicTransition(seed.audioFeatures ?? {}, b.audioFeatures ?? {}) -
+          scoreHarmonicTransition(seed.audioFeatures ?? {}, a.audioFeatures ?? {}),
+      )
+      .slice(0, limit);
+  }
+
+  async getLyrics(trackId: number, language = 'vi') {
+    return (
+      this.lyricsMap.get(`${trackId}:${language}`) ??
+      [...this.lyricsMap.values()].find((l) => l.trackId === trackId) ??
+      null
+    );
+  }
+
+  async upsertLyrics(input: {
+    trackId: number;
+    language: string;
+    lrcContent?: string;
+    plainText?: string;
+    source: 'embedded' | 'lrclib' | 'whisper' | 'manual';
+  }) {
+    const isSynced = Boolean(input.lrcContent && parseLrc(input.lrcContent).lines.length > 0);
+    const doc = {
+      trackId: input.trackId,
+      language: input.language,
+      isSynced,
+      source: input.source,
+      plainText: input.plainText ?? null,
+      lrcContent: input.lrcContent ?? null,
+      updatedAt: new Date(),
+    };
+    this.lyricsMap.set(`${input.trackId}:${input.language}`, doc);
+    return doc;
+  }
+
+  async createPlaylist(input: {
+    ownerId: number;
+    title: string;
+    description?: string;
+    visibility: 'private' | 'shared' | 'public_link';
+  }) {
+    const created = {
+      id: this.playlistsSeq++,
+      ownerId: input.ownerId,
+      visibility: input.visibility,
+      title: input.title,
+      description: input.description ?? null,
+      trackIds: [] as number[],
+      updatedAt: new Date(),
+    };
+    this.playlistsMap.set(created.id, created);
+    return created;
+  }
+
+  async listPlaylistsForViewer(viewerUserId?: number | null) {
+    return [...this.playlistsMap.values()]
+      .filter((p) => p.visibility !== 'private' || p.ownerId === viewerUserId)
+      .map((p) => ({
+        id: p.id,
+        ownerId: p.ownerId,
+        visibility: p.visibility,
+        title: p.title,
+        description: p.description,
+        trackCount: p.trackIds.length,
+        updatedAt: p.updatedAt,
+      }));
+  }
+
+  async addTrackToPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean> {
+    const playlist = this.playlistsMap.get(playlistId);
+    if (!playlist || playlist.ownerId !== ownerId) return false;
+    if (!playlist.trackIds.includes(trackId)) {
+      playlist.trackIds.push(trackId);
+      playlist.updatedAt = new Date();
+    }
+    return true;
+  }
+
+  async createSmartPlaylist(input: {
+    ownerId: number;
+    title: string;
+    description?: string;
+    rules: SmartPlaylistRulesJson;
+  }) {
+    const id = this.smartSeq++;
+    const { items } = await this.listTracks({
+      viewerUserId: input.ownerId,
+      query: input.rules.query,
+      minBpm: input.rules.minBpm,
+      maxBpm: input.rules.maxBpm,
+      page: 1,
+      limit: input.rules.limit ?? 50,
+    });
+    const filtered = items.filter((t) => {
+      if (input.rules.onlyFavorites && !t.isFavorite) return false;
+      if (input.rules.camelotKeys?.length) {
+        return Boolean(
+          t.audioFeatures?.camelotKey &&
+            input.rules.camelotKeys.includes(t.audioFeatures.camelotKey),
+        );
+      }
+      return true;
+    });
+    return { id, title: input.title, tracks: filtered };
+  }
+
+  async addFavorite(userId: number, trackId: number): Promise<void> {
+    this.favoritesSet.add(`${userId}:${trackId}`);
+  }
+
+  async removeFavorite(userId: number, trackId: number): Promise<void> {
+    this.favoritesSet.delete(`${userId}:${trackId}`);
+  }
+
+  async listFavorites(userId: number): Promise<TrackRecord[]> {
+    const result: TrackRecord[] = [];
+    for (const key of this.favoritesSet) {
+      const [uStr, tStr] = key.split(':');
+      if (Number(uStr) === userId) {
+        const track = await this.getTrackForViewer(Number(tStr), userId);
+        if (track) result.push(track);
+      }
+    }
+    return result;
+  }
+
+  async recordPlayEvent(): Promise<void> {}
+
+  async getPlaybackSession(userId: number) {
+    return (
+      this.sessionsMap.get(userId) ?? {
+        userId,
+        currentTrackId: null,
+        positionMs: 0,
+        isPlaying: false,
+        repeatMode: 'off' as const,
+        shuffleEnabled: false,
+        queueTrackIds: [],
+        activeDeviceId: null,
+        activeDeviceName: null,
+        activePlatform: 'ios' as const,
+        updatedAt: new Date(),
+      }
+    );
+  }
+
+  async upsertPlaybackSession(input: Parameters<MusicRepository['upsertPlaybackSession']>[0]) {
+    const state = {
+      userId: input.userId,
+      currentTrackId: input.currentTrackId,
+      positionMs: input.positionMs,
+      isPlaying: input.isPlaying,
+      repeatMode: input.repeatMode,
+      shuffleEnabled: input.shuffleEnabled,
+      queueTrackIds: input.queueTrackIds,
+      activeDeviceId: input.deviceId,
+      activeDeviceName: input.deviceName,
+      activePlatform: input.platform,
+      updatedAt: new Date(),
+    };
+    this.sessionsMap.set(input.userId, state);
+    return state;
+  }
+
+  async createMix(input: Parameters<MusicRepository['createMix']>[0]) {
+    const mix = {
+      id: this.mixesSeq++,
+      ownerId: input.ownerId,
+      title: input.title,
+      mixType: input.mixType,
+      status: 'queued' as const,
+      progressPercent: 0,
+      targetBpm: input.targetBpm,
+      energyFlow: input.energyFlow,
+      durationMs: null,
+      trackIds: input.trackIds,
+      createdAt: new Date(),
+    };
+    this.mixesList.unshift(mix);
+    return mix;
+  }
+
+  async listMixes(ownerId: number) {
+    return this.mixesList.filter((m) => m.ownerId === ownerId);
+  }
+}

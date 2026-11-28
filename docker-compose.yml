@@ -1,95 +1,118 @@
-version: "3.9"
+name: personal-music-v2
+
 services:
-  mariadb:
-    image: mariadb:10.6
-    container_name: personal-music-db
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: pm2-postgres
+    restart: unless-stopped
     environment:
-      MYSQL_ROOT_PASSWORD: root
-      MYSQL_DATABASE: music
-      MYSQL_USER: app
-      MYSQL_PASSWORD: app
+      POSTGRES_USER: ${POSTGRES_USER:-music}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-music_secret}
+      POSTGRES_DB: ${POSTGRES_DB:-personal_music_v2}
     volumes:
-      - db_data:/var/lib/mysql
-      - ./database/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      - pg17_data:/var/lib/postgresql/data
+      - ./packages/db/migrations/0000_init_v2_pgvector.sql:/docker-entrypoint-initdb.d/0000_init.sql:ro
     ports:
-      - "13307:3306"
+      - "${POSTGRES_PORT:-5432}:5432"
     healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-music} -d ${POSTGRES_DB:-personal_music_v2}"]
       interval: 5s
       timeout: 5s
       retries: 10
-      start_period: 30s
+    profiles: ["core", "ai"]
+
+  valkey:
+    image: valkey/valkey:8-alpine
+    container_name: pm2-valkey
+    restart: unless-stopped
+    command: ["valkey-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - valkey_data:/data
+    ports:
+      - "${VALKEY_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    profiles: ["core", "ai"]
+
+  s3:
+    image: minio/minio:latest
+    container_name: pm2-s3
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minio}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minio12345}
+    volumes:
+      - s3_data:/data
+    ports:
+      - "${S3_PORT:-9000}:9000"
+      - "${S3_CONSOLE_PORT:-9001}:9001"
+    profiles: ["core", "ai"]
+
+  meilisearch:
+    image: getmeili/meilisearch:v1.12
+    container_name: pm2-meilisearch
+    restart: unless-stopped
+    environment:
+      MEILI_ENV: development
+      MEILI_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:-music_meili_master_key}
+      MEILI_NO_ANALYTICS: "true"
+    volumes:
+      - meili_data:/meili_data
+    ports:
+      - "${MEILI_PORT:-7700}:7700"
+    profiles: ["ai"]
 
   api:
     build:
       context: .
       dockerfile: services/api/Dockerfile
-    container_name: personal-music-api
+    container_name: pm2-api
+    restart: unless-stopped
     environment:
-      DB_HOST: ${DB_HOST}
-      DB_NAME: ${DB_NAME}
-      DB_USER: ${DB_USER}
-      DB_PASSWORD: ${DB_PASSWORD}
-      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
-      BUCKET_NAME: ${BUCKET_NAME}
+      NODE_ENV: production
+      API_PORT: 8080
+      PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:8088}
+      PUBLIC_MEDIA_URL: ${PUBLIC_MEDIA_URL:-http://localhost:8088/media}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-music}:${POSTGRES_PASSWORD:-music_secret}@postgres:5432/${POSTGRES_DB:-personal_music_v2}
+      VALKEY_URL: redis://valkey:6379
+      S3_ENDPOINT: http://s3:9000
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minio}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-minio12345}
+      S3_BUCKET: ${S3_BUCKET:-music-media-v2}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-change_me_in_production_access_secret_at_least_32_chars}
+      MEDIA_SIGNING_SECRET: ${MEDIA_SIGNING_SECRET:-change_me_in_production_hmac_media_secret_32_chars}
     depends_on:
-      mariadb:
+      postgres:
         condition: service_healthy
+      valkey:
+        condition: service_healthy
+    profiles: ["core", "ai"]
+
+  caddy:
+    image: caddy:2.9-alpine
+    container_name: pm2-caddy-edge
+    restart: unless-stopped
     ports:
-      - "${API_EXTERNAL_PORT:-31880}:8080"
-
-  worker:
-    build:
-      context: .
-      dockerfile: services/worker/Dockerfile
-    container_name: personal-music-worker
-    environment:
-      DB_HOST: ${DB_HOST}
-      DB_NAME: ${DB_NAME}
-      DB_USER: ${DB_USER}
-      DB_PASSWORD: ${DB_PASSWORD}
-      MINIO_ENDPOINT: ${MINIO_ENDPOINT}
-      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY}
-      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY}
-      BUCKET_NAME: ${BUCKET_NAME}
-    depends_on:
-      mariadb:
-        condition: service_healthy
-
-  web:
-    build:
-      context: .
-      dockerfile: web/Dockerfile
-    container_name: personal-music-web
+      - "${EDGE_PORT:-8088}:80"
+      - "${EDGE_HTTPS_PORT:-8443}:443"
+      - "${EDGE_HTTPS_PORT:-8443}:443/udp" # HTTP/3 QUIC for Native iOS mobility
+    volumes:
+      - ./infra/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
     depends_on:
       - api
-    ports:
-      - "${WEB_EXTERNAL_PORT:-31881}:80"
-
-  web-dev:
-    build:
-      context: .
-      dockerfile: web/Dockerfile.dev
-    container_name: personal-music-web-dev
-    volumes:
-      - ./web/src:/app/src:rw
-      - ./web/tsconfig.json:/app/tsconfig.json:rw
-      - ./web/vite.config.ts:/app/vite.config.ts:ro
-      - ./web/index.html:/app/index.html:ro
-      - ./web/public:/app/public:ro
-      - ./tsconfig.base.json:/app/tsconfig.base.json:ro
-      - ./tsconfig.base.json:/tsconfig.base.json:ro
-      - node_modules_cache:/app/node_modules
-    environment:
-      - VITE_API_BASE=https://api-be-music.thaonv.site/api
-      - VITE_MEDIA_BASE=https://api-be-music.thaonv.site
-    ports:
-      - "5174:5174"
-    profiles:
-      - dev
+      - s3
+    profiles: ["core", "ai"]
 
 volumes:
-  db_data:
-  node_modules_cache:
+  pg17_data:
+  valkey_data:
+  s3_data:
+  meili_data:
+  caddy_data:
+  caddy_config:

@@ -1,0 +1,6 @@
+packages:
+  - "packages/*"
+  - "services/api"
+  - "services/worker-media"
+  - "apps/web"
+  - "apps/extension"

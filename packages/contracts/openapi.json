@@ -1,0 +1,2552 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Personal Music Platform API",
+    "version": "2.0.0",
+    "description": "Next-generation Personal Music Streaming, Apple CMAF HLS/ALAC Delivery, Cross-Device Handoff & AI Audio DSP API."
+  },
+  "servers": [
+    {
+      "url": "https://music.example.com",
+      "description": "Primary Edge Gateway"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "BearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Short-lived HS256 JWT access token returned by /api/v2/auth/login or /refresh"
+      }
+    },
+    "schemas": {
+      "UserPreferences": {
+        "type": "object",
+        "properties": {
+          "theme": {
+            "type": "string",
+            "enum": [
+              "system",
+              "dark",
+              "light"
+            ]
+          },
+          "crossfadeSec": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 12
+          },
+          "preferredStreamTier": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "high_aac",
+              "opus",
+              "lossless_alac"
+            ]
+          },
+          "loudnessNormalization": {
+            "type": "boolean"
+          }
+        }
+      },
+      "UserProfile": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          },
+          "username": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "member"
+            ]
+          },
+          "storageQuotaBytes": {
+            "type": "integer"
+          },
+          "preferences": {
+            "$ref": "#/components/schemas/UserPreferences"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "username",
+          "displayName",
+          "avatarUrl",
+          "role",
+          "storageQuotaBytes",
+          "preferences",
+          "createdAt"
+        ]
+      },
+      "AuthSessionResponse": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/UserProfile"
+          },
+          "accessToken": {
+            "type": "string"
+          },
+          "refreshToken": {
+            "type": "string"
+          },
+          "expiresInSec": {
+            "type": "integer",
+            "example": 900
+          }
+        },
+        "required": [
+          "user",
+          "accessToken",
+          "refreshToken",
+          "expiresInSec"
+        ]
+      },
+      "ApiError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "UNAUTHORIZED"
+          },
+          "message": {
+            "type": "string",
+            "example": "Authentication token is invalid or expired"
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ]
+      },
+      "RegisterRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 255,
+            "format": "email"
+          },
+          "username": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 50,
+            "pattern": "^[a-zA-Z0-9_.-]+$"
+          },
+          "password": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 128
+          },
+          "displayName": {
+            "type": "string",
+            "maxLength": 255
+          }
+        },
+        "required": [
+          "email",
+          "username",
+          "password"
+        ]
+      },
+      "ClientPlatform": {
+        "type": "string",
+        "enum": [
+          "ios",
+          "ipados",
+          "macos",
+          "carplay",
+          "web",
+          "extension",
+          "api"
+        ],
+        "default": "ios"
+      },
+      "LoginRequest": {
+        "type": "object",
+        "properties": {
+          "emailOrUsername": {
+            "type": "string",
+            "minLength": 1
+          },
+          "password": {
+            "type": "string",
+            "minLength": 1
+          },
+          "deviceName": {
+            "type": "string",
+            "maxLength": 255,
+            "example": "Thao's iPhone 16 Pro"
+          },
+          "clientPlatform": {
+            "$ref": "#/components/schemas/ClientPlatform"
+          }
+        },
+        "required": [
+          "emailOrUsername",
+          "password"
+        ]
+      },
+      "RefreshTokenRequest": {
+        "type": "object",
+        "properties": {
+          "refreshToken": {
+            "type": "string",
+            "minLength": 16
+          }
+        },
+        "required": [
+          "refreshToken"
+        ]
+      },
+      "UpdateProfileRequest": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "preferences": {
+            "$ref": "#/components/schemas/UserPreferences"
+          }
+        }
+      },
+      "ResourceVisibility": {
+        "type": "string",
+        "enum": [
+          "private",
+          "shared",
+          "public_link"
+        ]
+      },
+      "ArtistRef": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "default": "primary"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "AlbumRef": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "releaseYear": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "artworkUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blurhash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isGaplessAlbum": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "releaseYear",
+          "artworkUrl",
+          "blurhash",
+          "isGaplessAlbum"
+        ]
+      },
+      "TrackStatus": {
+        "type": "string",
+        "enum": [
+          "uploading",
+          "queued",
+          "processing",
+          "ready",
+          "failed"
+        ]
+      },
+      "AnalysisStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "processing",
+          "done",
+          "skipped",
+          "failed"
+        ]
+      },
+      "TrackSourceType": {
+        "type": "string",
+        "enum": [
+          "upload",
+          "youtube",
+          "youtube_music",
+          "soundcloud",
+          "bandcamp",
+          "external"
+        ]
+      },
+      "AudioFeaturesSummary": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "bpm": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "example": 124
+          },
+          "musicalKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "A minor"
+          },
+          "camelotKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "8A"
+          },
+          "loudnessLufs": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "example": -14.2
+          },
+          "energy": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "example": 0.78
+          },
+          "introEndSec": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "outroStartSec": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "waveformUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasStems": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "bpm",
+          "musicalKey",
+          "camelotKey",
+          "loudnessLufs",
+          "energy",
+          "introEndSec",
+          "outroStartSec",
+          "waveformUrl",
+          "hasStems"
+        ]
+      },
+      "TrackSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "ownerId": {
+            "type": "integer"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/ResourceVisibility"
+          },
+          "title": {
+            "type": "string"
+          },
+          "artists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArtistRef"
+            }
+          },
+          "album": {
+            "$ref": "#/components/schemas/AlbumRef"
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "releaseYear": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/TrackStatus"
+          },
+          "analysisStatus": {
+            "$ref": "#/components/schemas/AnalysisStatus"
+          },
+          "sourceType": {
+            "$ref": "#/components/schemas/TrackSourceType"
+          },
+          "artworkUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blurhash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "isFavorite": {
+            "type": "boolean"
+          },
+          "hasSyncedLyrics": {
+            "type": "boolean"
+          },
+          "audioFeatures": {
+            "$ref": "#/components/schemas/AudioFeaturesSummary"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "ownerId",
+          "visibility",
+          "title",
+          "artists",
+          "album",
+          "genres",
+          "releaseYear",
+          "durationMs",
+          "status",
+          "analysisStatus",
+          "sourceType",
+          "artworkUrl",
+          "blurhash",
+          "isFavorite",
+          "hasSyncedLyrics",
+          "audioFeatures",
+          "createdAt"
+        ]
+      },
+      "PaginatedTracksResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackSummary"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit"
+        ]
+      },
+      "StreamPlaybackDescriptor": {
+        "type": "object",
+        "properties": {
+          "trackId": {
+            "type": "integer"
+          },
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "hls_cmaf"
+            ]
+          },
+          "hlsMasterUrl": {
+            "type": "string",
+            "description": "HMAC-signed Apple CMAF fMP4 master.m3u8 URL (HE-AAC/AAC/ALAC/Opus)"
+          },
+          "losslessDirectUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional signed direct FLAC/ALAC URL for Hi-Res passthrough"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "loudnessLufs": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "isGaplessAlbum": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "trackId",
+          "protocol",
+          "hlsMasterUrl",
+          "losslessDirectUrl",
+          "expiresAt",
+          "loudnessLufs",
+          "isGaplessAlbum"
+        ]
+      },
+      "TrackRadioResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackSummary"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "LyricLine": {
+        "type": "object",
+        "properties": {
+          "timeMs": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "timeMs",
+          "text"
+        ]
+      },
+      "LyricDocument": {
+        "type": "object",
+        "properties": {
+          "trackId": {
+            "type": "integer"
+          },
+          "language": {
+            "type": "string"
+          },
+          "isSynced": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "embedded",
+              "lrclib",
+              "whisper",
+              "manual"
+            ]
+          },
+          "plainText": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lrcContent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LyricLine"
+            }
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "trackId",
+          "language",
+          "isSynced",
+          "source",
+          "plainText",
+          "lrcContent",
+          "lines",
+          "updatedAt"
+        ]
+      },
+      "UpsertLyricRequest": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "maxLength": 16,
+            "default": "vi"
+          },
+          "lrcContent": {
+            "type": "string"
+          },
+          "plainText": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "embedded",
+              "lrclib",
+              "whisper",
+              "manual"
+            ],
+            "default": "manual"
+          }
+        }
+      },
+      "PresignUploadResponse": {
+        "type": "object",
+        "properties": {
+          "deduplicated": {
+            "type": "boolean",
+            "description": "True when identical SHA-256 master already exists (0.2s instant ready)"
+          },
+          "trackId": {
+            "type": "integer"
+          },
+          "uploadUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "objectKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expiresInSec": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "deduplicated",
+          "trackId",
+          "uploadUrl",
+          "objectKey",
+          "expiresInSec"
+        ]
+      },
+      "PresignUploadRequest": {
+        "type": "object",
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "mimeType": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 128
+          },
+          "fileSizeBytes": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 524288000
+          },
+          "contentHashSha256": {
+            "type": "string",
+            "minLength": 64,
+            "maxLength": 64
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "visibility": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceVisibility"
+              },
+              {
+                "default": "shared"
+              }
+            ]
+          }
+        },
+        "required": [
+          "fileName",
+          "mimeType",
+          "fileSizeBytes"
+        ]
+      },
+      "IngestEnqueueResponse": {
+        "type": "object",
+        "properties": {
+          "trackId": {
+            "type": "integer"
+          },
+          "jobId": {
+            "type": "string"
+          },
+          "queue": {
+            "type": "string",
+            "enum": [
+              "ingest-fast"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "already_ready",
+              "deduplicated"
+            ]
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "trackId",
+          "jobId",
+          "queue",
+          "status"
+        ]
+      },
+      "CompleteUploadRequest": {
+        "type": "object",
+        "properties": {
+          "trackId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "objectKey": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "trackId",
+          "objectKey"
+        ]
+      },
+      "IngestLinkRequest": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "targetPlaylistId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "visibility": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceVisibility"
+              },
+              {
+                "default": "shared"
+              }
+            ]
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "PlaylistSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "ownerId": {
+            "type": "integer"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/ResourceVisibility"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "coverUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "blurhash": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "trackCount": {
+            "type": "integer"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "ownerId",
+          "visibility",
+          "title",
+          "description",
+          "coverUrl",
+          "blurhash",
+          "trackCount",
+          "updatedAt"
+        ]
+      },
+      "PlaylistListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaylistSummary"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "CreatePlaylistRequest": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "visibility": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ResourceVisibility"
+              },
+              {
+                "default": "private"
+              }
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "SmartPlaylistEvaluationResponse": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackSummary"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "tracks"
+        ]
+      },
+      "SmartPlaylistRules": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string"
+          },
+          "genres": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minBpm": {
+            "type": "number",
+            "minimum": 40,
+            "maximum": 240
+          },
+          "maxBpm": {
+            "type": "number",
+            "minimum": 40,
+            "maximum": 240
+          },
+          "camelotKeys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "minEnergy": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "maxEnergy": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          },
+          "minYear": {
+            "type": "integer"
+          },
+          "maxYear": {
+            "type": "integer"
+          },
+          "onlyFavorites": {
+            "type": "boolean"
+          },
+          "sortBy": {
+            "type": "string",
+            "enum": [
+              "recent",
+              "bpm",
+              "energy",
+              "random"
+            ],
+            "default": "recent"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 200,
+            "default": 50
+          }
+        }
+      },
+      "CreateSmartPlaylistRequest": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "rules": {
+            "$ref": "#/components/schemas/SmartPlaylistRules"
+          }
+        },
+        "required": [
+          "title",
+          "rules"
+        ]
+      },
+      "FavoriteTracksResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TrackSummary"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "RecordPlayEventRequest": {
+        "type": "object",
+        "properties": {
+          "trackId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          },
+          "durationPlayedMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "completed": {
+            "type": "boolean",
+            "default": false
+          },
+          "clientPlatform": {
+            "$ref": "#/components/schemas/ClientPlatform"
+          }
+        },
+        "required": [
+          "trackId",
+          "durationPlayedMs"
+        ]
+      },
+      "PlaybackSessionState": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer"
+          },
+          "currentTrackId": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "positionMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "isPlaying": {
+            "type": "boolean"
+          },
+          "repeatMode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "all",
+              "one"
+            ]
+          },
+          "shuffleEnabled": {
+            "type": "boolean"
+          },
+          "queueTrackIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "activeDeviceId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "activeDeviceName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "activePlatform": {
+            "$ref": "#/components/schemas/ClientPlatform"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "userId",
+          "currentTrackId",
+          "positionMs",
+          "isPlaying",
+          "repeatMode",
+          "shuffleEnabled",
+          "queueTrackIds",
+          "activeDeviceId",
+          "activeDeviceName",
+          "activePlatform",
+          "updatedAt"
+        ]
+      },
+      "UpdatePlaybackSessionRequest": {
+        "type": "object",
+        "properties": {
+          "currentTrackId": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "positionMs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "isPlaying": {
+            "type": "boolean"
+          },
+          "repeatMode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "all",
+              "one"
+            ],
+            "default": "off"
+          },
+          "shuffleEnabled": {
+            "type": "boolean",
+            "default": false
+          },
+          "queueTrackIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 500,
+            "default": []
+          },
+          "deviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "deviceName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 255
+          },
+          "platform": {
+            "$ref": "#/components/schemas/ClientPlatform"
+          }
+        },
+        "required": [
+          "currentTrackId",
+          "positionMs",
+          "isPlaying",
+          "deviceId",
+          "deviceName"
+        ]
+      },
+      "MixSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "ownerId": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "mixType": {
+            "type": "string",
+            "enum": [
+              "manual",
+              "auto",
+              "stem_ai"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing",
+              "ready",
+              "failed"
+            ]
+          },
+          "progressPercent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "targetBpm": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "energyFlow": {
+            "type": "string",
+            "enum": [
+              "consistent",
+              "progressive",
+              "peak_time"
+            ]
+          },
+          "durationMs": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "trackIds": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "ownerId",
+          "title",
+          "mixType",
+          "status",
+          "progressPercent",
+          "targetBpm",
+          "energyFlow",
+          "durationMs",
+          "trackIds",
+          "createdAt"
+        ]
+      },
+      "CreateAutoMixRequest": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "trackCount": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 25,
+            "default": 8
+          },
+          "useStemSeparation": {
+            "type": "boolean",
+            "default": false
+          },
+          "energyFlow": {
+            "type": "string",
+            "enum": [
+              "consistent",
+              "progressive",
+              "peak_time"
+            ],
+            "default": "progressive"
+          },
+          "minBpm": {
+            "type": "number",
+            "minimum": 60,
+            "maximum": 200
+          },
+          "maxBpm": {
+            "type": "number",
+            "minimum": 60,
+            "maximum": 200
+          },
+          "seedTrackId": {
+            "type": "integer",
+            "exclusiveMinimum": 0
+          }
+        }
+      },
+      "MixListResponse": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MixSummary"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      }
+    },
+    "parameters": {}
+  },
+  "paths": {
+    "/api/v2/auth/register": {
+      "post": {
+        "operationId": "registerUser",
+        "tags": [
+          "Auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Registered and authenticated session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSessionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Email or username already exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/auth/login": {
+      "post": {
+        "operationId": "loginUser",
+        "tags": [
+          "Auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authenticated session with rotated refresh token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/auth/refresh": {
+      "post": {
+        "operationId": "refreshSession",
+        "tags": [
+          "Auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rotated access & refresh tokens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthSessionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Expired or revoked refresh token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/auth/me": {
+      "get": {
+        "operationId": "getCurrentUser",
+        "tags": [
+          "Auth"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current user profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateCurrentUser",
+        "tags": [
+          "Auth"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateProfileRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated user profile and audio preferences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/tracks": {
+      "get": {
+        "operationId": "listTracks",
+        "tags": [
+          "Tracks"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "query",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "required": false,
+            "name": "minBpm",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "required": false,
+            "name": "maxBpm",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "camelotKey",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            },
+            "required": false,
+            "name": "onlyMine",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated catalog visible to current user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaginatedTracksResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/tracks/{trackId}": {
+      "get": {
+        "operationId": "getTrackById",
+        "tags": [
+          "Tracks"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": true,
+            "name": "trackId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Track detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackSummary"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Track not found or private to another user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/tracks/{trackId}/stream": {
+      "get": {
+        "operationId": "getTrackStream",
+        "tags": [
+          "Tracks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": true,
+            "name": "trackId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HMAC-signed Apple CMAF HLS URL + optional Hi-Res Lossless URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamPlaybackDescriptor"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Track not found or not ready for streaming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/tracks/{trackId}/radio": {
+      "get": {
+        "operationId": "getTrackRadio",
+        "tags": [
+          "Tracks"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": true,
+            "name": "trackId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "default": 15
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sonically similar tracks powered by pgvector & Camelot harmony",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrackRadioResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/tracks/{trackId}/lyrics": {
+      "get": {
+        "operationId": "getTrackLyrics",
+        "tags": [
+          "Tracks"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": true,
+            "name": "trackId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "lang",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Parsed synced LRC & plain lyrics ready for Apple Music-style Sing UI",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LyricDocument"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Lyrics not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "upsertTrackLyrics",
+        "tags": [
+          "Tracks"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": true,
+            "name": "trackId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpsertLyricRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved lyrics document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LyricDocument"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/ingest/presign": {
+      "post": {
+        "operationId": "presignTrackUpload",
+        "tags": [
+          "Ingest"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PresignUploadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Presigned S3 PUT URL or instant SHA-256 deduplicated track",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PresignUploadResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/ingest/complete": {
+      "post": {
+        "operationId": "completeTrackUpload",
+        "tags": [
+          "Ingest"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteUploadRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Enqueued into high-priority ingest-fast BullMQ queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestEnqueueResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Track not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/ingest/link": {
+      "post": {
+        "operationId": "ingestExternalLink",
+        "tags": [
+          "Ingest"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IngestLinkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "External link normalized and queued into ingest-fast",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IngestEnqueueResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/playlists": {
+      "get": {
+        "operationId": "listPlaylists",
+        "tags": [
+          "Playlists"
+        ],
+        "responses": {
+          "200": {
+            "description": "Playlists owned by or shared with current user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistListResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createPlaylist",
+        "tags": [
+          "Playlists"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePlaylistRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created playlist owned by current user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaylistSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/playlists/smart": {
+      "post": {
+        "operationId": "createSmartPlaylist",
+        "tags": [
+          "Playlists"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSmartPlaylistRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created dynamic Smart Playlist and evaluated matching tracks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartPlaylistEvaluationResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/me/favorites": {
+      "get": {
+        "operationId": "listFavoriteTracks",
+        "tags": [
+          "PersonalLibrary"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current user's favorite tracks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteTracksResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/me/favorites/{trackId}": {
+      "put": {
+        "operationId": "addFavoriteTrack",
+        "tags": [
+          "PersonalLibrary"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": true,
+            "name": "trackId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Track favorited for current user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "trackId": {
+                      "type": "integer"
+                    },
+                    "isFavorite": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "trackId",
+                    "isFavorite"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Track not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeFavoriteTrack",
+        "tags": [
+          "PersonalLibrary"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "required": true,
+            "name": "trackId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Track unfavorited for current user",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "trackId": {
+                      "type": "integer"
+                    },
+                    "isFavorite": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    }
+                  },
+                  "required": [
+                    "trackId",
+                    "isFavorite"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/me/history": {
+      "post": {
+        "operationId": "recordPlayEvent",
+        "tags": [
+          "PersonalLibrary"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordPlayEventRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Recorded listening event (supports offline outbox replay from iOS)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "recorded": {
+                      "type": "boolean",
+                      "enum": [
+                        true
+                      ]
+                    }
+                  },
+                  "required": [
+                    "recorded"
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/me/player/session": {
+      "get": {
+        "operationId": "getPlaybackSession",
+        "tags": [
+          "PersonalLibrary"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cross-device playback handoff state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackSessionState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updatePlaybackSession",
+        "tags": [
+          "PersonalLibrary"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePlaybackSessionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Synced playback session & broadcast player.handoff event to other devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlaybackSessionState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/mixes/auto": {
+      "post": {
+        "operationId": "createAutoMix",
+        "tags": [
+          "Mixes"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAutoMixRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Harmonic tracklist generated and queued on isolated mix-render worker",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MixSummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Insufficient ready tracks to build mix",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v2/mixes": {
+      "get": {
+        "operationId": "listMixes",
+        "tags": [
+          "Mixes"
+        ],
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "User's DJ mixes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MixListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "webhooks": {}
+}

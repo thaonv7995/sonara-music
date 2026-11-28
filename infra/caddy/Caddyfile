@@ -1,0 +1,52 @@
+{
+  servers {
+    protocols h1 h2 h3
+  }
+}
+
+:80 {
+  encode zstd gzip
+
+  # Realtime SSE stream (no buffering)
+  handle /api/v2/events* {
+    reverse_proxy api:8080 {
+      flush_interval -1
+    }
+  }
+
+  # Core API v2, OpenAPI spec & Scalar Docs
+  handle /api/* {
+    reverse_proxy api:8080
+  }
+  handle /openapi.json {
+    reverse_proxy api:8080
+  }
+  handle /docs* {
+    reverse_proxy api:8080
+  }
+  handle /healthz {
+    reverse_proxy api:8080
+  }
+
+  # HMAC-Verified Apple CMAF HLS (.m3u8 / .m4s / ALAC) Media Gateway
+  handle_path /media/* {
+    forward_auth api:8080 {
+      uri /internal/verify-media?{query}
+      header_up X-Original-Media-Path {path}
+    }
+
+    @immutableSegments path *.m4s *.mp4 *.flac
+    header @immutableSegments Cache-Control "public, max-age=2592000, immutable"
+
+    @playlists path *.m3u8
+    header @playlists Content-Type "application/vnd.apple.mpegurl"
+    header @playlists Cache-Control "private, max-age=300"
+
+    header Access-Control-Allow-Origin "*"
+    header Access-Control-Allow-Headers "Range, Content-Type, Authorization"
+    header Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
+
+    rewrite * /music-media-v2{path}
+    reverse_proxy s3:9000
+  }
+}

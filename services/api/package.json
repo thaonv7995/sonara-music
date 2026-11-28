@@ -1,35 +1,39 @@
 {
-  "name": "personal-music-api",
-  "version": "0.1.0",
+  "name": "@music/api",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "ts-node-dev --respawn --transpile-only src/server.ts",
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
     "start": "node dist/server.js",
-    "build": "tsc -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "openapi:export": "tsx src/export-openapi.ts"
   },
   "dependencies": {
-    "bcrypt": "^6.0.0",
-    "cors": "^2.8.5",
-    "dotenv": "^16.3.1",
-    "express": "^4.18.2",
-    "express-rate-limit": "^8.2.1",
-    "jsonwebtoken": "^9.0.2",
-    "minio": "^7.1.1",
-    "multer": "^2.0.2",
-    "mysql2": "^3.9.1",
-    "pino": "^8.15.0",
-    "zod": "^4.1.12"
+    "@aws-sdk/client-s3": "^3.750.0",
+    "@aws-sdk/s3-request-presigner": "^3.750.0",
+    "@hono/node-server": "^1.13.8",
+    "@hono/zod-openapi": "^0.19.1",
+    "@music/audio-core": "workspace:*",
+    "@music/contracts": "workspace:*",
+    "@music/db": "workspace:*",
+    "@scalar/hono-api-reference": "^0.5.174",
+    "bcryptjs": "^3.0.2",
+    "bullmq": "^5.40.1",
+    "drizzle-orm": "^0.39.3",
+    "hono": "^4.7.2",
+    "ioredis": "^5.5.0",
+    "jose": "^6.0.8",
+    "pino": "^9.6.0",
+    "yaml": "^2.7.0",
+    "zod": "^3.24.2"
   },
   "devDependencies": {
-    "@types/bcrypt": "^6.0.0",
-    "@types/cors": "^2.8.17",
-    "@types/express": "^4.17.21",
-    "@types/jsonwebtoken": "^9.0.10",
-    "@types/minio": "^7.0.0",
-    "@types/multer": "^2.0.0",
-    "@types/node": "^20.11.28",
-    "ts-node-dev": "^2.0.0",
-    "typescript": "^5.3.3"
+    "@types/node": "^22.13.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.5"
   }
 }

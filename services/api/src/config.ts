@@ -1,53 +1,43 @@
-import dotenv from 'dotenv';
+export interface ApiConfig {
+  nodeEnv: string;
+  port: number;
+  publicApiUrl: string;
+  publicMediaUrl: string;
+  databaseUrl: string;
+  valkeyUrl: string;
+  s3Endpoint: string;
+  s3Region: string;
+  s3AccessKey: string;
+  s3SecretKey: string;
+  s3Bucket: string;
+  s3ForcePathStyle: boolean;
+  jwtAccessSecret: string;
+  jwtAccessExpiresSec: number;
+  refreshTokenTtlDays: number;
+  mediaSigningSecret: string;
+  mediaUrlTtlSec: number;
+}
 
-dotenv.config();
-
-const numberFromEnv = (value: string | undefined, fallback: number): number => {
-  if (!value) return fallback;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : fallback;
-};
-
-const parseMinio = (raw: string | undefined) => {
-  if (!raw) {
-    return {
-      endPoint: 'localhost',
-      port: 9000,
-      useSSL: false
-    };
-  }
-  try {
-    const url = raw.startsWith('http') ? new URL(raw) : new URL(`http://${raw}`);
-    return {
-      endPoint: url.hostname,
-      port: Number(url.port || (url.protocol === 'https:' ? 443 : 80)),
-      useSSL: url.protocol === 'https:'
-    };
-  } catch {
-    return {
-      endPoint: raw,
-      port: 9000,
-      useSSL: false
-    };
-  }
-};
-
-const minioParsed = parseMinio(process.env.MINIO_ENDPOINT);
-
-export const config = {
-  env: process.env.NODE_ENV ?? 'development',
-  port: numberFromEnv(process.env.PORT, 8080),
-  database: {
-    host: process.env.DB_HOST ?? 'localhost',
-    port: numberFromEnv(process.env.DB_PORT, 3306),
-    user: process.env.DB_USER ?? 'app',
-    password: process.env.DB_PASSWORD ?? 'app',
-    database: process.env.DB_NAME ?? 'music'
-  },
-  minio: {
-    ...minioParsed,
-    accessKey: process.env.MINIO_ACCESS_KEY ?? 'minio',
-    secretKey: process.env.MINIO_SECRET_KEY ?? 'minio123'
-  },
-  bucket: process.env.BUCKET_NAME ?? 'music-media'
-};
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
+  return {
+    nodeEnv: env.NODE_ENV ?? 'development',
+    port: Number.parseInt(env.API_PORT ?? '8080', 10),
+    publicApiUrl: (env.PUBLIC_API_URL ?? 'http://localhost:8088').replace(/\/+$/, ''),
+    publicMediaUrl: (env.PUBLIC_MEDIA_URL ?? 'http://localhost:8088/media').replace(/\/+$/, ''),
+    databaseUrl:
+      env.DATABASE_URL ?? 'postgresql://music:music_secret@localhost:5432/personal_music_v2',
+    valkeyUrl: env.VALKEY_URL ?? 'redis://localhost:6379',
+    s3Endpoint: env.S3_ENDPOINT ?? 'http://localhost:9000',
+    s3Region: env.S3_REGION ?? 'auto',
+    s3AccessKey: env.S3_ACCESS_KEY ?? 'minio',
+    s3SecretKey: env.S3_SECRET_KEY ?? 'minio12345',
+    s3Bucket: env.S3_BUCKET ?? 'music-media-v2',
+    s3ForcePathStyle: (env.S3_FORCE_PATH_STYLE ?? 'true') === 'true',
+    jwtAccessSecret: env.JWT_ACCESS_SECRET ?? 'dev_only_jwt_access_secret_change_in_prod_32chars',
+    jwtAccessExpiresSec: Number.parseInt(env.JWT_ACCESS_EXPIRES_SEC ?? '900', 10),
+    refreshTokenTtlDays: Number.parseInt(env.REFRESH_TOKEN_TTL_DAYS ?? '30', 10),
+    mediaSigningSecret:
+      env.MEDIA_SIGNING_SECRET ?? 'dev_only_hmac_media_signing_secret_change_in_prod',
+    mediaUrlTtlSec: Number.parseInt(env.MEDIA_URL_TTL_SEC ?? '21600', 10),
+  };
+}

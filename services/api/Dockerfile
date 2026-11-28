@@ -1,26 +1,25 @@
-FROM node:20-alpine AS deps
-WORKDIR /app
-COPY services/api/package*.json ./
-RUN npm install
+FROM node:22-alpine AS base
+ENV PNPM_HOME="/pnpm"
+ENV PATH="$PNPM_HOME:$PATH"
+RUN corepack enable
 
-FROM node:20-alpine AS build
-WORKDIR /app
-COPY --from=deps /app/node_modules ./node_modules
-COPY services/api/package.json ./package.json
-COPY services/api/tsconfig.json ./tsconfig.json
-COPY tsconfig.base.json ./tsconfig.base.json
-COPY tsconfig.base.json /tsconfig.base.json
-COPY services/api/src ./src
-RUN npm run build
+FROM base AS build
+WORKDIR /workspace
+COPY package.json pnpm-workspace.yaml turbo.json tsconfig.base.json ./
+COPY packages/audio-core/package.json packages/audio-core/
+COPY packages/contracts/package.json packages/contracts/
+COPY packages/db/package.json packages/db/
+COPY services/api/package.json services/api/
+RUN pnpm install
 
-FROM node:20-alpine
+COPY packages ./packages
+COPY services/api ./services/api
+RUN pnpm turbo run build --filter=@music/api...
+RUN pnpm --filter=@music/api --prod deploy /prod/api
+
+FROM node:22-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
-COPY --from=build /app/dist ./dist
-COPY services/api/package.json ./package.json
-COPY --from=deps /app/node_modules ./node_modules
-# Copy migrations directory so migration runner can find it
-COPY database/migrations ./database/migrations
-RUN npm prune --omit=dev
+COPY --from=build /prod/api ./
 EXPOSE 8080
 CMD ["node", "dist/server.js"]

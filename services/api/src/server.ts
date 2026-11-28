@@ -1,153 +1,48 @@
-import cors from 'cors';
-import express from 'express';
-import { config } from './config.js';
-import { pool } from './db/pool.js';
-import { runMigrations } from './db/migrations.js';
-import { generalLimiter, hlsLimiter } from './middleware/rateLimit.js';
-import { sanitizeAll } from './middleware/sanitize.js';
-import { apiRouter } from './routes/index.js';
-import { healthRouter } from './routes/health.js';
-import { ensureReferenceData } from './services/referenceService.js';
-import { ensureBucket } from './utils/storage.js';
-import { logger } from './utils/logger.js';
-import { AppError, formatErrorResponse } from './utils/errors.js';
+import { serve } from '@hono/node-server';
+import { createDatabaseClient } from '@music/db';
+import pino from 'pino';
+import { createApp } from './app.js';
+import { loadConfig } from './config.js';
+import { BullMqQueueDispatcher } from './lib/queues.js';
+import { RealtimeHub } from './lib/realtime.js';
+import { S3StoragePresigner } from './lib/s3.js';
+import { DrizzleMusicRepository } from './repositories/store.js';
 
-const app = express();
+const logger = pino({ name: 'personal-music-api-v2' });
 
-// Trust proxy - needed when behind reverse proxy (Nginx, etc.)
-// This allows express-rate-limit to correctly identify client IPs
-app.set('trust proxy', true);
+async function main() {
+  const config = loadConfig();
+  const { db, sqlClient } = createDatabaseClient(config.databaseUrl);
+  const repo = new DrizzleMusicRepository(db);
+  const queues = new BullMqQueueDispatcher(config.valkeyUrl);
+  const storage = new S3StoragePresigner(config);
+  const realtime = new RealtimeHub();
 
-// CORS configuration
-const corsOptions = {
-  origin: process.env.ALLOWED_ORIGINS
-    ? process.env.ALLOWED_ORIGINS.split(',')
-    : '*', // Allow all origins in development, restrict in production
-  credentials: true,
-  optionsSuccessStatus: 200
-};
-app.use(cors(corsOptions));
-
-app.use(express.json({ limit: '10mb' }));
-app.use(express.urlencoded({ limit: '10mb', extended: true }));
-
-// Input sanitization - MUST come after body parsers
-app.use(sanitizeAll);
-
-// Apply rate limiting - HLS endpoints get higher limit
-app.use('/api/', (req, res, next) => {
-  // Use HLS limiter for HLS streaming endpoints (much higher limit)
-  if (req.path.match(/^\/v1\/tracks\/\d+\/hls/)) {
-    return hlsLimiter(req, res, next);
-  }
-  // Use general limiter for all other endpoints
-  return generalLimiter(req, res, next);
-});
-
-// Health check routes (no rate limiting for health checks)
-app.use(healthRouter);
-
-app.use(apiRouter);
-
-// Global error handler - MUST be last middleware
-app.use((err: any, req: express.Request, res: express.Response, _next: express.NextFunction) => {
-  // Log error
-  logger.error({
-    err,
-    path: req.path,
-    method: req.method,
-    query: req.query,
-    body: req.body
-  }, 'request failed');
-
-  // Handle AppError instances
-  if (err instanceof AppError) {
-    const errorResponse = formatErrorResponse(err, req.path);
-    return res.status(err.statusCode).json(errorResponse);
-  }
-
-  // Handle Zod validation errors
-  if (err.name === 'ZodError') {
-    const errorResponse = formatErrorResponse(
-      new AppError('VALIDATION_ERROR', 'Invalid input', 400, err.issues),
-      req.path
-    );
-    return res.status(400).json(errorResponse);
-  }
-
-  // Handle generic errors with status code
-  const statusCode = err.status || err.statusCode || 500;
-  const errorResponse = formatErrorResponse(err, req.path);
-
-  // In production, don't expose internal error details
-  if (statusCode === 500 && process.env.NODE_ENV === 'production') {
-    errorResponse.error.message = 'Internal server error';
-    delete errorResponse.error.details;
-  }
-
-  res.status(statusCode).json(errorResponse);
-});
-
-async function start() {
   try {
-    await runMigrations();
-  } catch (error) {
-    logger.error({ error }, 'database migrations failed');
-    process.exit(1);
-  }
-  try {
-    await ensureBucket();
-  } catch (error) {
-    logger.warn({ error }, 'minio bucket ensure failed (continuing)');
-  }
-  try {
-    await ensureReferenceData();
-  } catch (error) {
-    logger.warn({ error }, 'reference data ensure failed');
+    await realtime.connectValkey(config.valkeyUrl);
+    logger.info('Connected to Valkey 8 Pub/Sub');
+  } catch (err) {
+    logger.warn({ err }, 'Valkey Pub/Sub unavailable at startup; using local emitter fallback');
   }
 
-  const server = app.listen(config.port, () => {
-    logger.info({ port: config.port }, 'API listening');
+  const app = createApp({ config, repo, queues, storage, realtime });
+
+  const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
+    logger.info({ port: info.port }, 'Personal Music Core API v2 listening');
   });
 
-  process.on('SIGTERM', shutdown);
+  const shutdown = async () => {
+    logger.info('Shutting down Core API v2...');
+    server.close();
+    await Promise.allSettled([queues.close(), realtime.close(), sqlClient.end()]);
+    process.exit(0);
+  };
+
   process.on('SIGINT', shutdown);
-
-  let connections: Set<any> = new Set();
-  server.on('connection', (connection) => {
-    connections.add(connection);
-    connection.on('close', () => connections.delete(connection));
-  });
-
-  async function shutdown() {
-    logger.info('SIGTERM/SIGINT received, shutting down gracefully...');
-    // Close the server to stop accepting new connections
-    server.close((err) => {
-      if (err) {
-        logger.error({ err }, 'Error during server close');
-        process.exit(1);
-      }
-      logger.info('Server closed. Closing database connections.');
-      // Close database connections
-      pool.end().then(() => {
-        logger.info('Database connections closed.');
-        process.exit(0);
-      }).catch((dbErr) => {
-        logger.error({ dbErr }, 'Error closing database connections');
-        process.exit(1);
-      });
-    });
-
-    // Force close connections that are still open after a timeout
-    setTimeout(() => {
-      logger.warn('Forcing shutdown of remaining connections.');
-      connections.forEach((connection) => connection.destroy());
-      process.exit(1);
-    }, 10000).unref(); // 10 seconds timeout
-  }
+  process.on('SIGTERM', shutdown);
 }
 
-start().catch((error) => {
-  logger.error({ error }, 'API startup failed');
+main().catch((err) => {
+  logger.error({ err }, 'Fatal startup error');
   process.exit(1);
 });
