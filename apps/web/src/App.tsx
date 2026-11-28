@@ -2,7 +2,6 @@ import {
   Check,
   Clock3,
   CloudUpload,
-  Disc3,
   FileText,
   FolderPlus,
   Heart,
@@ -31,6 +30,7 @@ import {
   saveTokens,
   uploadTrackDirectToS3,
 } from './api/client.js';
+import { SonaraBrandMark } from './components/SonaraLogo.js';
 import {
   CommandPaletteModal,
   LyricsEditorModal,
@@ -324,14 +324,9 @@ export function App() {
           }}
         >
           <div className="mb-7 flex items-center gap-3.5">
-            <div
-              className="flex h-12 w-12 items-center justify-center rounded-2xl shadow-lg"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
-            >
-              <Disc3 className="h-6 w-6" />
-            </div>
+            <SonaraBrandMark size={46} />
             <div>
-              <h1 className="text-xl font-extrabold tracking-tight">Personal Music</h1>
+              <h1 className="text-xl font-extrabold tracking-tight">Sonara</h1>
               <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                 Thư viện âm nhạc cá nhân chất lượng cao
               </p>
@@ -497,16 +492,11 @@ export function App() {
             onClick={() => setSection('home')}
             className="flex items-center gap-3 rounded-xl px-2 py-1 text-left"
           >
-            <div
-              className="flex h-9 w-9 items-center justify-center rounded-xl shadow-sm"
-              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
-            >
-              <Disc3 className="h-5 w-5" />
-            </div>
+            <SonaraBrandMark size={36} />
             <div>
-              <p className="text-sm font-extrabold tracking-tight">Personal Music</p>
+              <p className="text-sm font-extrabold tracking-tight">Sonara</p>
               <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                Thư viện cá nhân
+                Âm nhạc của bạn
               </p>
             </div>
           </button>

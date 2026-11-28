@@ -59,7 +59,7 @@ async function authenticatedFetch(path: string, init: RequestInit = {}): Promise
   const apiBase = await getApiBaseUrl();
   let session = await refreshSessionIfNeeded(false);
   if (!session) {
-    throw new Error('Vui lòng đăng nhập vào tiện ích Personal Music trước.');
+    throw new Error('Vui lòng đăng nhập vào tiện ích Sonara trước.');
   }
 
   const send = (accessToken: string) => {
@@ -123,7 +123,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime?.id) {
     chrome.alarms.create('pm2-token-refresh', { periodInMinutes: 5 });
     chrome.contextMenus.create({
       id: 'pm2-context-capture',
-      title: 'Lưu vào thư viện Personal Music',
+      title: 'Lưu vào thư viện Sonara',
       contexts: ['page', 'link'],
       documentUrlPatterns: [
         'https://*.youtube.com/*',

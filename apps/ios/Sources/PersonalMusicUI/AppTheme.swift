@@ -128,3 +128,41 @@ public func vietnameseTimeGreeting() -> String {
     if hour < 18 { return "Chào buổi chiều" }
     return "Chào buổi tối"
 }
+
+/// Bespoke Sonara brand emblem: minimal soundwave bars + music note on a luminous gradient badge.
+public struct SonaraBrandMark: View {
+    public let theme: AppTheme
+    public let size: CGFloat
+
+    public init(theme: AppTheme = .obsidian, size: CGFloat = 72) {
+        self.theme = theme
+        self.size = size
+    }
+
+    public var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [theme.accentColor, Color(red: 0.23, green: 0.06, blue: 0.22)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+                .frame(width: size, height: size)
+                .shadow(color: theme.accentColor.opacity(0.45), radius: size * 0.24, y: size * 0.1)
+
+            HStack(alignment: .center, spacing: size * 0.04) {
+                Image(systemName: "wave.3.left")
+                    .font(.system(size: size * 0.24, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.9))
+                Image(systemName: "music.note")
+                    .font(.system(size: size * 0.42, weight: .bold))
+                    .foregroundStyle(.white)
+                Image(systemName: "wave.3.right")
+                    .font(.system(size: size * 0.24, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.9))
+            }
+        }
+    }
+}

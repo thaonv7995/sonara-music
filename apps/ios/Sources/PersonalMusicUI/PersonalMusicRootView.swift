@@ -47,18 +47,10 @@ public struct PersonalMusicRootView: View {
                 VStack(spacing: 22) {
                     Spacer(minLength: 44)
 
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(theme.accentColor)
-                        .frame(width: 72, height: 72)
-                        .overlay {
-                            Image(systemName: "music.note")
-                                .font(.system(size: 32, weight: .bold))
-                                .foregroundStyle(.white)
-                        }
-                        .shadow(color: theme.accentColor.opacity(0.45), radius: 18, y: 8)
+                    SonaraBrandMark(theme: theme, size: 74)
 
                     VStack(spacing: 6) {
-                        Text("Personal Music")
+                        Text("Sonara")
                             .font(.title.bold())
                             .foregroundStyle(.white)
                         Text("Thư viện âm nhạc cá nhân chất lượng cao")

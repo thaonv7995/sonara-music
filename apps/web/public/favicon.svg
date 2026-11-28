@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="sonaraBg" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF2E55" />
+      <stop offset="58%" stop-color="#B01E5F" />
+      <stop offset="100%" stop-color="#350E36" />
+    </linearGradient>
+    <radialGradient id="sonaraGlow" cx="50%" cy="50%" r="44%">
+      <stop offset="0%" stop-color="#FF7893" stop-opacity="0.55" />
+      <stop offset="100%" stop-color="#FF2E55" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#sonaraBg)" />
+  <circle cx="32" cy="32" r="24" fill="url(#sonaraGlow)" />
+  <!-- Left Soundwave Arcs -->
+  <path d="M16 23.5C13.5 28.5 13.5 35.5 16 40.5" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" opacity="0.92" />
+  <path d="M20.5 27C19 30 19 34 20.5 37" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" opacity="0.92" />
+  <!-- Right Soundwave Arcs -->
+  <path d="M48 23.5C50.5 28.5 50.5 35.5 48 40.5" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round" opacity="0.92" />
+  <path d="M43.5 27C45 30 45 34 43.5 37" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round" opacity="0.92" />
+  <!-- Double Music Note -->
+  <path d="M27.5 41.5V22.8L40 20.2V38.2" stroke="#FFFFFF" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M27.5 26.8L40 24.2" stroke="#FFFFFF" stroke-width="4.4" stroke-linecap="round" />
+  <ellipse cx="24.5" cy="42.2" rx="4.4" ry="3.4" transform="rotate(-14 24.5 42.2)" fill="#FFFFFF" />
+  <ellipse cx="37" cy="39.2" rx="4.4" ry="3.4" transform="rotate(-14 37 39.2)" fill="#FFFFFF" />
+</svg>

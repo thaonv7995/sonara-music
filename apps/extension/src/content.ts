@@ -180,7 +180,7 @@ function openBatchModal(items: PlaylistCandidate[]): void {
 
   card.innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-      <strong style="font-size:15px;">Lưu Playlist vào Personal Music (${items.length} bài)</strong>
+      <strong style="font-size:15px;">Lưu Playlist vào Sonara (${items.length} bài)</strong>
       <button id="pm2-batch-close" style="background:none;border:none;color:${activeTheme.muted};cursor:pointer;font-size:12.5px;font-weight:600;">Đóng</button>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:10px;">
@@ -246,10 +246,7 @@ function openBatchModal(items: PlaylistCandidate[]): void {
       if (resp?.ok) okCount++;
       await new Promise((r) => setTimeout(r, 350));
     }
-    showToast(
-      `Đã thêm ${okCount}/${selected.length} bài hát vào thư viện Personal Music.`,
-      'success',
-    );
+    showToast(`Đã thêm ${okCount}/${selected.length} bài hát vào thư viện Sonara.`, 'success');
     overlay.remove();
   });
 }
@@ -290,8 +287,15 @@ function mountOrRefreshDock(): void {
     return btn;
   };
 
+  const SONARA_ICON_SVG =
+    '<svg width="17" height="17" viewBox="0 0 64 64" fill="none" style="flex-shrink:0;border-radius:4px;"><defs><linearGradient id="sb" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FF2E55"/><stop offset="100%" stop-color="#350E36"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#sb)"/><path d="M16 23.5C13.5 28.5 13.5 35.5 16 40.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M48 23.5C50.5 28.5 50.5 35.5 48 40.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M27.5 41.5V22.8L40 20.2V38.2" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M27.5 26.8L40 24.2" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/><ellipse cx="24.5" cy="42.2" rx="4.6" ry="3.6" transform="rotate(-14 24.5 42.2)" fill="#fff"/><ellipse cx="37" cy="39.2" rx="4.6" ry="3.6" transform="rotate(-14 37 39.2)" fill="#fff"/></svg>';
+
+  const setMainLabel = (text: string) => {
+    mainBtn.innerHTML = `${SONARA_ICON_SVG}<span>${text}</span>`;
+  };
+
   const mainBtn = makePill(false);
-  mainBtn.textContent = 'Đang kiểm tra...';
+  setMainLabel('Đang kiểm tra...');
   dock.appendChild(mainBtn);
 
   chrome.runtime.sendMessage(
@@ -304,36 +308,36 @@ function mountOrRefreshDock(): void {
         mainBtn.style.borderColor = activeTheme.border;
       }
       if (res?.exists) {
-        mainBtn.textContent = 'Đã có trong thư viện';
+        setMainLabel('Đã có trong Sonara');
         mainBtn.style.borderColor = '#10b981';
         mainBtn.style.color = '#10b981';
       } else if (res?.authenticated === false) {
-        mainBtn.textContent = 'Đăng nhập Personal Music';
+        setMainLabel('Đăng nhập Sonara');
       } else {
-        mainBtn.textContent = '+ Lưu vào thư viện';
+        setMainLabel('Lưu vào Sonara');
         mainBtn.style.borderColor = activeTheme.accent;
       }
     },
   );
 
   mainBtn.addEventListener('click', () => {
-    mainBtn.textContent = 'Đang lưu...';
+    setMainLabel('Đang lưu...');
     chrome.runtime.sendMessage(
       { type: 'PM2_CAPTURE_URL', url: window.location.href, title: document.title },
       (resp: { ok?: boolean; error?: string; data?: { status?: string } }) => {
         if (resp?.ok) {
-          mainBtn.textContent = 'Đã lưu vào thư viện';
+          setMainLabel('Đã lưu vào Sonara');
           mainBtn.style.borderColor = '#10b981';
           mainBtn.style.color = '#10b981';
           showToast(
             resp.data?.status === 'already_ready'
-              ? 'Bài hát này đã có sẵn trong thư viện của bạn.'
-              : 'Đã thêm bài hát vào hàng đợi tải về thư viện.',
+              ? 'Bài hát này đã có sẵn trong thư viện Sonara.'
+              : 'Đã thêm bài hát vào hàng đợi tải về Sonara.',
             'success',
           );
         } else {
-          mainBtn.textContent = '+ Lưu vào thư viện';
-          showToast(resp?.error || 'Vui lòng mở tiện ích để đăng nhập trước.', 'error');
+          setMainLabel('Lưu vào Sonara');
+          showToast(resp?.error || 'Vui lòng mở tiện ích Sonara để đăng nhập trước.', 'error');
         }
       },
     );

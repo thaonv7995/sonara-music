@@ -24,7 +24,7 @@ public final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationScene
             detailText: "Danh sách phát đã tạo"
         )
         let section = CPListSection(items: [favoritesItem, recentItem, playlistsItem])
-        let listTemplate = CPListTemplate(title: "Personal Music", sections: [section])
+        let listTemplate = CPListTemplate(title: "Sonara", sections: [section])
         interfaceController.setRootTemplate(listTemplate, animated: true, completion: nil)
     }
 }

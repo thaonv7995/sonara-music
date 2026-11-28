@@ -60,10 +60,10 @@ export function createApp(deps: AppDependencies) {
   app.doc31('/openapi.json', {
     openapi: '3.1.0',
     info: {
-      title: 'Personal Music Platform API',
+      title: 'Sonara Music Platform API',
       version: '2.0.0',
       description:
-        'Next-generation Personal Music Streaming, Apple CMAF HLS/ALAC Delivery, Cross-Device Handoff & AI Audio DSP API.',
+        'Sonara self-hosted high-resolution music streaming, Apple CMAF HLS/ALAC delivery, playlists, lyrics, and cross-device sync API.',
     },
     servers: [{ url: deps.config.publicApiUrl, description: 'Primary Edge Gateway' }],
   });
@@ -72,7 +72,7 @@ export function createApp(deps: AppDependencies) {
     '/docs',
     apiReference({
       spec: { url: '/openapi.json' },
-      pageTitle: 'Personal Music v2 API Reference',
+      pageTitle: 'Sonara API Reference',
     }),
   );
 

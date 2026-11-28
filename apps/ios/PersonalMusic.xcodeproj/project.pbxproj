@@ -13,6 +13,7 @@
 		9752BC8F0D34DF3D3BE88407 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1725F8ED8A365D70CC36F92D /* ShareViewController.swift */; };
 		C2CBDBFC15422248C09392FE /* MusicAPI in Frameworks */ = {isa = PBXBuildFile; productRef = DAD006E824E8F23BD62DECF9 /* MusicAPI */; };
 		E21A99A7760FF31DD6988D66 /* CarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 141A66289B94455756416167 /* CarPlaySceneDelegate.swift */; };
+		F2DC11D1BE8DE25DCD9EF956 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 892AD315F8F0EF4F6479785B /* Assets.xcassets */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -46,6 +47,7 @@
 		283F63912F5E304BF39B61D1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		4F94E5CD9CF924BF6A8ED1C4 /* PersonalMusicApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalMusicApp.swift; sourceTree = "<group>"; };
 		83674A948DE016FD08E819E1 /* PersonalMusic.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PersonalMusic.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		892AD315F8F0EF4F6479785B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		C637078F288F609049D1F0C3 /* ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ios; path = .; sourceTree = SOURCE_ROOT; };
 		D329631E18CFD4CE8E01D70E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 /* End PBXFileReference section */
@@ -101,6 +103,7 @@
 		46744FB4B062CB632B528506 /* iOSApp */ = {
 			isa = PBXGroup;
 			children = (
+				892AD315F8F0EF4F6479785B /* Assets.xcassets */,
 				283F63912F5E304BF39B61D1 /* Info.plist */,
 				4F94E5CD9CF924BF6A8ED1C4 /* PersonalMusicApp.swift */,
 			);
@@ -135,6 +138,7 @@
 			buildConfigurationList = 076D9B00B1F2C011D79F2E0D /* Build configuration list for PBXNativeTarget "PersonalMusic" */;
 			buildPhases = (
 				1FC965147F3D590BE5CAC149 /* Sources */,
+				97581FE17A70E6F1DC6B8E9C /* Resources */,
 				366D9659CE04F7ECE983ABE4 /* Frameworks */,
 				CFA7936D374BDA824ADE98A7 /* Embed Foundation Extensions */,
 			);
@@ -203,6 +207,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		97581FE17A70E6F1DC6B8E9C /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F2DC11D1BE8DE25DCD9EF956 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		1FC965147F3D590BE5CAC149 /* Sources */ = {

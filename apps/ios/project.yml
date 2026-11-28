@@ -22,10 +22,11 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: site.thaonv.music.PersonalMusic
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     info:
       path: AppTargets/iOSApp/Info.plist
       properties:
-        CFBundleDisplayName: Personal Music
+        CFBundleDisplayName: Sonara
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -55,7 +56,7 @@ targets:
     info:
       path: AppTargets/ShareExtension/Info.plist
       properties:
-        CFBundleDisplayName: Save to Personal Music
+        CFBundleDisplayName: Lưu vào Sonara
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSAppTransportSecurity:
