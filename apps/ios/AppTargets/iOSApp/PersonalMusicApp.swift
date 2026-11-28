@@ -12,13 +12,16 @@ struct PersonalMusicApp: App {
 
     init() {
         #if DEBUG
-        let defaultEndpoint = "http://localhost:8088"
+        let defaultEndpoint = "http://192.168.1.161:8088"
         #else
         let defaultEndpoint = "https://api-be-music.thaonv.site"
         #endif
-        let endpoint = ProcessInfo.processInfo.environment["PERSONAL_MUSIC_API_URL"]
+        let saved = UserDefaults.standard.string(forKey: "pm_server_url")?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let endpoint = (saved?.isEmpty == false ? saved : nil)
+            ?? ProcessInfo.processInfo.environment["PERSONAL_MUSIC_API_URL"]
             ?? defaultEndpoint
-        let client = MusicAPIClient(baseURL: URL(string: endpoint)!)
+        let client = MusicAPIClient(baseURL: URL(string: endpoint) ?? URL(string: defaultEndpoint)!)
         let store = OfflineLibraryStore()
         self.api = client
         self.offlineStore = store

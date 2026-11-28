@@ -39,7 +39,7 @@ targets:
     scheme:
       testTargets: []
       environmentVariables:
-        PERSONAL_MUSIC_API_URL: http://localhost:8088
+        PERSONAL_MUSIC_API_URL: http://192.168.1.161:8088
     dependencies:
       - package: PersonalMusicKit
         product: PersonalMusicUI

@@ -27,11 +27,12 @@ public final class ShareViewController: UIViewController {
             Task { @MainActor [weak self] in
                 if let urlString {
                     #if DEBUG
-                    let endpoint = "http://localhost:8088"
+                    let defaultEndpoint = "http://192.168.1.161:8088"
                     #else
-                    let endpoint = "https://api-be-music.thaonv.site"
+                    let defaultEndpoint = "https://api-be-music.thaonv.site"
                     #endif
-                    let api = MusicAPIClient(baseURL: URL(string: endpoint)!)
+                    let endpoint = UserDefaults.standard.string(forKey: "pm_server_url") ?? defaultEndpoint
+                    let api = MusicAPIClient(baseURL: URL(string: endpoint) ?? URL(string: defaultEndpoint)!)
                     _ = try? await api.ingestExternalLink(url: urlString)
                 }
                 self?.extensionContext?.completeRequest(returningItems: nil)

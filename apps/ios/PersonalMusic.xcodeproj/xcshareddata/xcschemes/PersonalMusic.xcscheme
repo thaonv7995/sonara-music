@@ -45,7 +45,7 @@
       <EnvironmentVariables>
          <EnvironmentVariable
             key = "PERSONAL_MUSIC_API_URL"
-            value = "http://localhost:8088"
+            value = "http://192.168.1.161:8088"
             isEnabled = "YES">
          </EnvironmentVariable>
       </EnvironmentVariables>
@@ -75,7 +75,7 @@
       <EnvironmentVariables>
          <EnvironmentVariable
             key = "PERSONAL_MUSIC_API_URL"
-            value = "http://localhost:8088"
+            value = "http://192.168.1.161:8088"
             isEnabled = "YES">
          </EnvironmentVariable>
       </EnvironmentVariables>
@@ -101,7 +101,7 @@
       <EnvironmentVariables>
          <EnvironmentVariable
             key = "PERSONAL_MUSIC_API_URL"
-            value = "http://localhost:8088"
+            value = "http://192.168.1.161:8088"
             isEnabled = "YES">
          </EnvironmentVariable>
       </EnvironmentVariables>

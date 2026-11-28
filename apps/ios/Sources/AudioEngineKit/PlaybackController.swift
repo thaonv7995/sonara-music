@@ -31,6 +31,7 @@ public final class PlaybackController {
     public var isAuthenticated: Bool = false
     public var offlineBypassEnabled: Bool = false
     public var authIsRegisterMode: Bool = false
+    public var serverUrlInput: String = ""
     public var authEmailOrUser: String = ""
     public var authUsername: String = ""
     public var authPassword: String = ""
@@ -173,6 +174,9 @@ public final class PlaybackController {
     // MARK: - Auth, Playlists, Mixes & Native HLS Offline Actions
 
     public func bootstrapSessionAndData() async {
+        if serverUrlInput.isEmpty {
+            serverUrlInput = await apiClient.baseURL.absoluteString
+        }
         await offlineStore.bootstrapFromDisk()
         if await apiClient.hasSavedSession(), let me = try? await apiClient.getCurrentUser() {
             currentUser = me
@@ -186,6 +190,11 @@ public final class PlaybackController {
     }
 
     public func submitAuth() async {
+        let cleanedUrl = serverUrlInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleanedUrl.isEmpty, let parsedUrl = URL(string: cleanedUrl) {
+            await apiClient.setBaseURL(parsedUrl)
+            UserDefaults.standard.set(cleanedUrl, forKey: "pm_server_url")
+        }
         do {
             let session: AuthSessionResponse
             if authIsRegisterMode {

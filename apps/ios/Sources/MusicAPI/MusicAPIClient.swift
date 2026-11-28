@@ -26,7 +26,7 @@ public func sha256Hex(of data: Data) -> String {
 
 /// Swift 6 Actor HTTP/3-ready API Client with automatic 401 JWT refresh rotation & S3 Presigned Upload.
 public actor MusicAPIClient {
-    public let baseURL: URL
+    public private(set) var baseURL: URL
     private let session: URLSession
     private let tokenVault: any TokenVault
     private let decoder = JSONDecoder()
@@ -43,10 +43,14 @@ public actor MusicAPIClient {
             self.session = session
         } else {
             let config = URLSessionConfiguration.default
-            config.waitsForConnectivity = true
-            config.timeoutIntervalForRequest = 20
+            config.waitsForConnectivity = false
+            config.timeoutIntervalForRequest = 15
             self.session = URLSession(configuration: config)
         }
+    }
+
+    public func setBaseURL(_ newBaseURL: URL) {
+        self.baseURL = newBaseURL
     }
 
     // MARK: - Authentication

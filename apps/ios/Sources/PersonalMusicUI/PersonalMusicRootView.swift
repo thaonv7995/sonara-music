@@ -59,14 +59,33 @@ public struct PersonalMusicRootView: View {
 
                 VStack(spacing: 12) {
                     TextField(
+                        "Server URL (vd: http://192.168.1.161:8088)",
+                        text: $player.serverUrlInput
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+                    #endif
+
+                    TextField(
                         player.authIsRegisterMode ? "Email" : "Email hoặc Username",
                         text: $player.authEmailOrUser
                     )
                     .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    #endif
 
                     if player.authIsRegisterMode {
                         TextField("Username", text: $player.authUsername)
                             .textFieldStyle(.roundedBorder)
+                            .autocorrectionDisabled()
+                            #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                            #endif
                     }
 
                     SecureField("Mật khẩu (tối thiểu 8 ký tự)", text: $player.authPassword)

@@ -523,9 +523,23 @@ export function createV2Router(deps: AppDependencies) {
       return c.json({ code: 'STREAM_NOT_READY', message: 'Track stream is not ready' }, 404);
     }
 
+    let mediaBaseUrl = deps.config.publicMediaUrl;
+    try {
+      const parsed = new URL(mediaBaseUrl);
+      if (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+        const reqHost = c.req.header('x-forwarded-host') ?? c.req.header('host');
+        if (reqHost) {
+          const reqProto = c.req.header('x-forwarded-proto') ?? parsed.protocol.replace(':', '');
+          mediaBaseUrl = `${reqProto}://${reqHost}${parsed.pathname.replace(/\/+$/, '')}`;
+        }
+      }
+    } catch {
+      // Keep configured mediaBaseUrl
+    }
+
     const prefix = path.posix.dirname(track.hlsCmafMasterKey);
     const signedHls = buildSignedMediaUrl({
-      baseUrl: deps.config.publicMediaUrl,
+      baseUrl: mediaBaseUrl,
       objectPath: track.hlsCmafMasterKey,
       resourcePrefix: prefix,
       secret: deps.config.mediaSigningSecret,
@@ -535,7 +549,7 @@ export function createV2Router(deps: AppDependencies) {
 
     const signedLossless = track.losslessKey
       ? buildSignedMediaUrl({
-          baseUrl: deps.config.publicMediaUrl,
+          baseUrl: mediaBaseUrl,
           objectPath: track.losslessKey,
           resourcePrefix: track.losslessKey,
           secret: deps.config.mediaSigningSecret,
