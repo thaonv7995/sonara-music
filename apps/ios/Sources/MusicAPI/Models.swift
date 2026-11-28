@@ -439,10 +439,12 @@ public struct AiDiscoverySeed: Codable, Sendable, Identifiable, Equatable {
     public let seedType: String
     public let value: String
     public let label: String
+    public let subtitle: String?
     public let trackCount: Int
 }
 
 public struct AiDiscoverySeedsResponse: Codable, Sendable, Equatable {
+    public let items: [AiDiscoverySeed]?
     public let artists: [AiDiscoverySeed]
     public let moods: [AiDiscoverySeed]
     public let suggestedTopics: [AiDiscoverySeed]

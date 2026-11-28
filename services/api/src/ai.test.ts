@@ -452,11 +452,50 @@ describe('Sonara AI Personal Music Assistant', () => {
       const updatedTrack1 = await repo.getTrackForViewer(track1.id, user.id);
       expect(updatedTrack1?.title).toBe('Lạ Lùng');
 
-      // 6. AI Discovery: Seed picker -> Run Discovery -> Auto-Search YouTube -> Approve -> ingest-fast!
+      // 6. AI Discovery: Catalog Seeds Auto-Suggestion -> Run Discovery -> Auto-Search YouTube -> Approve -> ingest-fast!
       const seedsRes = await app.request('/api/v2/ai/discovery/seeds', { headers: authHeaders });
       expect(seedsRes.status).toBe(200);
       const seeds = await seedsRes.json();
       expect(seeds.artists.some((a: any) => a.value === 'Vũ.')).toBe(true);
+      expect(
+        seeds.items.some((c: any) => c.value === 'Trịnh Công Sơn' && c.seedType === 'composer'),
+      ).toBe(true);
+      expect(seeds.items.length).toBeGreaterThan(0);
+
+      // Unaccented & alias autocomplete queries against music_catalog_seeds
+      const mtpRes = await app.request('/api/v2/ai/discovery/seeds?q=mtp', {
+        headers: authHeaders,
+      });
+      expect(mtpRes.status).toBe(200);
+      const mtpSeeds = await mtpRes.json();
+      expect(mtpSeeds.items.some((s: any) => s.value === 'Sơn Tùng M-TP')).toBe(true);
+
+      const trinhRes = await app.request('/api/v2/ai/discovery/seeds?q=trinh&kind=composer', {
+        headers: authHeaders,
+      });
+      expect(trinhRes.status).toBe(200);
+      const trinhSeeds = await trinhRes.json();
+      expect(trinhSeeds.items[0]?.value).toBe('Trịnh Công Sơn');
+      expect(trinhSeeds.items[0]?.seedType).toBe('composer');
+
+      // Adding a custom catalog seed persists for future auto-suggestion
+      const addSeedRes = await app.request('/api/v2/ai/discovery/seeds', {
+        method: 'POST',
+        headers: authHeaders,
+        body: JSON.stringify({
+          kind: 'artist',
+          name: 'Tiên Tiên',
+          subtitle: 'V-Pop / Acoustic',
+          aliases: ['tien tien'],
+        }),
+      });
+      expect(addSeedRes.status).toBe(201);
+      const queryCustomRes = await app.request('/api/v2/ai/discovery/seeds?q=tien', {
+        headers: authHeaders,
+      });
+      expect(queryCustomRes.status).toBe(200);
+      const customSeeds = await queryCustomRes.json();
+      expect(customSeeds.items.some((s: any) => s.value === 'Tiên Tiên')).toBe(true);
 
       const runDiscRes = await app.request('/api/v2/ai/discovery/run', {
         method: 'POST',

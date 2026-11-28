@@ -1,3 +1,4 @@
+import { normalizeSearchText } from '@music/audio-core';
 import {
   type AiActionStatus,
   type AiActionType,
@@ -15,6 +16,7 @@ import {
   aiDiscoveryItems,
   aiSettings,
   aiTrackReviews,
+  musicCatalogSeeds,
 } from '@music/db';
 import { and, desc, eq } from 'drizzle-orm';
 
@@ -100,6 +102,18 @@ export interface AiDiscoveryItemRecord {
   resolvedAt: Date | null;
 }
 
+export interface MusicCatalogSeedRecord {
+  id: number;
+  kind: AiDiscoverySeedType;
+  name: string;
+  searchNormalized: string;
+  subtitle: string | null;
+  aliases: string[];
+  popularity: number;
+  isCustom: boolean;
+  createdAt: Date;
+}
+
 export interface AiRepository {
   getOrCreateSettings(ownerId: number): Promise<AiSettingsRecord>;
   updateSettings(
@@ -153,7 +167,135 @@ export interface AiRepository {
       >
     >,
   ): Promise<AiDiscoveryItemRecord | null>;
+
+  searchCatalogSeeds(params?: {
+    query?: string;
+    kind?: AiDiscoverySeedType;
+    limit?: number;
+  }): Promise<MusicCatalogSeedRecord[]>;
+  upsertCatalogSeed(input: {
+    kind: AiDiscoverySeedType;
+    name: string;
+    subtitle?: string | null;
+    aliases?: string[];
+    popularity?: number;
+    isCustom?: boolean;
+  }): Promise<MusicCatalogSeedRecord>;
 }
+
+function filterAndRankSeeds(
+  rows: MusicCatalogSeedRecord[],
+  query?: string,
+  limit = 30,
+): MusicCatalogSeedRecord[] {
+  const normQ = query ? normalizeSearchText(query) : '';
+  if (!normQ) {
+    return [...rows].sort((a, b) => b.popularity - a.popularity).slice(0, limit);
+  }
+  const scored: Array<{ row: MusicCatalogSeedRecord; score: number }> = [];
+  for (const row of rows) {
+    const normSub = row.subtitle ? normalizeSearchText(row.subtitle) : '';
+    const normAliases = row.aliases.map((a) => normalizeSearchText(a));
+    let score = 0;
+    if (row.searchNormalized === normQ || normAliases.includes(normQ)) score = 1000;
+    else if (
+      row.searchNormalized.startsWith(normQ) ||
+      normAliases.some((a) => a.startsWith(normQ))
+    ) {
+      score = 700;
+    } else if (row.searchNormalized.includes(normQ) || normAliases.some((a) => a.includes(normQ))) {
+      score = 400;
+    } else if (normSub.includes(normQ)) {
+      score = 200;
+    }
+    if (score > 0) {
+      scored.push({ row, score: score + row.popularity });
+    }
+  }
+  return scored
+    .sort((a, b) => b.score - a.score)
+    .slice(0, limit)
+    .map((s) => s.row);
+}
+
+const DEFAULT_IN_MEMORY_SEEDS: Array<{
+  kind: AiDiscoverySeedType;
+  name: string;
+  subtitle: string;
+  aliases: string[];
+  popularity: number;
+}> = [
+  {
+    kind: 'artist',
+    name: 'Vũ.',
+    subtitle: 'Indie · Ballad Việt',
+    aliases: ['thai vu', 'vu'],
+    popularity: 100,
+  },
+  {
+    kind: 'artist',
+    name: 'Hà Anh Tuấn',
+    subtitle: 'Acoustic · Pop Ballad',
+    aliases: ['hat'],
+    popularity: 99,
+  },
+  {
+    kind: 'artist',
+    name: 'Sơn Tùng M-TP',
+    subtitle: 'V-Pop · R&B',
+    aliases: ['son tung', 'mtp'],
+    popularity: 98,
+  },
+  {
+    kind: 'artist',
+    name: 'Đen Vâu',
+    subtitle: 'Rap · Hip-Hop Việt',
+    aliases: ['den'],
+    popularity: 97,
+  },
+  {
+    kind: 'artist',
+    name: 'Ngọt',
+    subtitle: 'Indie Rock · Pop',
+    aliases: ['ngot band'],
+    popularity: 94,
+  },
+  {
+    kind: 'artist',
+    name: 'Lana Del Rey',
+    subtitle: 'Dream Pop · Indie',
+    aliases: ['lana'],
+    popularity: 95,
+  },
+  {
+    kind: 'composer',
+    name: 'Trịnh Công Sơn',
+    subtitle: 'Nhạc sĩ · Nhạc Trịnh',
+    aliases: ['tcs', 'nhac trinh'],
+    popularity: 99,
+  },
+  {
+    kind: 'composer',
+    name: 'Joe Hisaishi',
+    subtitle: 'Nhà soạn nhạc · Studio Ghibli Piano',
+    aliases: ['ghibli'],
+    popularity: 96,
+  },
+  {
+    kind: 'mood',
+    name: 'Indie Acoustic Đêm mưa',
+    subtitle: 'Chủ đề · Chill & Sâu lắng',
+    aliases: ['dem mua', 'acoustic'],
+    popularity: 90,
+  },
+  {
+    kind: 'mood',
+    name: 'Deep Focus Lo-fi',
+    subtitle: 'Chủ đề · Làm việc tập trung',
+    aliases: ['lofi', 'study'],
+    popularity: 89,
+  },
+];
 
 function defaultSettings(ownerId: number): AiSettingsRecord {
   return {
@@ -422,18 +564,103 @@ export class DrizzleAiRepository implements AiRepository {
       .returning();
     return row ?? null;
   }
+
+  async searchCatalogSeeds(params?: {
+    query?: string;
+    kind?: AiDiscoverySeedType;
+    limit?: number;
+  }): Promise<MusicCatalogSeedRecord[]> {
+    const rows = params?.kind
+      ? await this.db
+          .select()
+          .from(musicCatalogSeeds)
+          .where(eq(musicCatalogSeeds.kind, params.kind))
+          .orderBy(desc(musicCatalogSeeds.popularity))
+          .limit(300)
+      : await this.db
+          .select()
+          .from(musicCatalogSeeds)
+          .orderBy(desc(musicCatalogSeeds.popularity))
+          .limit(300);
+
+    return filterAndRankSeeds(rows, params?.query, params?.limit ?? 30);
+  }
+
+  async upsertCatalogSeed(input: {
+    kind: AiDiscoverySeedType;
+    name: string;
+    subtitle?: string | null;
+    aliases?: string[];
+    popularity?: number;
+    isCustom?: boolean;
+  }): Promise<MusicCatalogSeedRecord> {
+    const cleanName = input.name.trim().slice(0, 250);
+    const searchNormalized = normalizeSearchText(cleanName);
+    const [existing] = await this.db
+      .select()
+      .from(musicCatalogSeeds)
+      .where(
+        and(
+          eq(musicCatalogSeeds.kind, input.kind),
+          eq(musicCatalogSeeds.searchNormalized, searchNormalized),
+        ),
+      )
+      .limit(1);
+    if (existing) return existing;
+
+    const [inserted] = await this.db
+      .insert(musicCatalogSeeds)
+      .values({
+        kind: input.kind,
+        name: cleanName,
+        searchNormalized,
+        subtitle: input.subtitle?.trim() || null,
+        aliases: input.aliases ?? [],
+        popularity: input.popularity ?? 60,
+        isCustom: input.isCustom ?? true,
+      })
+      .onConflictDoNothing()
+      .returning();
+
+    if (inserted) return inserted;
+    const [reloaded] = await this.db
+      .select()
+      .from(musicCatalogSeeds)
+      .where(
+        and(
+          eq(musicCatalogSeeds.kind, input.kind),
+          eq(musicCatalogSeeds.searchNormalized, searchNormalized),
+        ),
+      )
+      .limit(1);
+    return reloaded!;
+  }
 }
 
 export class InMemoryAiRepository implements AiRepository {
   private digestSeq = 1;
   private actionSeq = 1;
   private discoverySeq = 1;
+  private catalogSeedSeq = 1;
 
   private readonly settingsMap = new Map<number, AiSettingsRecord>();
   private readonly reviewsMap = new Map<number, AiTrackReviewRecord>();
   private readonly digestsList: AiDailyDigestRecord[] = [];
   private readonly actionsList: AiActionRecord[] = [];
   private readonly discoveryList: AiDiscoveryItemRecord[] = [];
+  private readonly catalogSeedsList: MusicCatalogSeedRecord[] = DEFAULT_IN_MEMORY_SEEDS.map(
+    (s) => ({
+      id: this.catalogSeedSeq++,
+      kind: s.kind,
+      name: s.name,
+      searchNormalized: normalizeSearchText(s.name),
+      subtitle: s.subtitle,
+      aliases: s.aliases,
+      popularity: s.popularity,
+      isCustom: false,
+      createdAt: new Date(),
+    }),
+  );
 
   async getOrCreateSettings(ownerId: number): Promise<AiSettingsRecord> {
     let existing = this.settingsMap.get(ownerId);
@@ -616,5 +843,45 @@ export class InMemoryAiRepository implements AiRepository {
     if (!item) return null;
     Object.assign(item, patch);
     return item;
+  }
+
+  async searchCatalogSeeds(params?: {
+    query?: string;
+    kind?: AiDiscoverySeedType;
+    limit?: number;
+  }): Promise<MusicCatalogSeedRecord[]> {
+    const filtered = params?.kind
+      ? this.catalogSeedsList.filter((s) => s.kind === params.kind)
+      : this.catalogSeedsList;
+    return filterAndRankSeeds(filtered, params?.query, params?.limit ?? 30);
+  }
+
+  async upsertCatalogSeed(input: {
+    kind: AiDiscoverySeedType;
+    name: string;
+    subtitle?: string | null;
+    aliases?: string[];
+    popularity?: number;
+    isCustom?: boolean;
+  }): Promise<MusicCatalogSeedRecord> {
+    const cleanName = input.name.trim().slice(0, 250);
+    const searchNormalized = normalizeSearchText(cleanName);
+    const existing = this.catalogSeedsList.find(
+      (s) => s.kind === input.kind && s.searchNormalized === searchNormalized,
+    );
+    if (existing) return existing;
+    const record: MusicCatalogSeedRecord = {
+      id: this.catalogSeedSeq++,
+      kind: input.kind,
+      name: cleanName,
+      searchNormalized,
+      subtitle: input.subtitle?.trim() || null,
+      aliases: input.aliases ?? [],
+      popularity: input.popularity ?? 60,
+      isCustom: input.isCustom ?? true,
+      createdAt: new Date(),
+    };
+    this.catalogSeedsList.push(record);
+    return record;
   }
 }

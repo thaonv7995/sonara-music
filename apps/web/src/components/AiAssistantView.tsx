@@ -11,10 +11,11 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AiActionItem,
   AiDiscoveryItem,
+  AiDiscoverySeed,
   AiDiscoverySeedType,
   AiDiscoverySeedsResponse,
   AiOverviewResponse,
@@ -30,6 +31,23 @@ const ACTION_LABELS: Record<AiActionItem['actionType'], string> = {
   archive_low_engagement: 'Giảm ưu tiên',
   fetch_missing_track: 'Gợi ý bổ sung',
 };
+
+const SEED_KIND_LABELS: Record<AiDiscoverySeedType, string> = {
+  artist: 'Ca sĩ',
+  composer: 'Nhạc sĩ',
+  mood: 'Chủ đề',
+  daily_taste: 'Hợp gu',
+};
+
+function normalizeVi(raw: string): string {
+  return raw
+    .normalize('NFD')
+    .replace(/\p{Diacritic}/gu, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'd')
+    .toLowerCase()
+    .trim();
+}
 
 function formatSec(sec: number | null): string {
   if (!sec || sec <= 0) return '';
@@ -48,7 +66,10 @@ export function AiAssistantView({
   onNotify: (msg: string, tone?: 'info' | 'error') => void;
 }) {
   const [overview, setOverview] = useState<AiOverviewResponse | null>(null);
-  const [seeds, setSeeds] = useState<AiDiscoverySeedsResponse | null>(null);
+  const [catalogSeeds, setCatalogSeeds] = useState<AiDiscoverySeed[]>([]);
+  const [suggestions, setSuggestions] = useState<AiDiscoverySeed[]>([]);
+  const [showSuggestions, setShowSuggestions] = useState(false);
+  const [highlightedIdx, setHighlightedIdx] = useState(-1);
   const [discoveryItems, setDiscoveryItems] = useState<AiDiscoveryItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshingToday, setRefreshingToday] = useState(false);
@@ -60,16 +81,20 @@ export function AiAssistantView({
   const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
   const [busyActionIds, setBusyActionIds] = useState<Set<number>>(new Set());
 
+  const searchBoxRef = useRef<HTMLDivElement | null>(null);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
       const [ov, sd, items] = await Promise.all([
         apiFetch<AiOverviewResponse>('/api/v2/ai/overview'),
-        apiFetch<AiDiscoverySeedsResponse>('/api/v2/ai/discovery/seeds'),
+        apiFetch<AiDiscoverySeedsResponse>('/api/v2/ai/discovery/seeds?limit=150'),
         apiFetch<{ items: AiDiscoveryItem[] }>('/api/v2/ai/discovery/items?status=pending'),
       ]);
       setOverview(ov);
-      setSeeds(sd);
+      const allSeeds = sd.items?.length ? sd.items : sd.suggestedTopics;
+      setCatalogSeeds(allSeeds);
+      setSuggestions(allSeeds.slice(0, 10));
       setDiscoveryItems(items.items);
       if (items.items[0]?.seedValue) {
         setActiveSearchLabel(items.items[0].seedValue);
@@ -85,6 +110,51 @@ export function AiAssistantView({
     void loadAll();
   }, [loadAll]);
 
+  // Close auto-suggestion dropdown on outside click
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (searchBoxRef.current && !searchBoxRef.current.contains(e.target as Node)) {
+        setShowSuggestions(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  // Instant local filter + live server auto-suggestion lookup from `music_catalog_seeds`
+  useEffect(() => {
+    const q = seedInput.trim();
+    const normQ = normalizeVi(q);
+
+    if (!normQ) {
+      setSuggestions(catalogSeeds.slice(0, 10));
+      setHighlightedIdx(-1);
+      return;
+    }
+
+    const localMatches = catalogSeeds
+      .filter((s) => {
+        const normName = normalizeVi(s.label);
+        const normSub = s.subtitle ? normalizeVi(s.subtitle) : '';
+        return normName.includes(normQ) || normSub.includes(normQ);
+      })
+      .slice(0, 10);
+    setSuggestions(localMatches);
+    setHighlightedIdx(-1);
+
+    const timer = window.setTimeout(() => {
+      void apiFetch<AiDiscoverySeedsResponse>(
+        `/api/v2/ai/discovery/seeds?q=${encodeURIComponent(q)}&limit=10`,
+      )
+        .then((res) => {
+          if (res.items?.length) setSuggestions(res.items.slice(0, 10));
+        })
+        .catch(() => {});
+    }, 140);
+
+    return () => window.clearTimeout(timer);
+  }, [seedInput, catalogSeeds]);
+
   const handleRefreshToday = async () => {
     setRefreshingToday(true);
     try {
@@ -99,12 +169,18 @@ export function AiAssistantView({
     }
   };
 
-  const handleDiscover = async (seedType: AiDiscoverySeedType = 'artist', rawValue?: string) => {
+  const handleDiscover = async (seedType?: AiDiscoverySeedType, rawValue?: string) => {
     const query = (rawValue ?? seedInput).trim();
     if (!query) {
-      onNotify('Hãy nhập tên ca sĩ, nhạc sĩ hoặc chọn một gợi ý bên dưới.', 'error');
+      onNotify('Hãy chọn ca sĩ, nhạc sĩ trong gợi ý hoặc gõ tên bất kỳ.', 'error');
       return;
     }
+
+    // Infer seedType from `music_catalog_seeds` when user submits via Enter/button
+    const exactSeed = catalogSeeds.find((s) => normalizeVi(s.value) === normalizeVi(query));
+    const resolvedType = seedType ?? exactSeed?.seedType ?? 'artist';
+
+    setShowSuggestions(false);
     setSeedInput(query);
     setActiveSearchLabel(query);
     setSearching(true);
@@ -115,7 +191,7 @@ export function AiAssistantView({
       const res = await apiFetch<{ items: AiDiscoveryItem[] }>('/api/v2/ai/discovery/run', {
         method: 'POST',
         body: JSON.stringify({
-          seedType,
+          seedType: resolvedType,
           seedValue: query,
           platform: 'youtube',
           limit: 6,
@@ -126,6 +202,12 @@ export function AiAssistantView({
         onNotify(`Bạn đã có đủ các bài tiêu biểu của "${query}".`);
       } else {
         onNotify(`Tìm thấy ${res.items.length} bài mới cho "${query}" chờ bạn duyệt thêm.`);
+        // Refresh seeds quietly so newly searched custom artist enters auto-suggestions
+        void apiFetch<AiDiscoverySeedsResponse>('/api/v2/ai/discovery/seeds?limit=150')
+          .then((sd) => {
+            if (sd.items?.length) setCatalogSeeds(sd.items);
+          })
+          .catch(() => {});
       }
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Không thể tìm bài mới lúc này.', 'error');
@@ -208,22 +290,7 @@ export function AiAssistantView({
   };
 
   const pendingActions = overview?.pendingActions ?? [];
-  const quickChips = (() => {
-    if (!seeds) return [];
-    const seen = new Set<string>();
-    const out: Array<{ seedType: AiDiscoverySeedType; value: string; label: string }> = [];
-    for (const a of seeds.artists.slice(0, 4)) {
-      seen.add(a.value.toLowerCase());
-      out.push({ seedType: 'artist', value: a.value, label: a.label });
-    }
-    for (const t of seeds.suggestedTopics) {
-      if (seen.has(t.value.toLowerCase())) continue;
-      seen.add(t.value.toLowerCase());
-      out.push({ seedType: t.seedType, value: t.value, label: t.value });
-      if (out.length >= 8) break;
-    }
-    return out;
-  })();
+  const quickChips = catalogSeeds.slice(0, 8);
 
   if (loading && !overview) {
     return (
@@ -347,58 +414,170 @@ export function AiAssistantView({
         </section>
       )}
 
-      {/* SECTION 2: FIND & ADD NEW MUSIC (CORE INTERACTIVE ASSISTANT) */}
+      {/* SECTION 2: FIND & ADD NEW MUSIC WITH DB AUTO-SUGGESTION */}
       <section className="space-y-4">
         <div>
           <h3 className="text-base font-bold tracking-tight">Tìm & thêm nhạc mới</h3>
           <p className="mt-0.5 text-xs" style={{ color: 'var(--text-muted)' }}>
-            Chọn ca sĩ, nhạc sĩ hoặc gõ chủ đề — trợ lý sẽ lọc bài bạn chưa có và chuẩn bị sẵn nguồn
-            để bạn bấm thêm.
+            Gõ vài chữ cái để chọn nhanh Ca sĩ, Nhạc sĩ hoặc Chủ đề — hỗ trợ gõ không dấu.
           </p>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void handleDiscover('artist');
-          }}
-          className="flex items-center gap-2"
-        >
-          <div className="relative flex-1">
-            <Search
-              className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2"
-              style={{ color: 'var(--text-muted)' }}
-            />
-            <input
-              type="text"
-              value={seedInput}
-              onChange={(e) => setSeedInput(e.target.value)}
-              placeholder="Ví dụ: Vũ., Hà Anh Tuấn, Trịnh Công Sơn, Acoustic Đêm mưa..."
-              className="w-full rounded-full border py-3 pr-4 pl-11 text-sm outline-none transition focus:border-[var(--accent)]"
+        {/* Autocomplete Search Input + Dropdown */}
+        <div ref={searchBoxRef} className="relative">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (highlightedIdx >= 0 && suggestions[highlightedIdx]) {
+                const picked = suggestions[highlightedIdx]!;
+                void handleDiscover(picked.seedType, picked.value);
+              } else {
+                void handleDiscover();
+              }
+            }}
+            className="flex items-center gap-2"
+          >
+            <div className="relative flex-1">
+              <Search
+                className="pointer-events-none absolute top-1/2 left-4 h-4 w-4 -translate-y-1/2"
+                style={{ color: 'var(--text-muted)' }}
+              />
+              <input
+                type="text"
+                value={seedInput}
+                onFocus={() => setShowSuggestions(true)}
+                onChange={(e) => {
+                  setSeedInput(e.target.value);
+                  setShowSuggestions(true);
+                }}
+                onKeyDown={(e) => {
+                  if (!showSuggestions || suggestions.length === 0) return;
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    setHighlightedIdx((i) => (i + 1) % suggestions.length);
+                  } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    setHighlightedIdx((i) => (i <= 0 ? suggestions.length - 1 : i - 1));
+                  } else if (e.key === 'Escape') {
+                    setShowSuggestions(false);
+                  }
+                }}
+                placeholder="Chọn hoặc gõ tên ca sĩ, nhạc sĩ, chủ đề (vd: vu, ha anh, trinh, mtp)..."
+                className="w-full rounded-full border py-3 pr-10 pl-11 text-sm outline-none transition focus:border-[var(--accent)]"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: showSuggestions ? 'var(--accent)' : 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+                autoComplete="off"
+              />
+              {seedInput && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSeedInput('');
+                    setShowSuggestions(true);
+                  }}
+                  className="absolute top-1/2 right-3 -translate-y-1/2 rounded-full p-1 opacity-60 hover:opacity-100"
+                  title="Xoá nội dung"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="submit"
+              disabled={searching}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-5 py-3 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
+            >
+              {searching ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Sparkles className="h-3.5 w-3.5" />
+              )}
+              {searching ? 'Đang tìm...' : 'Tìm kiếm'}
+            </button>
+          </form>
+
+          {/* Auto-Suggestion Popover */}
+          {showSuggestions && (suggestions.length > 0 || seedInput.trim().length > 0) && (
+            <div
+              className="absolute right-0 left-0 z-30 mt-2 max-h-80 overflow-y-auto rounded-2xl border p-1.5 shadow-2xl"
               style={{
                 backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-primary)',
+                borderColor: 'var(--border-strong)',
               }}
-            />
-          </div>
+            >
+              {suggestions.map((s, idx) => {
+                const active = idx === highlightedIdx;
+                return (
+                  <button
+                    key={`${s.seedType}-${s.value}`}
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      void handleDiscover(s.seedType, s.value);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition"
+                    style={{
+                      backgroundColor: active ? 'var(--bg-active)' : undefined,
+                    }}
+                    onMouseEnter={() => setHighlightedIdx(idx)}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold">{s.label}</p>
+                      {s.subtitle && (
+                        <p className="truncate text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                          {s.subtitle}
+                        </p>
+                      )}
+                    </div>
 
-          <button
-            type="submit"
-            disabled={searching}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-5 py-3 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
-            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-contrast)' }}
-          >
-            {searching ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Sparkles className="h-3.5 w-3.5" />
-            )}
-            {searching ? 'Đang tìm...' : 'Tìm kiếm'}
-          </button>
-        </form>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {s.trackCount > 0 && (
+                        <span className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                          Có {s.trackCount} bài
+                        </span>
+                      )}
+                      <span
+                        className="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                        style={{
+                          backgroundColor: 'var(--bg-elevated)',
+                          color: 'var(--text-secondary)',
+                        }}
+                      >
+                        {SEED_KIND_LABELS[s.seedType]}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })}
 
-        {/* Clean Wrapped Quick Suggestions (no clunky scrollbar) */}
+              {seedInput.trim() &&
+                !suggestions.some((s) => normalizeVi(s.value) === normalizeVi(seedInput)) && (
+                  <button
+                    type="button"
+                    onMouseDown={(e) => {
+                      e.preventDefault();
+                      void handleDiscover('artist', seedInput.trim());
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl border-t px-3.5 py-2.5 text-left text-xs font-semibold transition hover:bg-[var(--bg-hover)]"
+                    style={{
+                      borderColor: 'var(--border-subtle)',
+                      color: 'var(--accent)',
+                    }}
+                  >
+                    <Search className="h-3.5 w-3.5" />
+                    <span>Tìm trực tiếp "{seedInput.trim()}"</span>
+                  </button>
+                )}
+            </div>
+          )}
+        </div>
+
+        {/* Clean Wrapped Quick Suggestions */}
         {quickChips.length > 0 && (
           <div className="flex flex-wrap items-center gap-2">
             {quickChips.map((chip) => {
@@ -622,7 +801,7 @@ export function AiAssistantView({
               color: 'var(--text-muted)',
             }}
           >
-            Chọn một nghệ sĩ phía trên hoặc nhập tên bất kỳ để trợ lý tìm bài hay bạn chưa có.
+            Gõ vài chữ cái để chọn Ca sĩ / Nhạc sĩ trong danh sách gợi ý phía trên.
           </div>
         )}
       </section>

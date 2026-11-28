@@ -7,6 +7,7 @@ import {
   AiDiscoveryBatchApproveRequestSchema,
   AiDiscoveryItemSchema,
   AiDiscoveryRunRequestSchema,
+  AiDiscoverySeedSchema,
   AiDiscoverySeedsResponseSchema,
   AiHomeResponseSchema,
   AiLoginStateSchema,
@@ -20,6 +21,7 @@ import {
   AiTrackFeedbackRequestSchema,
   AiTrackReviewSchema,
   ApiErrorSchema,
+  CreateCatalogSeedRequestSchema,
   UpdateAiSettingsRequestSchema,
   z,
 } from '@music/contracts';
@@ -966,9 +968,16 @@ export function createAiRouter(deps: AiRouterDeps) {
     operationId: 'getAiDiscoverySeeds',
     tags: ['AiDiscovery'],
     security: [{ BearerAuth: [] }],
+    request: {
+      query: z.object({
+        q: z.string().max(120).optional(),
+        kind: z.enum(['artist', 'composer', 'mood']).optional(),
+        limit: z.coerce.number().int().min(1).max(200).optional(),
+      }),
+    },
     responses: {
       200: {
-        description: 'Library artists, moods and curated discovery seeds',
+        description: 'Curated DB catalog seeds + library artists for instant auto-suggestion',
         content: { 'application/json': { schema: AiDiscoverySeedsResponseSchema } },
       },
       401: {
@@ -981,8 +990,63 @@ export function createAiRouter(deps: AiRouterDeps) {
   router.openapi(discoverySeedsRoute, async (c) => {
     const auth = c.get('auth');
     if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
-    const seeds = await deps.curator.getDiscoverySeeds(auth.userId);
+    const { q, kind, limit } = c.req.valid('query');
+    const seeds = await deps.curator.getDiscoverySeeds(auth.userId, {
+      query: q,
+      kind,
+      limit: limit ?? 100,
+    });
     return c.json(seeds, 200);
+  });
+
+  const createCatalogSeedRoute = createRoute({
+    method: 'post',
+    path: '/discovery/seeds',
+    operationId: 'createAiCatalogSeed',
+    tags: ['AiDiscovery'],
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        content: { 'application/json': { schema: CreateCatalogSeedRequestSchema } },
+        required: true,
+      },
+    },
+    responses: {
+      201: {
+        description: 'Saved custom artist / composer / mood into music_catalog_seeds',
+        content: { 'application/json': { schema: AiDiscoverySeedSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(createCatalogSeedRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
+    const body = c.req.valid('json');
+    const saved = await deps.aiRepo.upsertCatalogSeed({
+      kind: body.kind,
+      name: body.name,
+      subtitle: body.subtitle ?? null,
+      aliases: body.aliases ?? [],
+      popularity: 75,
+      isCustom: true,
+    });
+    return c.json(
+      {
+        id: saved.id,
+        seedType: saved.kind,
+        value: saved.name,
+        label: saved.name,
+        subtitle: saved.subtitle,
+        trackCount: 0,
+        isCustom: saved.isCustom,
+      },
+      201,
+    );
   });
 
   const discoveryRunRoute = createRoute({

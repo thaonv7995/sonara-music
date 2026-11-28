@@ -74,12 +74,12 @@ public struct AiAssistantSheet: View {
                     }
                 }
 
-                // Find & Add New Music
+                // Find & Add New Music with live DB Auto-Suggestion
                 Section("Tìm & thêm nhạc mới") {
                     HStack(spacing: 8) {
-                        TextField("Nhập tên ca sĩ, nhạc sĩ hoặc chủ đề...", text: $player.discoverySeedInput)
+                        TextField("Gõ tên ca sĩ, nhạc sĩ hoặc chủ đề...", text: $player.discoverySeedInput)
                         Button {
-                            Task { await player.runAiDiscovery(seedType: "artist") }
+                            Task { await player.runAiDiscovery() }
                         } label: {
                             if player.isRunningAiJob {
                                 ProgressView().controlSize(.small)
@@ -93,33 +93,71 @@ public struct AiAssistantSheet: View {
                         .disabled(player.isRunningAiJob)
                     }
 
-                    if let seeds = player.aiDiscoverySeeds {
-                        let chipList = seeds.artists.prefix(5) + seeds.suggestedTopics.prefix(5)
-                        if !chipList.isEmpty {
-                            ScrollView(.horizontal, showsIndicators: false) {
-                                HStack(spacing: 8) {
-                                    ForEach(Array(chipList)) { seed in
-                                        Button {
-                                            Task {
-                                                await player.runAiDiscovery(
-                                                    seedType: seed.seedType,
-                                                    seedValue: seed.value
-                                                )
-                                            }
-                                        } label: {
-                                            Text(seed.value)
-                                                .font(.caption.weight(.semibold))
-                                                .padding(.horizontal, 12)
-                                                .padding(.vertical, 6)
-                                                .background(theme.accentColor.opacity(0.14), in: Capsule())
-                                                .foregroundStyle(theme.accentColor)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .disabled(player.isRunningAiJob)
-                                    }
+                    let allCatalogSeeds = player.aiDiscoverySeeds?.items ?? player.aiDiscoverySeeds?.suggestedTopics ?? []
+                    let trimmedQuery = player.discoverySeedInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !trimmedQuery.isEmpty {
+                        let normQ = trimmedQuery.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                        let matched = allCatalogSeeds.filter { seed in
+                            let normName = seed.label.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                            let normSub = (seed.subtitle ?? "").folding(options: [.diacriticInsensitive, .caseInsensitive], locale: .current)
+                            return normName.contains(normQ) || normSub.contains(normQ)
+                        }.prefix(6)
+
+                        ForEach(Array(matched)) { seed in
+                            Button {
+                                Task {
+                                    await player.runAiDiscovery(
+                                        seedType: seed.seedType,
+                                        seedValue: seed.value
+                                    )
                                 }
-                                .padding(.vertical, 4)
+                            } label: {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(seed.label)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                        if let sub = seed.subtitle, !sub.isEmpty {
+                                            Text(sub)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    Spacer()
+                                    Text(seedKindLabel(seed.seedType))
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background(Color.secondary.opacity(0.14), in: Capsule())
+                                        .foregroundStyle(.secondary)
+                                }
                             }
+                            .buttonStyle(.plain)
+                        }
+                    } else if !allCatalogSeeds.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(Array(allCatalogSeeds.prefix(10))) { seed in
+                                    Button {
+                                        Task {
+                                            await player.runAiDiscovery(
+                                                seedType: seed.seedType,
+                                                seedValue: seed.value
+                                            )
+                                        }
+                                    } label: {
+                                        Text(seed.value)
+                                            .font(.caption.weight(.semibold))
+                                            .padding(.horizontal, 12)
+                                            .padding(.vertical, 6)
+                                            .background(theme.accentColor.opacity(0.14), in: Capsule())
+                                            .foregroundStyle(theme.accentColor)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(player.isRunningAiJob)
+                                }
+                            }
+                            .padding(.vertical, 4)
                         }
                     }
                 }
@@ -183,5 +221,13 @@ public struct AiAssistantSheet: View {
         }
         .tint(theme.accentColor)
         .preferredColorScheme(theme.colorScheme)
+    }
+
+    private func seedKindLabel(_ kind: String) -> String {
+        switch kind {
+        case "composer": return "Nhạc sĩ"
+        case "mood": return "Chủ đề"
+        default: return "Ca sĩ"
+        }
     }
 }

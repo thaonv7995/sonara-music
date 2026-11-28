@@ -112,21 +112,6 @@ const SLOT_LABELS: Record<AiTimeSlot, string> = {
   late_night: 'Đêm muộn · Lắng đọng & chill',
 };
 
-const SUGGESTED_DISCOVERY_TOPICS: Array<{
-  seedType: AiDiscoverySeedType;
-  value: string;
-  label: string;
-}> = [
-  { seedType: 'artist', value: 'Vũ.', label: 'Vũ. · Indie Ballad Việt' },
-  { seedType: 'artist', value: 'Hà Anh Tuấn', label: 'Hà Anh Tuấn · Acoustic Live' },
-  { seedType: 'composer', value: 'Trịnh Công Sơn', label: 'Nhạc Trịnh Công Sơn' },
-  { seedType: 'artist', value: 'Ngọt', label: 'Ngọt · Indie Pop' },
-  { seedType: 'artist', value: 'Lana Del Rey', label: 'Lana Del Rey · Dream Pop' },
-  { seedType: 'composer', value: 'Joe Hisaishi', label: 'Joe Hisaishi · Ghibli Piano' },
-  { seedType: 'mood', value: 'Indie Acoustic Đêm mưa', label: 'Indie Acoustic Đêm mưa' },
-  { seedType: 'mood', value: 'Deep Focus Lo-fi', label: 'Deep Focus Lo-fi' },
-];
-
 export function resolveCurrentTimeSlot(
   timezone = 'Asia/Ho_Chi_Minh',
   now = new Date(),
@@ -1231,13 +1216,22 @@ Trả JSON:
     };
   }
 
-  async getDiscoverySeeds(ownerId: number) {
-    const [{ items: allTracks }, reviews] = await Promise.all([
+  async getDiscoverySeeds(
+    ownerId: number,
+    options?: { query?: string; kind?: AiDiscoverySeedType; limit?: number },
+  ) {
+    const [{ items: allTracks }, reviews, catalogSeeds] = await Promise.all([
       this.deps.repo.listTracks({ viewerUserId: ownerId, onlyMine: true, page: 1, limit: 500 }),
       this.deps.aiRepo.listTrackReviews(ownerId, 500),
+      this.deps.aiRepo.searchCatalogSeeds({
+        query: options?.query,
+        kind: options?.kind,
+        limit: options?.limit ?? 100,
+      }),
     ]);
 
     const artistCounts = new Map<string, number>();
+    const artistCountByNorm = new Map<string, number>();
     const moodCounts = new Map<string, number>();
 
     const isCleanArtistName = (raw: string): boolean => {
@@ -1253,30 +1247,77 @@ Trả JSON:
       return true;
     };
 
+    const bumpArtist = (name: string) => {
+      artistCounts.set(name, (artistCounts.get(name) ?? 0) + 1);
+      const norm = normalizeSearchText(name);
+      if (norm) artistCountByNorm.set(norm, (artistCountByNorm.get(norm) ?? 0) + 1);
+    };
+
     for (const track of allTracks) {
       if (track.artists.length > 0) {
         for (const a of track.artists) {
-          if (isCleanArtistName(a.name)) {
-            artistCounts.set(a.name, (artistCounts.get(a.name) ?? 0) + 1);
-          }
+          if (isCleanArtistName(a.name)) bumpArtist(a.name);
         }
       } else {
         const cleaned = cleanNoisyTrackTitle(track.title);
         if (cleaned.extractedArtist && isCleanArtistName(cleaned.extractedArtist)) {
-          artistCounts.set(
-            cleaned.extractedArtist,
-            (artistCounts.get(cleaned.extractedArtist) ?? 0) + 1,
-          );
+          bumpArtist(cleaned.extractedArtist);
         }
       }
     }
 
     for (const rev of reviews) {
       if (rev.suggestedArtist && isCleanArtistName(rev.suggestedArtist)) {
-        artistCounts.set(rev.suggestedArtist, (artistCounts.get(rev.suggestedArtist) ?? 0) + 1);
+        bumpArtist(rev.suggestedArtist);
       }
       for (const m of rev.moods) {
         moodCounts.set(m, (moodCounts.get(m) ?? 0) + 1);
+      }
+    }
+
+    // Build unified auto-suggestion items from PostgreSQL `music_catalog_seeds` + user library artists
+    const seenKeys = new Set<string>();
+    const items: Array<{
+      id?: number;
+      seedType: AiDiscoverySeedType;
+      value: string;
+      label: string;
+      subtitle: string | null;
+      trackCount: number;
+      isCustom: boolean;
+    }> = [];
+
+    for (const seed of catalogSeeds) {
+      const key = `${seed.kind}:${seed.searchNormalized}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      items.push({
+        id: seed.id,
+        seedType: seed.kind,
+        value: seed.name,
+        label: seed.name,
+        subtitle: seed.subtitle,
+        trackCount: artistCountByNorm.get(seed.searchNormalized) ?? 0,
+        isCustom: seed.isCustom,
+      });
+    }
+
+    // Also include clean artists from the user's own library not yet in `music_catalog_seeds`
+    const normQuery = options?.query ? normalizeSearchText(options.query) : '';
+    if (!options?.kind || options.kind === 'artist') {
+      for (const [name, count] of artistCounts.entries()) {
+        const norm = normalizeSearchText(name);
+        if (!norm || seenKeys.has(`artist:${norm}`)) continue;
+        if (normQuery && !norm.includes(normQuery)) continue;
+        seenKeys.add(`artist:${norm}`);
+        items.unshift({
+          seedType: 'artist',
+          value: name,
+          label: name,
+          subtitle: 'Nghệ sĩ trong thư viện của bạn',
+          trackCount: count,
+          isCustom: true,
+        });
       }
     }
 
@@ -1287,7 +1328,9 @@ Trả JSON:
         seedType: 'artist' as const,
         value: name,
         label: name,
+        subtitle: 'Trong thư viện',
         trackCount: count,
+        isCustom: false,
       }));
 
     const moods = [...moodCounts.entries()]
@@ -1297,15 +1340,14 @@ Trả JSON:
         seedType: 'mood' as const,
         value: mood,
         label: mood,
+        subtitle: null,
         trackCount: count,
+        isCustom: false,
       }));
 
-    const suggestedTopics = SUGGESTED_DISCOVERY_TOPICS.map((t) => ({
-      ...t,
-      trackCount: artistCounts.get(t.value) ?? 0,
-    }));
+    const suggestedTopics = items.slice(0, 16);
 
-    return { artists, moods, suggestedTopics };
+    return { items: items.slice(0, options?.limit ?? 100), artists, moods, suggestedTopics };
   }
 
   private async fetchItunesArtistTopTracks(
@@ -1553,6 +1595,19 @@ Trả JSON chính xác:
         }),
       );
       createdItems.push(...batchCreated);
+    }
+
+    // Remember valid searched artist/composer in `music_catalog_seeds` for future auto-suggestion
+    if (createdItems.length > 0 && input.seedValue.trim().length >= 2) {
+      await this.deps.aiRepo
+        .upsertCatalogSeed({
+          kind: input.seedType === 'daily_taste' ? 'mood' : input.seedType,
+          name: input.seedValue.trim(),
+          subtitle: input.seedType === 'composer' ? 'Nhạc sĩ đã tìm' : 'Đã tìm gần đây',
+          popularity: 62,
+          isCustom: true,
+        })
+        .catch(() => {});
     }
 
     await this.deps.realtime.publish(ownerId, 'ai.discovery_ready', {

@@ -667,3 +667,23 @@ export const aiDiscoveryItems = pgTable(
   },
   (t) => [index('idx_ai_discovery_owner_status').on(t.ownerId, t.status, t.createdAt)],
 );
+
+export const musicCatalogSeeds = pgTable(
+  'music_catalog_seeds',
+  {
+    id: serial('id').primaryKey(),
+    kind: varchar('kind', { length: 24 }).$type<AiDiscoverySeedType>().notNull(),
+    name: varchar('name', { length: 255 }).notNull(),
+    searchNormalized: varchar('search_normalized', { length: 255 }).notNull(),
+    subtitle: varchar('subtitle', { length: 255 }),
+    aliases: jsonb('aliases').$type<string[]>().notNull().default([]),
+    popularity: integer('popularity').notNull().default(50),
+    isCustom: boolean('is_custom').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('uq_music_catalog_seeds_kind_norm').on(t.kind, t.searchNormalized),
+    index('idx_music_catalog_seeds_search').on(t.searchNormalized),
+    index('idx_music_catalog_seeds_pop').on(t.kind, t.popularity),
+  ],
+);

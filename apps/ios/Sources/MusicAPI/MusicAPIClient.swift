@@ -338,8 +338,12 @@ public actor MusicAPIClient {
         try await request(path: "/api/v2/ai/actions/\(actionId)/dismiss", method: "POST")
     }
 
-    public func fetchAiDiscoverySeeds() async throws -> AiDiscoverySeedsResponse {
-        try await request(path: "/api/v2/ai/discovery/seeds")
+    public func fetchAiDiscoverySeeds(query: String? = nil, limit: Int = 150) async throws -> AiDiscoverySeedsResponse {
+        var items = [URLQueryItem(name: "limit", value: String(limit))]
+        if let query, !query.isEmpty {
+            items.append(URLQueryItem(name: "q", value: query))
+        }
+        return try await request(path: "/api/v2/ai/discovery/seeds", queryItems: items)
     }
 
     public func fetchAiDiscoveryItems(status: String? = nil) async throws -> [AiDiscoveryItem] {

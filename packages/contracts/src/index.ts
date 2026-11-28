@@ -754,20 +754,33 @@ export const AiCollectionCompleteResponseSchema = z
 
 export const AiDiscoverySeedSchema = z
   .object({
+    id: z.number().int().optional(),
     seedType: AiDiscoverySeedTypeSchema,
     value: z.string(),
     label: z.string(),
+    subtitle: z.string().nullable().optional(),
     trackCount: z.number().int(),
+    isCustom: z.boolean().optional().default(false),
   })
   .openapi('AiDiscoverySeed');
 
 export const AiDiscoverySeedsResponseSchema = z
   .object({
+    items: z.array(AiDiscoverySeedSchema).default([]),
     artists: z.array(AiDiscoverySeedSchema),
     moods: z.array(AiDiscoverySeedSchema),
     suggestedTopics: z.array(AiDiscoverySeedSchema),
   })
   .openapi('AiDiscoverySeedsResponse');
+
+export const CreateCatalogSeedRequestSchema = z
+  .object({
+    kind: z.enum(['artist', 'composer', 'mood']).default('artist'),
+    name: z.string().trim().min(1).max(255),
+    subtitle: z.string().trim().max(255).optional(),
+    aliases: z.array(z.string().trim().max(120)).max(10).optional().default([]),
+  })
+  .openapi('CreateCatalogSeedRequest');
 
 export const AiDiscoveryRunRequestSchema = z
   .object({

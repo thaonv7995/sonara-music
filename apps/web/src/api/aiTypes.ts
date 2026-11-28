@@ -178,13 +178,17 @@ export interface AiOverviewResponse {
 }
 
 export interface AiDiscoverySeed {
+  id?: number;
   seedType: AiDiscoverySeedType;
   value: string;
   label: string;
+  subtitle?: string | null;
   trackCount: number;
+  isCustom?: boolean;
 }
 
 export interface AiDiscoverySeedsResponse {
+  items: AiDiscoverySeed[];
   artists: AiDiscoverySeed[];
   moods: AiDiscoverySeed[];
   suggestedTopics: AiDiscoverySeed[];
