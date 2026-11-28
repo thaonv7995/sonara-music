@@ -181,7 +181,7 @@ export class AiProviderRegistry {
     apiConfigs: StoredApiConfigs,
   ): Promise<AiProviderStatus> {
     if (isCliProviderId(providerId)) {
-      return this.loginManager.probeProvider(providerId);
+      return this.loginManager.probeProvider(providerId, { forceRefresh: true });
     }
     const all = await this.listProviderStatuses(apiConfigs);
     return all.find((p) => p.id === providerId)!;
@@ -313,16 +313,18 @@ export class AiProviderRegistry {
     let args: string[] = [];
     if (cliId === 'cli-agy') {
       cmd = 'agy';
-      args = ['-p', combinedPrompt];
+      args = ['--dangerously-skip-permissions', '--output-format', 'text'];
       if (model) args.push('--model', model);
+      args.push('--print', combinedPrompt);
     } else if (cliId === 'cli-claude') {
       cmd = 'claude';
       args = ['-p', combinedPrompt, '--output-format', 'text'];
       if (model) args.push('--model', model);
     } else {
       cmd = 'codex';
-      args = ['exec', combinedPrompt];
+      args = ['exec', '--skip-git-repo-check', '--sandbox', 'read-only'];
       if (model) args.push('-m', model);
+      args.push(combinedPrompt);
     }
 
     const res = await this.runner.exec(cmd, args, { env, timeoutMs });

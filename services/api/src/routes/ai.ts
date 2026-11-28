@@ -451,6 +451,50 @@ export function createAiRouter(deps: AiRouterDeps) {
     return c.json({ loggedOut: true as const }, 200);
   });
 
+  const installProviderRoute = createRoute({
+    method: 'post',
+    path: '/providers/{id}/install',
+    operationId: 'installAiProviderCli',
+    tags: ['AiAssistant'],
+    security: [{ BearerAuth: [] }],
+    request: { params: z.object({ id: AiProviderIdSchema }) },
+    responses: {
+      200: {
+        description: 'Installed CLI provider binary and probed updated status',
+        content: { 'application/json': { schema: AiProviderStatusSchema } },
+      },
+      400: {
+        description: 'Not a CLI provider or install failed',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(installProviderRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
+    const { id } = c.req.valid('param');
+    if (!isCliProviderId(id)) {
+      return c.json({ code: 'NOT_CLI_PROVIDER', message: 'Chỉ hỗ trợ cài đặt CLI provider' }, 400);
+    }
+    try {
+      const status = await deps.providers.loginManager.installProvider(id);
+      return c.json(status, 200);
+    } catch (err) {
+      return c.json(
+        {
+          code: 'INSTALL_FAILED',
+          message: err instanceof Error ? err.message : 'Cài đặt CLI thất bại',
+        },
+        400,
+      );
+    }
+  });
+
   const getSettingsRoute = createRoute({
     method: 'get',
     path: '/settings',

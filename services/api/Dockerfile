@@ -21,9 +21,11 @@ FROM node:22-bookworm-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV AI_PROVIDER_DATA_DIR=/data/ai-providers
+ENV PATH="/usr/local/bin:/root/.local/bin:$PATH"
 
-# Runtime tools for OpenDocs-style CLI provider tmux logins & lightweight Discovery search
+# Runtime tools for OpenDocs-style CLI provider tmux logins (agy, claude, codex) & lightweight Discovery search
 RUN apt-get update && apt-get install -y --no-install-recommends \
+      bash \
       ca-certificates \
       curl \
       python3 \
@@ -31,6 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && curl -fsSL https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp \
     && chmod a+rx /usr/local/bin/yt-dlp \
     && npm install -g @anthropic-ai/claude-code @openai/codex || true \
+    && (curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin || true) \
     && mkdir -p /data/ai-providers \
     && rm -rf /var/lib/apt/lists/*
 

@@ -3,7 +3,7 @@ import type { AiProviderId } from '@music/db';
 
 export type CliProviderId = 'cli-agy' | 'cli-claude' | 'cli-codex';
 export type ApiProviderId = 'api-google' | 'api-compatible';
-export type AiAuthStatus = 'LOGGED_IN' | 'LOGGED_OUT' | 'UNKNOWN';
+export type AiAuthStatus = 'LOGGED_IN' | 'LOGGED_OUT' | 'INELIGIBLE' | 'UNKNOWN';
 export type AiLoginPhase =
   | 'idle'
   | 'waiting'

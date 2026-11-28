@@ -472,7 +472,7 @@ export const AiProviderIdSchema = z
   .openapi('AiProviderId');
 
 export const AiAuthStatusSchema = z
-  .enum(['LOGGED_IN', 'LOGGED_OUT', 'UNKNOWN'])
+  .enum(['LOGGED_IN', 'LOGGED_OUT', 'INELIGIBLE', 'UNKNOWN'])
   .openapi('AiAuthStatus');
 
 export const AiLoginPhaseSchema = z

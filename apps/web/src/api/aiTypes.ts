@@ -12,7 +12,7 @@ export interface AiProviderStatus {
   description: string;
   installed: boolean;
   version: string | null;
-  authStatus: 'LOGGED_IN' | 'LOGGED_OUT' | 'UNKNOWN';
+  authStatus: 'LOGGED_IN' | 'LOGGED_OUT' | 'INELIGIBLE' | 'UNKNOWN';
   authEmail: string | null;
   supportsInUiLogin: boolean;
   models: string[];

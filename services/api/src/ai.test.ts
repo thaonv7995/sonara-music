@@ -9,6 +9,7 @@ import { AiCuratorService } from './lib/ai/curator.js';
 import { type DiscoverySearchService, scoreDiscoveryCandidate } from './lib/ai/discoverySearch.js';
 import { cleanNoisyTrackTitle, isPlausibleArtistName } from './lib/ai/enrichment.js';
 import { AiProviderRegistry } from './lib/ai/providers.js';
+import { extractOauthUrl } from './lib/ai/tmuxLogin.js';
 import type { CommandExecResult, CommandRunner, FetchLike } from './lib/ai/types.js';
 import { InMemoryQueueDispatcher } from './lib/queues.js';
 import { RealtimeHub } from './lib/realtime.js';
@@ -158,8 +159,36 @@ describe('Sonara AI Personal Music Assistant', () => {
       expect(runner.submittedCodes).toContain('oauth-code-999');
       expect(claudeDone.state).toBe('done');
 
-      // 3. Antigravity (agy) Google OAuth URL capture
-      const agyState = await registry.loginManager.startLogin('cli-agy');
+      // 3. Antigravity (agy): OpenDocs Terms-of-Service wizard drives Down -> Right -> Enter & blocks /terms URL
+      expect(
+        extractOauthUrl(
+          'cli-agy',
+          'Terms of Service: https://antigravity.google/terms\nPrivacy: https://policies.google.com/privacy',
+        ),
+      ).toBeNull();
+      expect(
+        extractOauthUrl(
+          'cli-agy',
+          'Open https://accounts.google.com/o/oauth2/auth?client_id=abc&\nscope=openid+email',
+        ),
+      ).toBe('https://accounts.google.com/o/oauth2/auth?client_id=abc&scope=openid+email');
+
+      runner.paneOutputs.set(
+        'sonara_login_cli_agy',
+        'Terms of Service & Data Use\nhttps://antigravity.google/terms\n[ ] Opt-in\n[Back] [Done]',
+      );
+      const agyTerms = await registry.loginManager.startLogin('cli-agy');
+      expect(agyTerms.state).toBe('waiting');
+      expect(agyTerms.authUrl).toBeNull();
+      expect(runner.commands).toContain('tmux send-keys -t sonara_login_cli_agy Down');
+      expect(runner.commands).toContain('tmux send-keys -t sonara_login_cli_agy Right');
+      expect(runner.commands).toContain('tmux send-keys -t sonara_login_cli_agy Enter');
+
+      runner.paneOutputs.set(
+        'sonara_login_cli_agy',
+        'Select login method\nVisit https://accounts.google.com/o/oauth2/auth?scope=openid',
+      );
+      const agyState = await registry.loginManager.getLoginStatus('cli-agy');
       expect(agyState.state).toBe('url');
       expect(agyState.authUrl).toContain('accounts.google.com');
 
