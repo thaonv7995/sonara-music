@@ -6,7 +6,33 @@ import Observation
 import OfflineStoreKit
 #if canImport(UIKit)
 import UIKit
+
+/// Constructs `MPMediaItemArtwork` strictly outside `@MainActor` isolation so MediaRemote's
+/// background queue can invoke the `requestHandler` closure without triggering Swift 6's
+/// `@MainActor` executor assertion crash (`_dispatch_assert_queue_fail`).
+private func buildSafeNowPlayingArtwork(from data: Data) -> MPMediaItemArtwork? {
+    guard data.count <= 8_000_000,
+          let image = UIImage(data: data),
+          image.size.width > 0,
+          image.size.height > 0
+    else {
+        return nil
+    }
+    return MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+}
 #endif
+
+/// Helper to register `MPRemoteCommand` targets outside `@MainActor` isolation so callbacks
+/// invoked from MediaRemote's non-main queues never hit Swift 6 MainActor executor traps.
+private func registerNonIsolatedCommand(
+    _ command: MPRemoteCommand,
+    handler: @escaping @Sendable (MPRemoteCommandEvent) -> MPRemoteCommandHandlerStatus
+) {
+    command.isEnabled = true
+    command.addTarget { event in
+        handler(event)
+    }
+}
 
 public enum AuthBootState: Sendable, Equatable {
     case checking
@@ -166,7 +192,9 @@ public final class PlaybackController {
     private var processingPollTask: Task<Void, Never>?
     private var sleepTimerTask: Task<Void, Never>?
     private var artworkImageCache: [String: Data] = [:]
-    private var currentTrackArtworkData: Data?
+    #if canImport(UIKit)
+    private var currentTrackArtwork: MPMediaItemArtwork?
+    #endif
 
     public init(
         apiClient: MusicAPIClient,
@@ -254,7 +282,9 @@ public final class PlaybackController {
         positionMs = 0
         activeLyricLines = []
         activeLyricIndex = nil
-        currentTrackArtworkData = nil
+        #if canImport(UIKit)
+        currentTrackArtwork = nil
+        #endif
         recordedPlayTrackId = nil
 
         let playerItem: AVPlayerItem
@@ -1092,10 +1122,11 @@ public final class PlaybackController {
     }
 
     private func loadLockScreenArtwork(for track: TrackSummary, generation: Int) async {
+        #if canImport(UIKit)
         guard let rawUrl = track.artworkUrl, let url = URL(string: rawUrl) else { return }
         if let cached = artworkImageCache[rawUrl] {
             guard generation == playRequestGeneration else { return }
-            currentTrackArtworkData = cached
+            currentTrackArtwork = buildSafeNowPlayingArtwork(from: cached)
             updateNowPlayingMetadata()
             return
         }
@@ -1104,17 +1135,20 @@ public final class PlaybackController {
             guard generation == playRequestGeneration,
                   let http = response as? HTTPURLResponse,
                   (200 ..< 300).contains(http.statusCode),
-                  !data.isEmpty
+                  !data.isEmpty,
+                  data.count <= 8_000_000
             else { return }
+            guard let artwork = buildSafeNowPlayingArtwork(from: data) else { return }
             if artworkImageCache.count >= 24, let oldest = artworkImageCache.keys.first {
                 artworkImageCache.removeValue(forKey: oldest)
             }
             artworkImageCache[rawUrl] = data
-            currentTrackArtworkData = data
+            currentTrackArtwork = artwork
             updateNowPlayingMetadata()
         } catch {
             // Optional Lock Screen artwork fetch; never disrupt playback
         }
+        #endif
     }
 
     private func pushCrossDeviceSession() async {
@@ -1264,39 +1298,33 @@ public final class PlaybackController {
         #endif
 
         let center = MPRemoteCommandCenter.shared()
-        center.playCommand.isEnabled = true
-        center.playCommand.addTarget { [weak self] _ in
+        registerNonIsolatedCommand(center.playCommand) { [weak self] _ in
             Task { @MainActor in
                 guard let self, !self.isPlaying else { return }
                 self.togglePlayPause()
             }
             return .success
         }
-        center.pauseCommand.isEnabled = true
-        center.pauseCommand.addTarget { [weak self] _ in
+        registerNonIsolatedCommand(center.pauseCommand) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.isPlaying else { return }
                 self.togglePlayPause()
             }
             return .success
         }
-        center.togglePlayPauseCommand.isEnabled = true
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+        registerNonIsolatedCommand(center.togglePlayPauseCommand) { [weak self] _ in
             Task { @MainActor in self?.togglePlayPause() }
             return .success
         }
-        center.nextTrackCommand.isEnabled = true
-        center.nextTrackCommand.addTarget { [weak self] _ in
+        registerNonIsolatedCommand(center.nextTrackCommand) { [weak self] _ in
             Task { @MainActor in await self?.advanceInBackgroundSafely() }
             return .success
         }
-        center.previousTrackCommand.isEnabled = true
-        center.previousTrackCommand.addTarget { [weak self] _ in
+        registerNonIsolatedCommand(center.previousTrackCommand) { [weak self] _ in
             Task { @MainActor in await self?.skipToPrevious() }
             return .success
         }
-        center.changePlaybackPositionCommand.isEnabled = true
-        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+        registerNonIsolatedCommand(center.changePlaybackPositionCommand) { [weak self] event in
             guard let posEvent = event as? MPChangePlaybackPositionCommandEvent else {
                 return .commandFailed
             }
@@ -1349,8 +1377,8 @@ public final class PlaybackController {
             info[MPMediaItemPropertyAlbumTitle] = albumTitle
         }
         #if canImport(UIKit)
-        if let data = currentTrackArtworkData, let image = UIImage(data: data) {
-            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        if let artwork = currentTrackArtwork {
+            info[MPMediaItemPropertyArtwork] = artwork
         }
         #endif
         let center = MPNowPlayingInfoCenter.default()
