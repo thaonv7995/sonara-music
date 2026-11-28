@@ -1,0 +1,468 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		7D377E9D297CFCA0F3BA0166 /* PersonalMusicUI in Frameworks */ = {isa = PBXBuildFile; productRef = 07172DA9F0DD98F0F4427478 /* PersonalMusicUI */; };
+		83C4727E71A83BEBAD56A68D /* PersonalMusicApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4F94E5CD9CF924BF6A8ED1C4 /* PersonalMusicApp.swift */; };
+		8D2E80C508F1A7023469CB88 /* PersonalMusicShareExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 25F58F8D18CE16F2DCF7118E /* PersonalMusicShareExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		9752BC8F0D34DF3D3BE88407 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1725F8ED8A365D70CC36F92D /* ShareViewController.swift */; };
+		C2CBDBFC15422248C09392FE /* MusicAPI in Frameworks */ = {isa = PBXBuildFile; productRef = DAD006E824E8F23BD62DECF9 /* MusicAPI */; };
+		E21A99A7760FF31DD6988D66 /* CarPlaySceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 141A66289B94455756416167 /* CarPlaySceneDelegate.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		9DE5AF4043871FE515ADE5B8 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = EACFBE316D800B3C48D14667 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = E379AB48D7B9FF0896E440A8;
+			remoteInfo = PersonalMusicShareExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		CFA7936D374BDA824ADE98A7 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				8D2E80C508F1A7023469CB88 /* PersonalMusicShareExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		141A66289B94455756416167 /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
+		1725F8ED8A365D70CC36F92D /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		25F58F8D18CE16F2DCF7118E /* PersonalMusicShareExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = PersonalMusicShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		283F63912F5E304BF39B61D1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		4F94E5CD9CF924BF6A8ED1C4 /* PersonalMusicApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalMusicApp.swift; sourceTree = "<group>"; };
+		83674A948DE016FD08E819E1 /* PersonalMusic.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PersonalMusic.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C637078F288F609049D1F0C3 /* ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ios; path = .; sourceTree = SOURCE_ROOT; };
+		D329631E18CFD4CE8E01D70E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		366D9659CE04F7ECE983ABE4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7D377E9D297CFCA0F3BA0166 /* PersonalMusicUI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AE0FB5B6572233AD208DD8FB /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C2CBDBFC15422248C09392FE /* MusicAPI in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		2DE2D757C6C06CBDFBD25AA6 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				C637078F288F609049D1F0C3 /* ios */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		2E5566C319DEF011D209A291 /* CarPlay */ = {
+			isa = PBXGroup;
+			children = (
+				141A66289B94455756416167 /* CarPlaySceneDelegate.swift */,
+			);
+			name = CarPlay;
+			path = AppTargets/CarPlay;
+			sourceTree = "<group>";
+		};
+		3A4B2D0B9F34058B3D3CB77A = {
+			isa = PBXGroup;
+			children = (
+				2E5566C319DEF011D209A291 /* CarPlay */,
+				46744FB4B062CB632B528506 /* iOSApp */,
+				2DE2D757C6C06CBDFBD25AA6 /* Packages */,
+				F1F8C79D2C4CD8C1A279E157 /* ShareExtension */,
+				FB74EE1DCB8BB6DEA1C84C45 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		46744FB4B062CB632B528506 /* iOSApp */ = {
+			isa = PBXGroup;
+			children = (
+				283F63912F5E304BF39B61D1 /* Info.plist */,
+				4F94E5CD9CF924BF6A8ED1C4 /* PersonalMusicApp.swift */,
+			);
+			name = iOSApp;
+			path = AppTargets/iOSApp;
+			sourceTree = "<group>";
+		};
+		F1F8C79D2C4CD8C1A279E157 /* ShareExtension */ = {
+			isa = PBXGroup;
+			children = (
+				D329631E18CFD4CE8E01D70E /* Info.plist */,
+				1725F8ED8A365D70CC36F92D /* ShareViewController.swift */,
+			);
+			name = ShareExtension;
+			path = AppTargets/ShareExtension;
+			sourceTree = "<group>";
+		};
+		FB74EE1DCB8BB6DEA1C84C45 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				83674A948DE016FD08E819E1 /* PersonalMusic.app */,
+				25F58F8D18CE16F2DCF7118E /* PersonalMusicShareExtension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		CB51665498F6BA75A12FEB95 /* PersonalMusic */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 076D9B00B1F2C011D79F2E0D /* Build configuration list for PBXNativeTarget "PersonalMusic" */;
+			buildPhases = (
+				1FC965147F3D590BE5CAC149 /* Sources */,
+				366D9659CE04F7ECE983ABE4 /* Frameworks */,
+				CFA7936D374BDA824ADE98A7 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				EEB0585312D622F9F3BF8C5E /* PBXTargetDependency */,
+			);
+			name = PersonalMusic;
+			packageProductDependencies = (
+				07172DA9F0DD98F0F4427478 /* PersonalMusicUI */,
+			);
+			productName = PersonalMusic;
+			productReference = 83674A948DE016FD08E819E1 /* PersonalMusic.app */;
+			productType = "com.apple.product-type.application";
+		};
+		E379AB48D7B9FF0896E440A8 /* PersonalMusicShareExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B67ABBE15D28DA26D0B67169 /* Build configuration list for PBXNativeTarget "PersonalMusicShareExtension" */;
+			buildPhases = (
+				6052B88FB848DEADCF06923B /* Sources */,
+				AE0FB5B6572233AD208DD8FB /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = PersonalMusicShareExtension;
+			packageProductDependencies = (
+				DAD006E824E8F23BD62DECF9 /* MusicAPI */,
+			);
+			productName = PersonalMusicShareExtension;
+			productReference = 25F58F8D18CE16F2DCF7118E /* PersonalMusicShareExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		EACFBE316D800B3C48D14667 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1620;
+				TargetAttributes = {
+				};
+			};
+			buildConfigurationList = B827869A5F46C1E00B6D2981 /* Build configuration list for PBXProject "PersonalMusic" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 3A4B2D0B9F34058B3D3CB77A;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				94D3D284DC94A55579F6A1AF /* XCLocalSwiftPackageReference "." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = FB74EE1DCB8BB6DEA1C84C45 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				CB51665498F6BA75A12FEB95 /* PersonalMusic */,
+				E379AB48D7B9FF0896E440A8 /* PersonalMusicShareExtension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		1FC965147F3D590BE5CAC149 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				E21A99A7760FF31DD6988D66 /* CarPlaySceneDelegate.swift in Sources */,
+				83C4727E71A83BEBAD56A68D /* PersonalMusicApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		6052B88FB848DEADCF06923B /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				9752BC8F0D34DF3D3BE88407 /* ShareViewController.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		EEB0585312D622F9F3BF8C5E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = E379AB48D7B9FF0896E440A8 /* PersonalMusicShareExtension */;
+			targetProxy = 9DE5AF4043871FE515ADE5B8 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		23E6A5D2273BCA9D8E410967 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		3ABEC46B3629E8E9BFEBB324 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		4A0ED6B50B9AA9835760198D /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = AppTargets/ShareExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = site.thaonv.music.PersonalMusicShareExtension;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		54593F2199F549D9242E91E5 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = AppTargets/iOSApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = site.thaonv.music.PersonalMusic;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		703B92D1D4F95B1C5A83B699 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				INFOPLIST_FILE = AppTargets/iOSApp/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = site.thaonv.music.PersonalMusic;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		E2D4E340FD97254BC5F5AED4 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				INFOPLIST_FILE = AppTargets/ShareExtension/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = site.thaonv.music.PersonalMusicShareExtension;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		076D9B00B1F2C011D79F2E0D /* Build configuration list for PBXNativeTarget "PersonalMusic" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				54593F2199F549D9242E91E5 /* Debug */,
+				703B92D1D4F95B1C5A83B699 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B67ABBE15D28DA26D0B67169 /* Build configuration list for PBXNativeTarget "PersonalMusicShareExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E2D4E340FD97254BC5F5AED4 /* Debug */,
+				4A0ED6B50B9AA9835760198D /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		B827869A5F46C1E00B6D2981 /* Build configuration list for PBXProject "PersonalMusic" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				3ABEC46B3629E8E9BFEBB324 /* Debug */,
+				23E6A5D2273BCA9D8E410967 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		94D3D284DC94A55579F6A1AF /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		07172DA9F0DD98F0F4427478 /* PersonalMusicUI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PersonalMusicUI;
+		};
+		DAD006E824E8F23BD62DECF9 /* MusicAPI */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MusicAPI;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = EACFBE316D800B3C48D14667 /* Project object */;
+}

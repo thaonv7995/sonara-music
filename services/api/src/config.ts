@@ -6,6 +6,7 @@ export interface ApiConfig {
   databaseUrl: string;
   valkeyUrl: string;
   s3Endpoint: string;
+  s3PublicEndpoint: string;
   s3Region: string;
   s3AccessKey: string;
   s3SecretKey: string;
@@ -28,6 +29,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
       env.DATABASE_URL ?? 'postgresql://music:music_secret@localhost:5432/personal_music_v2',
     valkeyUrl: env.VALKEY_URL ?? 'redis://localhost:6379',
     s3Endpoint: env.S3_ENDPOINT ?? 'http://localhost:9000',
+    s3PublicEndpoint: env.S3_PUBLIC_ENDPOINT ?? env.S3_ENDPOINT ?? 'http://localhost:9000',
     s3Region: env.S3_REGION ?? 'auto',
     s3AccessKey: env.S3_ACCESS_KEY ?? 'minio',
     s3SecretKey: env.S3_SECRET_KEY ?? 'minio12345',

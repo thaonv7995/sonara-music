@@ -298,14 +298,18 @@ export class MediaIngestProcessor {
       );
 
       // 6. Enqueue Stage 2 Warm Audio DSP & AI enrichment (non-blocking)
-      await this.deps.audioAiQueue.add('analyze-track', {
+      const aiJobPayload: AudioAiJobData = {
         trackId: job.trackId,
         ownerId: job.ownerId,
         masterKey,
         title: resolvedTitle,
         artistName: meta.tags?.artist,
         durationSec: meta.durationSec,
-      });
+      };
+      await Promise.all([
+        this.deps.audioAiQueue.add('analyze-track', aiJobPayload),
+        this.deps.pubClient.rpush('music:v2:audio-ai:jobs', JSON.stringify(aiJobPayload)),
+      ]);
 
       logger.info(
         { trackId: job.trackId, tiers: tiers.map((t) => t.id) },

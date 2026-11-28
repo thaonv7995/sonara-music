@@ -28,26 +28,39 @@
     reverse_proxy api:8080
   }
 
-  # HMAC-Verified Apple CMAF HLS (.m3u8 / .m4s / ALAC) Media Gateway
+  # Path-Embedded HMAC-Verified Apple CMAF HLS (.m3u8 / .m4s / ALAC) Media Gateway
   handle_path /media/* {
-    forward_auth api:8080 {
-      uri /internal/verify-media?{query}
-      header_up X-Original-Media-Path {path}
+    route {
+      forward_auth api:8080 {
+        uri /internal/verify-media
+        copy_headers X-Verified-S3-Key
+      }
+
+      @immutableSegments path *.m4s *.mp4 *.flac
+      header @immutableSegments {
+        defer
+        Cache-Control "public, max-age=2592000, immutable"
+      }
+
+      @playlists path *.m3u8
+      header @playlists {
+        defer
+        Content-Type "application/vnd.apple.mpegurl"
+        Cache-Control "private, max-age=300"
+      }
+
+      header {
+        defer
+        Access-Control-Allow-Origin "*"
+        Access-Control-Allow-Headers "Range, Content-Type, Authorization"
+        Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
+      }
+
+      rewrite * /music-media-v2/{http.request.header.X-Verified-S3-Key}
+      reverse_proxy s3:9000 {
+        header_up -Authorization
+      }
     }
-
-    @immutableSegments path *.m4s *.mp4 *.flac
-    header @immutableSegments Cache-Control "public, max-age=2592000, immutable"
-
-    @playlists path *.m3u8
-    header @playlists Content-Type "application/vnd.apple.mpegurl"
-    header @playlists Cache-Control "private, max-age=300"
-
-    header Access-Control-Allow-Origin "*"
-    header Access-Control-Allow-Headers "Range, Content-Type, Authorization"
-    header Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
-
-    rewrite * /music-media-v2{path}
-    reverse_proxy s3:9000
   }
 
   # Studio Web v2 SPA Fallback

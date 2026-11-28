@@ -9,7 +9,7 @@ import {
   scoreHarmonicTransition,
   toCamelotKey,
 } from './index.js';
-import { buildSignedMediaUrl, verifyMediaSignature } from './mediaSign.js';
+import { buildSignedMediaUrl, verifyPathEmbeddedMediaUri } from './mediaSign.js';
 
 describe('@music/audio-core', () => {
   it('strips Vietnamese diacritics and normalizes search queries', () => {
@@ -74,34 +74,32 @@ describe('@music/audio-core', () => {
     });
 
     const parsedUrl = new URL(signed.url);
-    const exp = Number(parsedUrl.searchParams.get('exp'));
-    const pfx = parsedUrl.searchParams.get('pfx')!;
-    const sig = parsedUrl.searchParams.get('sig')!;
+    const relativeAfterMedia = parsedUrl.pathname.replace(/^\/media\//, '');
+    const childSegmentUri = relativeAfterMedia.replace('master.m3u8', 'aac_256/seg_0001.m4s');
+    const unauthorizedUri = relativeAfterMedia.replace(
+      'audio/cmaf/42/master.m3u8',
+      'audio/cmaf/99/aac_256/seg_0001.m4s',
+    );
 
-    // Allowed for master.m3u8 and child .m4s segments under same track prefix
+    // Allowed for master.m3u8 and relative child .m4s segments under same track prefix
     expect(
-      verifyMediaSignature({
+      verifyPathEmbeddedMediaUri({
         secret,
-        requestedObjectPath: 'audio/cmaf/42/aac_256/seg_0001.m4s',
-        resourcePrefix: pfx,
-        expiresAtUnixSec: exp,
-        userId: 7,
-        signature: sig,
+        mediaRelativeUri: childSegmentUri,
         nowMs: now + 60_000,
       }),
-    ).toBe(true);
+    ).toEqual({
+      valid: true,
+      objectKey: 'audio/cmaf/42/aac_256/seg_0001.m4s',
+    });
 
     // Rejected for a different track's segments
     expect(
-      verifyMediaSignature({
+      verifyPathEmbeddedMediaUri({
         secret,
-        requestedObjectPath: 'audio/cmaf/99/aac_256/seg_0001.m4s',
-        resourcePrefix: pfx,
-        expiresAtUnixSec: exp,
-        userId: 7,
-        signature: sig,
+        mediaRelativeUri: unauthorizedUri,
         nowMs: now + 60_000,
-      }),
+      }).valid,
     ).toBe(false);
   });
 });

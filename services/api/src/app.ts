@@ -1,5 +1,5 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
-import { verifyMediaSignature } from '@music/audio-core/server';
+import { verifyPathEmbeddedMediaUri } from '@music/audio-core/server';
 import { apiReference } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
 import { type AppDependencies, createV2Router } from './routes/v2.js';
@@ -34,26 +34,22 @@ export function createApp(deps: AppDependencies) {
     }),
   );
 
-  // Caddy forward_auth / Media signature verification endpoint
+  // Caddy forward_auth / Path-Embedded HMAC Media signature verification endpoint
   app.get('/internal/verify-media', (c) => {
-    const requestedPath = c.req.header('x-original-media-path') ?? c.req.query('path') ?? '';
-    const exp = Number(c.req.query('exp') ?? '0');
-    const uidRaw = c.req.query('uid') ?? 'anon';
-    const pfx = c.req.query('pfx') ?? '';
-    const sig = c.req.query('sig') ?? '';
-
-    const valid = verifyMediaSignature({
+    const rawMediaPath =
+      c.req.header('x-forwarded-uri') ??
+      c.req.header('x-original-media-path') ??
+      c.req.query('path') ??
+      '';
+    const result = verifyPathEmbeddedMediaUri({
       secret: deps.config.mediaSigningSecret,
-      requestedObjectPath: requestedPath,
-      resourcePrefix: pfx,
-      expiresAtUnixSec: exp,
-      userId: uidRaw === 'anon' ? null : Number(uidRaw),
-      signature: sig,
+      mediaRelativeUri: rawMediaPath,
     });
 
-    if (!valid) {
+    if (!result.valid || !result.objectKey) {
       return c.json({ code: 'INVALID_MEDIA_SIGNATURE', message: 'Forbidden media token' }, 403);
     }
+    c.header('X-Verified-S3-Key', result.objectKey);
     return c.body(null, 204);
   });
 

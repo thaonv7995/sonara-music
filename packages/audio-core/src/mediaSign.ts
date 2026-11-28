@@ -7,11 +7,6 @@ export interface SignMediaOptions {
   userId?: number | null;
 }
 
-/**
- * Generates an HMAC-SHA256 signature bound to an HLS directory prefix or lossless object key.
- * Prefix-binding allows Apple's AVQueuePlayer / hls.js to request child `.m3u8` and `.m4s`
- * segments under the same signed directory token when needed.
- */
 export function computeMediaHmac({
   secret,
   resourcePrefix,
@@ -24,6 +19,13 @@ export function computeMediaHmac({
   return createHmac('sha256', secret).update(payload).digest('base64url');
 }
 
+/**
+ * Generates a Path-Embedded HMAC Signed URL:
+ * `${baseUrl}/s/${envelopeToken}/${objectPath}`
+ * Embedding the token in the path prefix ensures Apple's `AVQueuePlayer`,
+ * `AVAssetDownloadURLSession`, and Web `hls.js` automatically preserve the token
+ * across all relative child `.m3u8`, `init.mp4`, and `.m4s` segment requests!
+ */
 export function buildSignedMediaUrl(params: {
   baseUrl: string;
   objectPath: string;
@@ -37,26 +39,70 @@ export function buildSignedMediaUrl(params: {
   const exp = nowSec + params.ttlSec;
   const cleanObjectPath = params.objectPath.replace(/^\/+/, '');
   const prefix = (params.resourcePrefix ?? cleanObjectPath).replace(/^\/+/, '');
-  const token = computeMediaHmac({
+  const subject = params.userId ? String(params.userId) : 'anon';
+  const sig = computeMediaHmac({
     secret: params.secret,
     resourcePrefix: prefix,
     expiresAtUnixSec: exp,
     userId: params.userId,
   });
 
-  const base = params.baseUrl.replace(/\/+$/, '');
-  const query = new URLSearchParams({
-    exp: String(exp),
-    uid: params.userId ? String(params.userId) : 'anon',
-    pfx: prefix,
-    sig: token,
-  });
+  const envelope = Buffer.from(
+    JSON.stringify({ exp, uid: subject, pfx: prefix, sig }),
+    'utf8',
+  ).toString('base64url');
 
+  const base = params.baseUrl.replace(/\/+$/, '');
   return {
-    url: `${base}/${cleanObjectPath}?${query.toString()}`,
+    url: `${base}/s/${envelope}/${cleanObjectPath}`,
     expiresAt: new Date(exp * 1000).toISOString(),
-    token,
+    token: envelope,
   };
+}
+
+export function verifyPathEmbeddedMediaUri(params: {
+  secret: string;
+  mediaRelativeUri: string;
+  nowMs?: number;
+}): { valid: boolean; objectKey: string | null } {
+  const cleaned = (params.mediaRelativeUri.split('?')[0] ?? '')
+    .replace(/^\/+/, '')
+    .replace(/^media\/+/, '');
+  // Expected format: s/<envelope>/<objectKey...>
+  if (!cleaned.startsWith('s/')) {
+    return { valid: false, objectKey: null };
+  }
+  const secondSlash = cleaned.indexOf('/', 2);
+  if (secondSlash === -1) {
+    return { valid: false, objectKey: null };
+  }
+
+  const envelope = cleaned.slice(2, secondSlash);
+  const objectKey = cleaned.slice(secondSlash + 1);
+  if (!envelope || !objectKey) {
+    return { valid: false, objectKey: null };
+  }
+
+  try {
+    const decoded = JSON.parse(Buffer.from(envelope, 'base64url').toString('utf8')) as {
+      exp: number;
+      uid: string;
+      pfx: string;
+      sig: string;
+    };
+    const ok = verifyMediaSignature({
+      secret: params.secret,
+      requestedObjectPath: objectKey,
+      resourcePrefix: decoded.pfx,
+      expiresAtUnixSec: Number(decoded.exp),
+      userId: decoded.uid === 'anon' ? null : Number(decoded.uid),
+      signature: decoded.sig,
+      nowMs: params.nowMs,
+    });
+    return { valid: ok, objectKey: ok ? objectKey : null };
+  } catch {
+    return { valid: false, objectKey: null };
+  }
 }
 
 export function verifyMediaSignature(params: {

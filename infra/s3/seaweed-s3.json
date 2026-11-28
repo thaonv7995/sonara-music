@@ -1,0 +1,18 @@
+{
+  "identities": [
+    {
+      "name": "pm2-admin",
+      "credentials": [
+        {
+          "accessKey": "minio",
+          "secretKey": "minio12345"
+        }
+      ],
+      "actions": ["Admin", "Read", "List", "Tagging", "Write"]
+    },
+    {
+      "name": "anonymous",
+      "actions": ["Read", "Read:music-media-v2"]
+    }
+  ]
+}

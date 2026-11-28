@@ -15,7 +15,7 @@ RUN pnpm install
 COPY packages ./packages
 COPY services/api ./services/api
 RUN pnpm turbo run build --filter=@music/api...
-RUN pnpm --filter=@music/api --prod deploy /prod/api
+RUN pnpm --filter=@music/api --prod deploy --legacy /prod/api
 
 FROM node:22-alpine AS runner
 WORKDIR /app

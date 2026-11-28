@@ -158,15 +158,18 @@ describe('Core API v2 — End-to-End Integration', () => {
     expect(streamInfo.protocol).toBe('hls_cmaf');
     expect(streamInfo.losslessDirectUrl).toContain('lossless.alac.m4a');
 
-    // Verify Caddy internal HMAC check allows child .m4s segments under same track directory
+    // Verify Caddy internal HMAC check allows relative child .m4s segments under same path token
     const parsedStreamUrl = new URL(streamInfo.hlsMasterUrl);
-    const verifySegmentRes = await app.request(
-      `/internal/verify-media?${parsedStreamUrl.searchParams.toString()}`,
-      {
-        headers: { 'x-original-media-path': 'audio/cmaf/1/aac_256/seg_0004.m4s' },
-      },
-    );
+    const childSegmentMediaPath = parsedStreamUrl.pathname
+      .replace(/^\/media\//, '')
+      .replace('master.m3u8', 'aac_256/seg_0004.m4s');
+    const verifySegmentRes = await app.request('/internal/verify-media', {
+      headers: { 'x-original-media-path': childSegmentMediaPath },
+    });
     expect(verifySegmentRes.status).toBe(204);
+    expect(verifySegmentRes.headers.get('x-verified-s3-key')).toBe(
+      'audio/cmaf/1/aac_256/seg_0004.m4s',
+    );
   });
 
   it('supports instant SHA-256 upload deduplication, synced LRC lyrics, cross-device handoff, and DJ Auto-Mix', async () => {

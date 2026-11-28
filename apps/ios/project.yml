@@ -17,6 +17,7 @@ targets:
     info:
       path: AppTargets/iOSApp/Info.plist
       properties:
+        CFBundleDisplayName: Personal Music
         UILaunchScreen: {}
         UIBackgroundModes:
           - audio
@@ -33,6 +34,16 @@ targets:
     platform: iOS
     sources:
       - AppTargets/ShareExtension
+    info:
+      path: AppTargets/ShareExtension/Info.plist
+      properties:
+        CFBundleDisplayName: Save to Personal Music
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
     dependencies:
       - package: PersonalMusicKit
         product: MusicAPI

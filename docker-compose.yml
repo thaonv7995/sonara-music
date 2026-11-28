@@ -38,18 +38,16 @@ services:
     profiles: ["core", "ai"]
 
   s3:
-    image: minio/minio:latest
+    image: chrislusf/seaweedfs:latest
     container_name: pm2-s3
     restart: unless-stopped
-    command: server /data --console-address ":9001"
-    environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-minio}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-minio12345}
+    command: "server -dir=/data -s3 -s3.port=9000 -s3.config=/etc/seaweedfs/s3.json -volume.max=0"
     volumes:
       - s3_data:/data
+      - ./infra/s3/seaweed-s3.json:/etc/seaweedfs/s3.json:ro
     ports:
       - "${S3_PORT:-9000}:9000"
-      - "${S3_CONSOLE_PORT:-9001}:9001"
+      - "${S3_CONSOLE_PORT:-9001}:8888"
     profiles: ["core", "ai"]
 
   meilisearch:
@@ -80,6 +78,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-music}:${POSTGRES_PASSWORD:-music_secret}@postgres:5432/${POSTGRES_DB:-personal_music_v2}
       VALKEY_URL: redis://valkey:6379
       S3_ENDPOINT: http://s3:9000
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minio}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-minio12345}
       S3_BUCKET: ${S3_BUCKET:-music-media-v2}
@@ -103,6 +102,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-music}:${POSTGRES_PASSWORD:-music_secret}@postgres:5432/${POSTGRES_DB:-personal_music_v2}
       VALKEY_URL: redis://valkey:6379
       S3_ENDPOINT: http://s3:9000
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minio}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-minio12345}
       S3_BUCKET: ${S3_BUCKET:-music-media-v2}
@@ -124,6 +124,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-music}:${POSTGRES_PASSWORD:-music_secret}@postgres:5432/${POSTGRES_DB:-personal_music_v2}
       VALKEY_URL: redis://valkey:6379
       S3_ENDPOINT: http://s3:9000
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minio}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-minio12345}
       S3_BUCKET: ${S3_BUCKET:-music-media-v2}

@@ -3,6 +3,7 @@ import postgres from 'postgres';
 import * as schema from './schema.js';
 
 export * from './schema.js';
+export { runPostgresMigrations } from './migrate.js';
 export type Database = PostgresJsDatabase<typeof schema>;
 
 export function createDatabaseClient(

@@ -147,7 +147,12 @@ def main() -> None:
         "DATABASE_URL", "postgresql://music:music_secret@localhost:5432/personal_music_v2"
     )
     valkey_url = os.getenv("VALKEY_URL", "redis://localhost:6379")
-    rds = redis.Redis.from_url(valkey_url, decode_responses=True)
+    rds = redis.Redis.from_url(
+        valkey_url,
+        decode_responses=True,
+        socket_timeout=30,
+        socket_keepalive=True,
+    )
     s3 = boto3.client(
         "s3",
         endpoint_url=os.getenv("S3_ENDPOINT", "http://localhost:9000"),

@@ -15,7 +15,7 @@ COPY packages/audio-core packages/audio-core
 COPY packages/db packages/db
 COPY services/worker-media services/worker-media
 RUN pnpm turbo run build --filter=@music/worker-media...
-RUN pnpm --filter=@music/worker-media --prod deploy /prod/worker-media
+RUN pnpm --filter=@music/worker-media --prod deploy --legacy /prod/worker-media
 
 FROM node:22-alpine AS runner
 RUN apk add --no-cache ffmpeg python3 yt-dlp

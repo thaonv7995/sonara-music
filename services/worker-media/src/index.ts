@@ -23,6 +23,8 @@ async function main() {
     region: process.env.S3_REGION ?? 'auto',
     endpoint: process.env.S3_ENDPOINT ?? 'http://localhost:9000',
     forcePathStyle: (process.env.S3_FORCE_PATH_STYLE ?? 'true') === 'true',
+    requestChecksumCalculation: 'WHEN_REQUIRED',
+    responseChecksumValidation: 'WHEN_REQUIRED',
     credentials: {
       accessKeyId: process.env.S3_ACCESS_KEY ?? 'minio',
       secretAccessKey: process.env.S3_SECRET_KEY ?? 'minio12345',
