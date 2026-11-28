@@ -75,8 +75,14 @@ public struct NowPlayingFullSheet: View {
                                             }
                                             Spacer()
                                             if active {
-                                                Image(systemName: "waveform")
-                                                    .foregroundStyle(theme.accentColor)
+                                                LiveAudioWaveView(
+                                                    isPlaying: player.isPlaying,
+                                                    color: theme.accentColor,
+                                                    barCount: 4,
+                                                    height: 15,
+                                                    barWidth: 2.4,
+                                                    spacing: 2.0
+                                                )
                                             }
                                         }
                                         .padding(.horizontal, 14)
@@ -96,13 +102,23 @@ public struct NowPlayingFullSheet: View {
                     Spacer()
                     TrackArtworkThumb(
                         seed: player.currentTrack?.id ?? 1,
-                        size: 296,
+                        size: 280,
                         cornerRadius: 28,
                         iconName: "music.note"
                     )
                     .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
                     .scaleEffect(player.isPlaying ? 1.0 : 0.9)
                     .animation(.spring(response: 0.48, dampingFraction: 0.74), value: player.isPlaying)
+
+                    LiveAudioWaveView(
+                        isPlaying: player.isPlaying,
+                        color: .white.opacity(0.88),
+                        barCount: 15,
+                        height: 22,
+                        barWidth: 3.0,
+                        spacing: 4.0
+                    )
+                    .padding(.top, 12)
                     Spacer()
                 }
 

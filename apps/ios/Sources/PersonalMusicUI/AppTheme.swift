@@ -166,3 +166,63 @@ public struct SonaraBrandMark: View {
         }
     }
 }
+
+/// Smooth organic Apple Music / Dynamic Island-style live audio equalizer wave.
+public struct LiveAudioWaveView: View {
+    public let isPlaying: Bool
+    public let color: Color
+    public let barCount: Int
+    public let height: CGFloat
+    public let barWidth: CGFloat
+    public let spacing: CGFloat
+
+    public init(
+        isPlaying: Bool,
+        color: Color,
+        barCount: Int = 5,
+        height: CGFloat = 18,
+        barWidth: CGFloat = 2.8,
+        spacing: CGFloat = 2.4
+    ) {
+        self.isPlaying = isPlaying
+        self.color = color
+        self.barCount = barCount
+        self.height = height
+        self.barWidth = barWidth
+        self.spacing = spacing
+    }
+
+    public var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying)) { timeline in
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            HStack(alignment: .center, spacing: spacing) {
+                ForEach(0 ..< barCount, id: \.self) { index in
+                    Capsule(style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [color, color.opacity(0.6)],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .frame(width: barWidth, height: barHeight(for: index, at: t))
+                }
+            }
+            .frame(height: height)
+            .animation(.easeOut(duration: 0.22), value: isPlaying)
+        }
+    }
+
+    private func barHeight(for index: Int, at time: TimeInterval) -> CGFloat {
+        let minH = max(3.0, height * 0.22)
+        guard isPlaying else { return minH }
+        let idx = Double(index)
+        let primary = sin(time * (5.2 + idx * 0.75) + idx * 1.35)
+        let harmonic = cos(time * (3.1 + idx * 0.45) - idx * 0.9)
+        let normalized = (primary * 0.62 + harmonic * 0.38 + 1.0) / 2.0
+        // Slight bell envelope so middle bars peak taller than outer edges
+        let centerDist = abs(idx - Double(barCount - 1) / 2.0) / max(1.0, Double(barCount) / 2.0)
+        let envelope = 1.0 - centerDist * 0.28
+        return minH + (height - minH) * CGFloat(max(0.08, min(1.0, normalized * envelope)))
+    }
+}

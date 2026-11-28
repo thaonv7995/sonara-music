@@ -473,14 +473,18 @@ public struct PersonalMusicRootView: View {
                 }
             }
 
-            // Sleek Floating Mini-Player Bar
+            // Sleek Floating Mini-Player Bar with Live Animated Audio Wave
             if let active = player.currentTrack {
                 Button {
                     player.isPlayerSheetPresented = true
                 } label: {
                     VStack(spacing: 0) {
                         HStack(spacing: 12) {
-                            TrackArtworkThumb(seed: active.id, size: 42, cornerRadius: 9)
+                            ZStack {
+                                TrackArtworkThumb(seed: active.id, size: 42, cornerRadius: 10)
+                                    .scaleEffect(player.isPlaying ? 1.0 : 0.95)
+                                    .animation(.spring(response: 0.4, dampingFraction: 0.72), value: player.isPlaying)
+                            }
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(active.title)
@@ -491,7 +495,17 @@ public struct PersonalMusicRootView: View {
                                     .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
-                            Spacer()
+                            Spacer(minLength: 4)
+
+                            LiveAudioWaveView(
+                                isPlaying: player.isPlaying,
+                                color: theme.accentColor,
+                                barCount: 5,
+                                height: 18,
+                                barWidth: 2.8,
+                                spacing: 2.3
+                            )
+                            .padding(.trailing, 2)
 
                             Button {
                                 player.togglePlayPause()
@@ -530,7 +544,18 @@ public struct PersonalMusicRootView: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .shadow(color: .black.opacity(0.2), radius: 14, y: 6)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(
+                                player.isPlaying ? theme.accentColor.opacity(0.38) : Color.secondary.opacity(0.18),
+                                lineWidth: 1
+                            )
+                    )
+                    .shadow(
+                        color: player.isPlaying ? theme.accentColor.opacity(0.22) : .black.opacity(0.2),
+                        radius: 16,
+                        y: 6
+                    )
                     .padding(.horizontal, 12)
                     .padding(.bottom, 56)
                 }
@@ -629,10 +654,15 @@ public struct PersonalMusicRootView: View {
 
                 Spacer()
 
-                if isCurrent && player.isPlaying {
-                    Image(systemName: "waveform")
-                        .font(.caption)
-                        .foregroundStyle(theme.accentColor)
+                if isCurrent {
+                    LiveAudioWaveView(
+                        isPlaying: player.isPlaying,
+                        color: theme.accentColor,
+                        barCount: 4,
+                        height: 15,
+                        barWidth: 2.4,
+                        spacing: 2.0
+                    )
                 }
                 if track.isFavorite {
                     Image(systemName: "heart.fill")

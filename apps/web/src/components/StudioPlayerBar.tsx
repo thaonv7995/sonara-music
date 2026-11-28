@@ -14,7 +14,7 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { EQ_BANDS_HZ } from '../audio/DualDeckEngine.js';
 import { usePlayerStore } from '../store/playerStore.js';
 import { formatDurationMs, getArtworkGradient } from '../themes.js';
@@ -41,6 +41,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
     activeLyricIdx,
     eqGains,
     crossfadeSec,
+    engine,
     playTrack,
     playNext,
     playPrev,
@@ -57,6 +58,71 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
   const [showLyricsDrawer, setShowLyricsDrawer] = useState(false);
   const [showEqPopover, setShowEqPopover] = useState(false);
   const [showQueueDrawer, setShowQueueDrawer] = useState(false);
+  const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    let rafId = 0;
+    const bins = new Uint8Array(64);
+    const barCount = 16;
+
+    const drawWave = (timestamp: number) => {
+      const canvas = waveCanvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          const { width, height } = canvas;
+          ctx.clearRect(0, 0, width, height);
+          const accent =
+            getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() ||
+            '#fa2d48';
+
+          let hasSignal = false;
+          if (engine && isPlaying) {
+            engine.readSpectrumBins(bins);
+            for (let i = 0; i < 24; i++) {
+              if ((bins[i] ?? 0) > 6) {
+                hasSignal = true;
+                break;
+              }
+            }
+          }
+
+          const gap = 3;
+          const barW = (width - gap * (barCount - 1)) / barCount;
+          const t = timestamp / 1000;
+
+          for (let i = 0; i < barCount; i++) {
+            let level = 0.16;
+            if (isPlaying) {
+              if (hasSignal) {
+                const raw = (bins[i + 1] ?? 0) / 255;
+                level = Math.max(0.18, Math.min(1, raw * 1.15));
+              } else {
+                const primary = Math.sin(t * (5.0 + i * 0.42) + i * 0.9);
+                const secondary = Math.cos(t * (2.8 + i * 0.25) - i * 0.6);
+                const centerEnv = 1 - Math.abs(i - (barCount - 1) / 2) / (barCount * 0.72);
+                level = Math.max(0.18, ((primary * 0.6 + secondary * 0.4 + 1) / 2) * centerEnv);
+              }
+            }
+
+            const barH = Math.max(4, level * height);
+            const x = i * (barW + gap);
+            const y = (height - barH) / 2;
+            ctx.fillStyle = accent;
+            ctx.globalAlpha = isPlaying ? 0.55 + level * 0.45 : 0.3;
+            ctx.beginPath();
+            ctx.roundRect(x, y, barW, barH, barW / 2);
+            ctx.fill();
+          }
+          ctx.globalAlpha = 1;
+        }
+      }
+      rafId = requestAnimationFrame(drawWave);
+    };
+
+    rafId = requestAnimationFrame(drawWave);
+    return () => cancelAnimationFrame(rafId);
+  }, [engine, isPlaying]);
 
   if (!currentTrack) return null;
 
@@ -317,10 +383,31 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
           {/* Left: Now Playing Info */}
           <div className="flex min-w-0 flex-1 items-center gap-3.5">
             <div
-              className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white shadow-md"
-              style={{ background: getArtworkGradient(currentTrack.id) }}
+              className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white shadow-md transition-transform"
+              style={{
+                background: getArtworkGradient(currentTrack.id),
+                boxShadow: isPlaying
+                  ? '0 0 0 2px var(--accent-soft), 0 6px 16px rgba(0,0,0,0.28)'
+                  : undefined,
+              }}
             >
               <Music2 className="h-5 w-5" />
+              {isPlaying && (
+                <span className="absolute right-1 bottom-1 flex h-3 items-end gap-[1.5px] rounded-sm bg-black/55 px-1 py-0.5 backdrop-blur-sm">
+                  <span
+                    className="eq-bar h-full w-[2px] rounded-full bg-white"
+                    style={{ animationDelay: '0ms' }}
+                  />
+                  <span
+                    className="eq-bar h-full w-[2px] rounded-full bg-white"
+                    style={{ animationDelay: '180ms' }}
+                  />
+                  <span
+                    className="eq-bar h-full w-[2px] rounded-full bg-white"
+                    style={{ animationDelay: '360ms' }}
+                  />
+                </span>
+              )}
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
@@ -432,8 +519,9 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
             </div>
           </div>
 
-          {/* Right: Lyrics, Queue, EQ & Volume */}
+          {/* Right: Live Audio Wave, Lyrics, Queue, EQ & Volume */}
           <div className="flex flex-1 items-center justify-end gap-1.5">
+            <canvas ref={waveCanvasRef} width={88} height={24} className="mr-2 hidden sm:block" />
             <button
               type="button"
               onClick={() => {
