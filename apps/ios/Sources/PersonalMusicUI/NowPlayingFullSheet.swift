@@ -161,14 +161,43 @@ public struct NowPlayingFullSheet: View {
                                 .foregroundStyle(.white.opacity(0.75))
                                 .lineLimit(1)
 
-                            if player.isLosslessActive {
-                                Text("LOSSLESS")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .tracking(0.6)
-                                    .padding(.horizontal, 7)
-                                    .padding(.vertical, 2.5)
-                                    .background(.white.opacity(0.18), in: Capsule())
+                            if let quality = player.activeQuality {
+                                Menu {
+                                    Section("Đang phát: \(quality.detail)") {
+                                        ForEach(PreferredAudioQuality.allCases) { option in
+                                            Button {
+                                                player.setPreferredQuality(option)
+                                            } label: {
+                                                if player.preferredQuality == option {
+                                                    Label(option.displayTitle, systemImage: "checkmark")
+                                                } else {
+                                                    Text(option.displayTitle)
+                                                }
+                                            }
+                                        }
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Image(systemName: quality.isLossless ? "waveform.badge.magnifyingglass" : "waveform")
+                                            .font(.system(size: 9, weight: .bold))
+                                        Text(quality.badge.uppercased())
+                                            .font(.system(size: 9.5, weight: .bold))
+                                            .tracking(0.5)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(
+                                        quality.isLossless ? theme.accentColor.opacity(0.32) : Color.white.opacity(0.16),
+                                        in: Capsule()
+                                    )
+                                    .overlay(
+                                        Capsule().stroke(
+                                            quality.isLossless ? theme.accentColor.opacity(0.7) : Color.white.opacity(0.2),
+                                            lineWidth: 0.8
+                                        )
+                                    )
                                     .foregroundStyle(.white)
+                                }
                             }
                         }
                     }

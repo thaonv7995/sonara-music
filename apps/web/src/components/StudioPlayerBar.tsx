@@ -38,6 +38,9 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
     repeatMode,
     shuffleEnabled,
     isLosslessAvailable,
+    activeQuality,
+    qualityOptions,
+    selectedQualityLevel,
     lyrics,
     activeLyricIdx,
     eqGains,
@@ -49,6 +52,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
     togglePlay,
     seekTo,
     setVolume,
+    setQualityLevel,
     cycleRepeatMode,
     toggleShuffle,
     removeFromQueue,
@@ -59,6 +63,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
   const [showLyricsDrawer, setShowLyricsDrawer] = useState(false);
   const [showEqPopover, setShowEqPopover] = useState(false);
   const [showQueueDrawer, setShowQueueDrawer] = useState(false);
+  const [showQualityMenu, setShowQualityMenu] = useState(false);
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
@@ -421,17 +426,72 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <p className="truncate text-sm font-semibold">{currentTrack.title}</p>
-                {isLosslessAvailable && (
-                  <span
-                    className="shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase"
-                    style={{
-                      backgroundColor: 'var(--accent-soft)',
-                      color: 'var(--accent)',
-                    }}
+                <div className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setShowQualityMenu((v) => !v)}
+                    title={activeQuality?.detail ?? 'Chọn chất lượng âm thanh'}
+                    className="rounded-md border px-1.5 py-0.5 text-[10px] font-bold tracking-wide uppercase transition hover:opacity-90"
+                    style={
+                      (activeQuality?.isLossless ?? isLosslessAvailable)
+                        ? {
+                            backgroundColor: 'var(--accent-soft)',
+                            borderColor: 'var(--accent)',
+                            color: 'var(--accent)',
+                          }
+                        : {
+                            backgroundColor: 'var(--bg-elevated)',
+                            borderColor: 'var(--border-subtle)',
+                            color: 'var(--text-secondary)',
+                          }
+                    }
                   >
-                    Lossless
-                  </span>
-                )}
+                    {activeQuality?.badge ?? (isLosslessAvailable ? 'ALAC Lossless' : 'AAC 256k')}
+                  </button>
+
+                  {showQualityMenu && qualityOptions.length > 0 && (
+                    <div
+                      className="absolute bottom-8 left-0 z-50 w-52 rounded-2xl border p-2 shadow-2xl backdrop-blur-xl"
+                      style={{
+                        backgroundColor: 'var(--bg-surface)',
+                        borderColor: 'var(--border-strong)',
+                        color: 'var(--text-primary)',
+                      }}
+                    >
+                      <p
+                        className="px-2.5 py-1 text-[10px] font-semibold tracking-wider uppercase"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        Chất lượng phát
+                      </p>
+                      {qualityOptions.map((opt) => {
+                        const selected = selectedQualityLevel === opt.levelIndex;
+                        return (
+                          <button
+                            key={opt.levelIndex}
+                            type="button"
+                            onClick={() => {
+                              setQualityLevel(opt.levelIndex);
+                              setShowQualityMenu(false);
+                            }}
+                            className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs transition hover:bg-[var(--bg-hover)]"
+                            style={{
+                              color: selected ? 'var(--accent)' : 'var(--text-primary)',
+                            }}
+                          >
+                            <div>
+                              <p className="font-semibold">{opt.label}</p>
+                              <p className="text-[10px]" style={{ color: 'var(--text-muted)' }}>
+                                {opt.detail}
+                              </p>
+                            </div>
+                            {selected && <span className="text-xs font-bold">✓</span>}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
               <p className="truncate text-xs" style={{ color: 'var(--text-secondary)' }}>
                 {artistSubtitle}

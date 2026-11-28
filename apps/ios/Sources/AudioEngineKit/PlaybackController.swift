@@ -36,6 +36,49 @@ public enum SleepTimerPreset: Int, CaseIterable, Identifiable, Sendable {
     }
 }
 
+public enum PreferredAudioQuality: String, CaseIterable, Identifiable, Sendable {
+    case auto
+    case lossless
+    case high256
+    case balanced160
+    case dataSaver64
+
+    public var id: String { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .auto: return "Tự động (Cao nhất)"
+        case .lossless: return "Lossless (ALAC)"
+        case .high256: return "Cao · AAC 256 kbps"
+        case .balanced160: return "Cân bằng · Opus 160 kbps"
+        case .dataSaver64: return "Tiết kiệm 4G · AAC 64 kbps"
+        }
+    }
+
+    public var peakBitRate: Double {
+        switch self {
+        case .auto, .lossless: return 0 // Unlimited -> AVPlayer picks ALAC or 256k AAC
+        case .high256: return 300_000
+        case .balanced160: return 195_000
+        case .dataSaver64: return 85_000
+        }
+    }
+}
+
+public struct ActiveAudioQualityInfo: Sendable, Equatable {
+    public let badge: String
+    public let detail: String
+    public let isLossless: Bool
+    public let isOffline: Bool
+
+    public init(badge: String, detail: String, isLossless: Bool, isOffline: Bool) {
+        self.badge = badge
+        self.detail = detail
+        self.isLossless = isLossless
+        self.isOffline = isOffline
+    }
+}
+
 /// Pure Native iOS 18 Playback Engine (`@Observable` + `@MainActor`)
 /// Integrates `AVQueuePlayer`, native offline HLS downloads with real progress, automatic loudness
 /// matching, Lock Screen / Dynamic Island `MPNowPlayingInfoCenter` (with real artwork),
@@ -51,6 +94,9 @@ public final class PlaybackController {
     public private(set) var activeLyricLines: [LyricLine] = []
     public private(set) var activeLyricIndex: Int?
     public private(set) var isLosslessActive: Bool = false
+    public private(set) var activeQuality: ActiveAudioQualityInfo?
+    public private(set) var preferredQuality: PreferredAudioQuality =
+        PreferredAudioQuality(rawValue: UserDefaults.standard.string(forKey: "pm_preferred_quality") ?? "") ?? .auto
     public private(set) var remoteHandoffBanner: PlaybackSessionState?
     public var repeatMode: RepeatMode = .off
     public var shuffleEnabled: Bool = false
@@ -212,9 +258,17 @@ public final class PlaybackController {
         recordedPlayTrackId = nil
 
         let playerItem: AVPlayerItem
+        let playingOffline: Bool
         if let offlineAsset = offlineAssets.localOfflineAsset(forTrackId: track.id) {
             playerItem = AVPlayerItem(asset: offlineAsset)
+            playingOffline = true
             isLosslessActive = true
+            activeQuality = ActiveAudioQualityInfo(
+                badge: "Ngoại tuyến",
+                detail: "Bản tải về chất lượng cao",
+                isLossless: true,
+                isOffline: true
+            )
         } else {
             do {
                 let descriptor = try await apiClient.getTrackStream(trackId: track.id)
@@ -222,7 +276,14 @@ public final class PlaybackController {
                 guard let url = URL(string: descriptor.hlsMasterUrl) else { return }
                 let asset = AVURLAsset(url: url)
                 playerItem = AVPlayerItem(asset: asset)
-                isLosslessActive = descriptor.losslessDirectUrl != nil
+                playerItem.preferredPeakBitRate = preferredQuality.peakBitRate
+                playingOffline = false
+                let hasLossless = descriptor.losslessDirectUrl != nil
+                isLosslessActive = hasLossless && (preferredQuality == .auto || preferredQuality == .lossless)
+                activeQuality = Self.initialQualityBadge(
+                    hasLossless: hasLossless,
+                    preferred: preferredQuality
+                )
                 applyLoudnessNormalization(lufs: descriptor.loudnessLufs)
             } catch {
                 guard myGen == playRequestGeneration else { return }
@@ -230,6 +291,7 @@ public final class PlaybackController {
                 return
             }
         }
+        _ = playingOffline
 
         guard myGen == playRequestGeneration else { return }
 
@@ -314,6 +376,83 @@ public final class PlaybackController {
             return
         }
         await play(track: queue[idx - 1])
+    }
+
+    // MARK: - Audio Quality Selection & Realtime AVPlayer AccessLog Inspection
+
+    public func setPreferredQuality(_ quality: PreferredAudioQuality) {
+        preferredQuality = quality
+        UserDefaults.standard.set(quality.rawValue, forKey: "pm_preferred_quality")
+        player.currentItem?.preferredPeakBitRate = quality.peakBitRate
+        if let active = activeQuality, !active.isOffline {
+            activeQuality = Self.initialQualityBadge(hasLossless: isLosslessActive, preferred: quality)
+        }
+        triggerHaptic(0)
+        statusBanner = "Chất lượng phát: \(quality.displayTitle)"
+    }
+
+    private static func initialQualityBadge(
+        hasLossless: Bool,
+        preferred: PreferredAudioQuality
+    ) -> ActiveAudioQualityInfo {
+        switch preferred {
+        case .dataSaver64:
+            return ActiveAudioQualityInfo(badge: "AAC 64k", detail: "AAC · 64 kbps · Tiết kiệm 4G", isLossless: false, isOffline: false)
+        case .balanced160:
+            return ActiveAudioQualityInfo(badge: "Opus 160k", detail: "Opus · 160 kbps · 48 kHz", isLossless: false, isOffline: false)
+        case .high256:
+            return ActiveAudioQualityInfo(badge: "AAC 256k", detail: "AAC · 256 kbps · 44.1 kHz", isLossless: false, isOffline: false)
+        case .auto, .lossless:
+            if hasLossless {
+                return ActiveAudioQualityInfo(badge: "ALAC Lossless", detail: "ALAC · Lossless", isLossless: true, isOffline: false)
+            }
+            return ActiveAudioQualityInfo(badge: "AAC 256k", detail: "AAC · 256 kbps · 44.1 kHz", isLossless: false, isOffline: false)
+        }
+    }
+
+    private func refreshQualityFromAccessLog() {
+        guard let item = player.currentItem,
+              let event = item.accessLog()?.events.last
+        else { return }
+        let uri = (event.uri ?? "").lowercased()
+        let bitrate = event.indicatedBitrate > 0 ? event.indicatedBitrate : event.observedBitrate
+        let kbps = bitrate > 0 ? Int(round(bitrate / 1000.0)) : 0
+        let isOffline = activeQuality?.isOffline ?? false
+
+        if uri.contains("alac_lossless") || kbps >= 500 {
+            let detail = kbps > 0 ? "ALAC · ~\(kbps) kbps" : "ALAC · Lossless"
+            isLosslessActive = true
+            activeQuality = ActiveAudioQualityInfo(
+                badge: isOffline ? "ALAC · Ngoại tuyến" : "ALAC Lossless",
+                detail: detail,
+                isLossless: true,
+                isOffline: isOffline
+            )
+        } else if uri.contains("opus_160") {
+            isLosslessActive = false
+            activeQuality = ActiveAudioQualityInfo(
+                badge: isOffline ? "Opus 160k · Ngoại tuyến" : "Opus 160k",
+                detail: "Opus · 160 kbps · 48 kHz",
+                isLossless: false,
+                isOffline: isOffline
+            )
+        } else if uri.contains("aac_64") || (kbps > 0 && kbps <= 96) {
+            isLosslessActive = false
+            activeQuality = ActiveAudioQualityInfo(
+                badge: isOffline ? "AAC 64k · Ngoại tuyến" : "AAC 64k",
+                detail: "AAC · 64 kbps · Tiết kiệm 4G",
+                isLossless: false,
+                isOffline: isOffline
+            )
+        } else if uri.contains("aac_256") || kbps >= 180 {
+            isLosslessActive = false
+            activeQuality = ActiveAudioQualityInfo(
+                badge: isOffline ? "AAC 256k · Ngoại tuyến" : "AAC 256k",
+                detail: "AAC · 256 kbps · 44.1 kHz",
+                isLossless: false,
+                isOffline: isOffline
+            )
+        }
     }
 
     // MARK: - Sleep Timer
@@ -1021,6 +1160,16 @@ public final class PlaybackController {
 
     private func observePlaybackLifecycleNotifications() {
         let nc = NotificationCenter.default
+
+        nc.addObserver(
+            forName: .AVPlayerItemNewAccessLogEntry,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.refreshQualityFromAccessLog()
+            }
+        }
 
         nc.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,

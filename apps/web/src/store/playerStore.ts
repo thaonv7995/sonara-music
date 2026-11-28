@@ -6,7 +6,11 @@ import {
   apiFetch,
   resolveSameOriginMediaUrl,
 } from '../api/client.js';
-import { DualDeckAudioEngine } from '../audio/DualDeckEngine.js';
+import {
+  type ActiveAudioQuality,
+  DualDeckAudioEngine,
+  type QualityOption,
+} from '../audio/DualDeckEngine.js';
 
 interface PlayerStoreState {
   currentTrack: WebTrackItem | null;
@@ -18,6 +22,9 @@ interface PlayerStoreState {
   repeatMode: 'off' | 'all' | 'one';
   shuffleEnabled: boolean;
   isLosslessAvailable: boolean;
+  activeQuality: ActiveAudioQuality | null;
+  qualityOptions: QualityOption[];
+  selectedQualityLevel: number;
   crossfadeSec: number;
   eqGains: number[];
   lyrics: LyricLine[];
@@ -31,6 +38,7 @@ interface PlayerStoreState {
   togglePlay: () => void;
   seekTo: (ms: number) => void;
   setVolume: (v: number) => void;
+  setQualityLevel: (levelIndex: number) => void;
   cycleRepeatMode: () => void;
   toggleShuffle: () => void;
   removeFromQueue: (trackId: number) => void;
@@ -52,6 +60,9 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   repeatMode: 'off',
   shuffleEnabled: false,
   isLosslessAvailable: false,
+  activeQuality: null,
+  qualityOptions: [],
+  selectedQualityLevel: -1,
   crossfadeSec: Number(localStorage.getItem('pm2.crossfade') ?? 4),
   eqGains: [0, 0, 0, 0, 0],
   lyrics: [],
@@ -61,17 +72,26 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   initEngine: () => {
     const existing = get().engine;
     if (existing) return existing;
-    const engine = new DualDeckAudioEngine((positionMs, durationMs) => {
-      const state = get();
-      set({
-        positionMs,
-        durationMs,
-        activeLyricIdx: findActiveLyricIndex(state.lyrics, positionMs),
-      });
-      if (durationMs > 1000 && positionMs >= durationMs - 350) {
-        void get().playNext();
-      }
-    });
+    const engine = new DualDeckAudioEngine(
+      (positionMs, durationMs) => {
+        const state = get();
+        set({
+          positionMs,
+          durationMs,
+          activeLyricIdx: findActiveLyricIndex(state.lyrics, positionMs),
+        });
+        if (durationMs > 1000 && positionMs >= durationMs - 350) {
+          void get().playNext();
+        }
+      },
+      (activeQuality, qualityOptions) => {
+        set({
+          activeQuality,
+          qualityOptions,
+          isLosslessAvailable: activeQuality.isLossless,
+        });
+      },
+    );
     engine.setMasterVolume(get().volume);
     set({ engine });
     return engine;
@@ -80,14 +100,38 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   playTrack: async (track, nextQueue) => {
     const engine = get().initEngine();
     const queue = nextQueue ?? (get().queue.length > 0 ? get().queue : [track]);
-    set({ currentTrack: track, queue, positionMs: 0, lyrics: [], activeLyricIdx: -1 });
+    set({
+      currentTrack: track,
+      queue,
+      positionMs: 0,
+      lyrics: [],
+      activeLyricIdx: -1,
+      activeQuality: null,
+    });
 
     const stream = await apiFetch<StreamDescriptor>(`/api/v2/tracks/${track.id}/stream`);
+    const hasLossless = Boolean(stream.losslessDirectUrl);
+    set({
+      isLosslessAvailable: hasLossless,
+      activeQuality: hasLossless
+        ? {
+            badge: 'ALAC Lossless',
+            detail: 'ALAC · Lossless',
+            isLossless: true,
+            bitrateKbps: 920,
+          }
+        : {
+            badge: 'AAC 256k',
+            detail: 'AAC · 256 kbps · 44.1 kHz',
+            isLossless: false,
+            bitrateKbps: 256,
+          },
+    });
     await engine.loadAndPlay(resolveSameOriginMediaUrl(stream.hlsMasterUrl), {
       loudnessLufs: stream.loudnessLufs,
       crossfadeSec: get().crossfadeSec,
     });
-    set({ isPlaying: true, isLosslessAvailable: Boolean(stream.losslessDirectUrl) });
+    set({ isPlaying: true });
 
     await get().reloadCurrentLyrics();
 
@@ -166,6 +210,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   setVolume: (v) => {
     get().engine?.setMasterVolume(v);
     set({ volume: v });
+  },
+
+  setQualityLevel: (levelIndex) => {
+    get().engine?.setQualityLevel(levelIndex);
+    set({ selectedQualityLevel: levelIndex });
   },
 
   cycleRepeatMode: () => {

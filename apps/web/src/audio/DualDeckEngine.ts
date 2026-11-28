@@ -2,6 +2,60 @@ import Hls from 'hls.js';
 
 export const EQ_BANDS_HZ = [60, 230, 910, 3600, 14000] as const;
 
+export interface ActiveAudioQuality {
+  badge: string;
+  detail: string;
+  isLossless: boolean;
+  bitrateKbps: number | null;
+}
+
+export interface QualityOption {
+  levelIndex: number; // -1 = Auto ABR
+  label: string;
+  detail: string;
+}
+
+function describeHlsLevel(level: {
+  bitrate?: number;
+  audioCodec?: string;
+  url?: string | string[];
+}): ActiveAudioQuality {
+  const urlText = Array.isArray(level.url) ? level.url.join(' ') : String(level.url ?? '');
+  const codecRaw = (level.audioCodec ?? '').toLowerCase();
+  const kbps = level.bitrate ? Math.round(level.bitrate / 1000) : null;
+
+  if (urlText.includes('alac_lossless') || codecRaw.includes('alac') || (kbps && kbps >= 500)) {
+    return {
+      badge: 'ALAC Lossless',
+      detail: kbps ? `ALAC · ~${kbps} kbps` : 'ALAC · Lossless',
+      isLossless: true,
+      bitrateKbps: kbps,
+    };
+  }
+  if (urlText.includes('opus_160') || codecRaw.includes('opus')) {
+    return {
+      badge: 'Opus 160k',
+      detail: 'Opus · 160 kbps · 48 kHz',
+      isLossless: false,
+      bitrateKbps: 160,
+    };
+  }
+  if (urlText.includes('aac_64') || (kbps && kbps <= 96)) {
+    return {
+      badge: 'AAC 64k',
+      detail: 'AAC · 64 kbps · Tiết kiệm dữ liệu',
+      isLossless: false,
+      bitrateKbps: 64,
+    };
+  }
+  return {
+    badge: 'AAC 256k',
+    detail: 'AAC · 256 kbps · 44.1 kHz',
+    isLossless: false,
+    bitrateKbps: 256,
+  };
+}
+
 export function computeLufsLinearGain(loudnessLufs: number | null, targetLufs = -14): number {
   if (loudnessLufs === null || !Number.isFinite(loudnessLufs)) return 1.0;
   const deltaDb = Math.min(0, targetLufs - loudnessLufs);
@@ -20,12 +74,19 @@ export class DualDeckAudioEngine {
   private analyser: AnalyserNode | null = null;
   private eqFilters: BiquadFilterNode[] = [];
   private activeDeck: 'A' | 'B' = 'A';
+  private preferredLevelIndex = -1;
   private readonly decks: Record<
     'A' | 'B',
     { el: HTMLAudioElement; hls: Hls | null; gain: GainNode | null }
   >;
 
-  constructor(private readonly onTimeUpdate: (positionMs: number, durationMs: number) => void) {
+  constructor(
+    private readonly onTimeUpdate: (positionMs: number, durationMs: number) => void,
+    private readonly onQualityChange?: (
+      active: ActiveAudioQuality,
+      options: QualityOption[],
+    ) => void,
+  ) {
     const createEl = () => {
       const el = new Audio();
       el.crossOrigin = 'anonymous';
@@ -106,6 +167,37 @@ export class DualDeckAudioEngine {
 
     if (Hls.isSupported()) {
       const hls = new Hls({ enableWorker: true, lowLatencyMode: false });
+      const emitQuality = (levelIdx: number) => {
+        if (this.activeDeck !== incomingKey) return;
+        const levels = hls.levels ?? [];
+        const options: QualityOption[] = [
+          { levelIndex: -1, label: 'Tự động', detail: 'Tối ưu theo mạng' },
+          ...levels.map((lvl, idx) => {
+            const desc = describeHlsLevel(lvl);
+            return { levelIndex: idx, label: desc.badge, detail: desc.detail };
+          }),
+        ];
+        const chosen = levels[levelIdx] ?? levels[levels.length - 1];
+        if (chosen) {
+          this.onQualityChange?.(describeHlsLevel(chosen), options);
+        }
+      };
+
+      hls.on(Hls.Events.MANIFEST_PARSED, (_evt, data) => {
+        if (this.preferredLevelIndex >= 0 && this.preferredLevelIndex < data.levels.length) {
+          hls.currentLevel = this.preferredLevelIndex;
+          emitQuality(this.preferredLevelIndex);
+        } else {
+          // Pick highest available level as initial target for instant crisp audio
+          const bestIdx = Math.max(0, data.levels.length - 1);
+          emitQuality(hls.currentLevel >= 0 ? hls.currentLevel : bestIdx);
+        }
+      });
+
+      hls.on(Hls.Events.LEVEL_SWITCHED, (_evt, data) => {
+        emitQuality(data.level);
+      });
+
       hls.loadSource(hlsUrl);
       hls.attachMedia(incoming.el);
       incoming.hls = hls;
@@ -155,6 +247,24 @@ export class DualDeckAudioEngine {
     const node = this.eqFilters[bandIndex];
     if (node) {
       node.gain.value = Math.max(-12, Math.min(12, gainDb));
+    }
+  }
+
+  setQualityLevel(levelIndex: number): void {
+    this.preferredLevelIndex = levelIndex;
+    const hls = this.decks[this.activeDeck].hls;
+    if (!hls) return;
+    hls.currentLevel = levelIndex;
+    if (levelIndex >= 0 && hls.levels[levelIndex]) {
+      const levels = hls.levels;
+      const options: QualityOption[] = [
+        { levelIndex: -1, label: 'Tự động', detail: 'Tối ưu theo mạng' },
+        ...levels.map((lvl, idx) => {
+          const desc = describeHlsLevel(lvl);
+          return { levelIndex: idx, label: desc.badge, detail: desc.detail };
+        }),
+      ];
+      this.onQualityChange?.(describeHlsLevel(levels[levelIndex]!), options);
     }
   }
 

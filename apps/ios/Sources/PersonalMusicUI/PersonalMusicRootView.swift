@@ -617,10 +617,23 @@ public struct PersonalMusicRootView: View {
                                 Text(active.title)
                                     .font(.subheadline.weight(.semibold))
                                     .lineLimit(1)
-                                Text(active.artistSubtitle)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                HStack(spacing: 5) {
+                                    Text(active.artistSubtitle)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                    if let quality = player.activeQuality {
+                                        Text(quality.badge)
+                                            .font(.system(size: 9, weight: .bold))
+                                            .padding(.horizontal, 5)
+                                            .padding(.vertical, 1.5)
+                                            .background(
+                                                quality.isLossless ? theme.accentColor.opacity(0.2) : Color.secondary.opacity(0.16),
+                                                in: Capsule()
+                                            )
+                                            .foregroundStyle(quality.isLossless ? theme.accentColor : .secondary)
+                                    }
+                                }
                             }
                             Spacer(minLength: 4)
 
