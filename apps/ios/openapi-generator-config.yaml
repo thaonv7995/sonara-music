@@ -1,0 +1,7 @@
+# Configuration for Apple's official `swift-openapi-generator` Xcode Build Tool Plugin
+# Spec source: ../../packages/contracts/openapi.yaml (exported by `pnpm openapi:generate`)
+generate:
+  - types
+  - client
+accessModifier: public
+namingStrategy: idiomatic

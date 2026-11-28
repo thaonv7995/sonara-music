@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Personal Music v2 Clipper</title>
+    <style>
+      body { width: 320px; margin: 0; padding: 16px; background: #09090b; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+      h1 { font-size: 15px; margin: 0 0 12px; }
+      input, select, button { width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid #27272a; background: #18181b; color: #fff; font-size: 12px; }
+      button.primary { background: #f43f5e; border-color: #f43f5e; font-weight: 600; cursor: pointer; }
+      #status { font-size: 11px; color: #a1a1aa; margin-top: 6px; }
+    </style>
+  </head>
+  <body>
+    <h1>Personal Music v2</h1>
+    <input id="apiBase" type="url" placeholder="https://api-be-music.thaonv.site" />
+    <input id="accessToken" type="password" placeholder="Access Token (hoặc đăng nhập Web)" />
+    <select id="playlistSelect">
+      <option value="">-- Lưu vào Kho nhạc chính --</option>
+    </select>
+    <button id="captureBtn" class="primary">Thu nạp Tab hiện tại (CMAF HLS)</button>
+    <div id="status">Hỗ trợ YouTube, YT Music, SoundCloud, Bandcamp</div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

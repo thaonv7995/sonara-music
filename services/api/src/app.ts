@@ -1,5 +1,5 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
-import { verifyMediaSignature } from '@music/audio-core';
+import { verifyMediaSignature } from '@music/audio-core/server';
 import { apiReference } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
 import { type AppDependencies, createV2Router } from './routes/v2.js';

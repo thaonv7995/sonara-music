@@ -49,4 +49,9 @@
     rewrite * /music-media-v2{path}
     reverse_proxy s3:9000
   }
+
+  # Studio Web v2 SPA Fallback
+  handle {
+    reverse_proxy web:80
+  }
 }

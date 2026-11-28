@@ -1,0 +1,28 @@
+[project]
+name = "personal-music-audio-ai"
+version = "2.0.0"
+description = "Warm Python 3.12 Audio DSP, pgvector Embedding, Synced Lyrics & Stem DJ Mix Engine"
+requires-python = ">=3.11"
+dependencies = [
+  "numpy>=1.26.4",
+  "scipy>=1.14.0",
+  "soundfile>=0.12.1",
+  "librosa>=0.10.2.post1",
+  "pedalboard>=0.9.16",
+  "pyrubberband>=0.4.0",
+  "boto3>=1.36.0",
+  "psycopg[binary]>=3.2.4",
+  "redis>=5.2.1",
+  "httpx>=0.28.1",
+]
+
+[project.optional-dependencies]
+ai = [
+  "faster-whisper>=1.1.1",
+  "demucs>=4.0.1",
+]
+
+[tool.uv]
+dev-dependencies = [
+  "pytest>=8.3.4",
+]

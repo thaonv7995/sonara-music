@@ -1,0 +1,329 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
+import { normalizeSearchText } from '@music/audio-core';
+import { type Database, trackLyrics, tracks } from '@music/db';
+import type { Queue } from 'bullmq';
+import { eq } from 'drizzle-orm';
+import type { Redis } from 'ioredis';
+import pino from 'pino';
+import {
+  type ProbedAudioMetadata,
+  buildSinglePassFfmpegCmafArgs,
+  isLosslessCodec,
+  renderAppleCmafMasterPlaylist,
+  selectCmafTiers,
+} from './cmafPlan.js';
+
+const logger = pino({ name: 'worker-media-v2' });
+
+export interface IngestFastJobData {
+  trackId: number;
+  ownerId: number;
+  mode: 's3_upload' | 'external_link';
+  objectKey?: string;
+  sourceUrl?: string;
+  provider?: string;
+}
+
+export interface AudioAiJobData {
+  trackId: number;
+  ownerId: number;
+  masterKey: string;
+  title: string;
+  artistName?: string;
+  durationSec: number;
+}
+
+function execCommand(cmd: string, args: string[], timeoutMs = 300_000): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGKILL');
+      reject(new Error(`${cmd} timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk.toString();
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk.toString();
+    });
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      if (code === 0) resolve(stdout);
+      else reject(new Error(`${cmd} exited ${code}: ${stderr}`));
+    });
+  });
+}
+
+export async function probeAudioFile(filePath: string): Promise<ProbedAudioMetadata> {
+  const raw = await execCommand('ffprobe', [
+    '-v',
+    'quiet',
+    '-print_format',
+    'json',
+    '-show_format',
+    '-show_streams',
+    filePath,
+  ]);
+  const parsed = JSON.parse(raw) as {
+    streams?: Array<{
+      codec_type?: string;
+      codec_name?: string;
+      sample_rate?: string;
+      channels?: number;
+      bit_rate?: string;
+    }>;
+    format?: {
+      duration?: string;
+      bit_rate?: string;
+      tags?: Record<string, string>;
+    };
+  };
+
+  const audioStream = parsed.streams?.find((s) => s.codec_type === 'audio');
+  const tags = parsed.format?.tags ?? {};
+  const normalizedTags: Record<string, string> = {};
+  for (const [k, v] of Object.entries(tags)) {
+    normalizedTags[k.toLowerCase()] = v;
+  }
+
+  return {
+    codecName: audioStream?.codec_name ?? 'aac',
+    sampleRate: Number.parseInt(audioStream?.sample_rate ?? '44100', 10),
+    channels: audioStream?.channels ?? 2,
+    durationSec: Number.parseFloat(parsed.format?.duration ?? '0'),
+    bitRate: audioStream?.bit_rate ? Number.parseInt(audioStream.bit_rate, 10) : undefined,
+    tags: {
+      title: normalizedTags.title,
+      artist: normalizedTags.artist ?? normalizedTags.album_artist,
+      album: normalizedTags.album,
+      date: normalizedTags.date ?? normalizedTags.year,
+      lyrics:
+        normalizedTags.lyrics ?? normalizedTags['lyrics-eng'] ?? normalizedTags.unsyncedlyrics,
+    },
+  };
+}
+
+function contentTypeForMediaFile(fileName: string): string {
+  const ext = path.extname(fileName).toLowerCase();
+  switch (ext) {
+    case '.m3u8':
+      return 'application/vnd.apple.mpegurl';
+    case '.m4s':
+      return 'video/iso.segment';
+    case '.mp4':
+    case '.m4a':
+      return 'audio/mp4';
+    case '.flac':
+      return 'audio/flac';
+    default:
+      return 'application/octet-stream';
+  }
+}
+
+export class MediaIngestProcessor {
+  constructor(
+    private readonly deps: {
+      db: Database;
+      s3: S3Client;
+      bucket: string;
+      pubClient: Redis;
+      audioAiQueue: Queue<AudioAiJobData>;
+    },
+  ) {}
+
+  private async downloadS3ToFile(key: string, destPath: string): Promise<void> {
+    const res = await this.deps.s3.send(
+      new GetObjectCommand({ Bucket: this.deps.bucket, Key: key }),
+    );
+    if (!res.Body) throw new Error(`Empty S3 body for ${key}`);
+    const writeStream = fs.createWriteStream(destPath);
+    await new Promise<void>((resolve, reject) => {
+      (res.Body as NodeJS.ReadableStream)
+        .pipe(writeStream)
+        .on('finish', () => resolve())
+        .on('error', reject);
+    });
+  }
+
+  private async uploadDirectoryRecursive(localDir: string, s3Prefix: string): Promise<void> {
+    const entries = await fsp.readdir(localDir, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = path.join(localDir, entry.name);
+      const remoteKey = path.posix.join(s3Prefix, entry.name);
+      if (entry.isDirectory()) {
+        await this.uploadDirectoryRecursive(fullPath, remoteKey);
+      } else {
+        const body = await fsp.readFile(fullPath);
+        const isImmutable = entry.name.endsWith('.m4s') || entry.name === 'init.mp4';
+        await this.deps.s3.send(
+          new PutObjectCommand({
+            Bucket: this.deps.bucket,
+            Key: remoteKey,
+            Body: body,
+            ContentType: contentTypeForMediaFile(entry.name),
+            CacheControl: isImmutable
+              ? 'public, max-age=2592000, immutable'
+              : 'private, max-age=300',
+          }),
+        );
+      }
+    }
+  }
+
+  async process(job: IngestFastJobData): Promise<void> {
+    const workDir = await fsp.mkdtemp(path.join(os.tmpdir(), `pm2-cmaf-${job.trackId}-`));
+    try {
+      await this.deps.db
+        .update(tracks)
+        .set({ status: 'processing', updatedAt: new Date() })
+        .where(eq(tracks.id, job.trackId));
+
+      let localMasterPath: string;
+      let masterKey = job.objectKey ?? '';
+
+      if (job.mode === 'external_link' && job.sourceUrl) {
+        const outTemplate = path.join(workDir, 'external.%(ext)s');
+        const printed = await execCommand('yt-dlp', [
+          '--no-playlist',
+          '--no-warnings',
+          '-f',
+          'bestaudio',
+          '--output',
+          outTemplate,
+          '--print',
+          'after_move:filepath',
+          job.sourceUrl,
+        ]);
+        localMasterPath = printed.trim().split('\n').pop()?.trim() ?? '';
+        if (!localMasterPath) throw new Error('yt-dlp failed to produce audio file');
+
+        masterKey = `audio/master/${job.trackId}/${path.basename(localMasterPath)}`;
+        await this.deps.s3.send(
+          new PutObjectCommand({
+            Bucket: this.deps.bucket,
+            Key: masterKey,
+            Body: await fsp.readFile(localMasterPath),
+            ContentType: contentTypeForMediaFile(localMasterPath),
+          }),
+        );
+      } else {
+        if (!masterKey) throw new Error('Missing objectKey for s3_upload job');
+        localMasterPath = path.join(workDir, `master${path.extname(masterKey) || '.audio'}`);
+        await this.downloadS3ToFile(masterKey, localMasterPath);
+      }
+
+      // 1. Probe metadata & embedded lyrics
+      const meta = await probeAudioFile(localMasterPath);
+      const tiers = selectCmafTiers(meta);
+      const cmafOutDir = path.join(workDir, 'cmaf');
+      for (const tier of tiers) {
+        await fsp.mkdir(path.join(cmafOutDir, tier.subDir), { recursive: true });
+      }
+
+      // 2. Single-pass FFmpeg 7 CMAF fMP4 transcode
+      const ffmpegArgs = buildSinglePassFfmpegCmafArgs(localMasterPath, cmafOutDir, tiers);
+      await execCommand('ffmpeg', ffmpegArgs);
+
+      const masterPlaylistContent = renderAppleCmafMasterPlaylist(tiers);
+      await fsp.writeFile(path.join(cmafOutDir, 'master.m3u8'), masterPlaylistContent, 'utf8');
+
+      // 3. Upload CMAF tree to S3
+      const s3CmafPrefix = `audio/cmaf/${job.trackId}`;
+      await this.uploadDirectoryRecursive(cmafOutDir, s3CmafPrefix);
+      const hlsCmafMasterKey = `${s3CmafPrefix}/master.m3u8`;
+
+      // 4. Persist embedded lyrics immediately if present
+      if (meta.tags?.lyrics) {
+        const hasTimestamps = /\[\d{1,2}:\d{2}/.test(meta.tags.lyrics);
+        await this.deps.db
+          .insert(trackLyrics)
+          .values({
+            trackId: job.trackId,
+            language: 'und',
+            isSynced: hasTimestamps,
+            lrcContent: hasTimestamps ? meta.tags.lyrics : null,
+            plainText: hasTimestamps ? null : meta.tags.lyrics,
+            source: 'embedded',
+          })
+          .onConflictDoNothing();
+      }
+
+      // 5. Mark track READY in <15s and broadcast live event to iOS & Web!
+      const [existingTrack] = await this.deps.db
+        .select()
+        .from(tracks)
+        .where(eq(tracks.id, job.trackId))
+        .limit(1);
+
+      const resolvedTitle = meta.tags?.title || existingTrack?.title || `Track #${job.trackId}`;
+      await this.deps.db
+        .update(tracks)
+        .set({
+          title: resolvedTitle,
+          searchNormalized: normalizeSearchText(resolvedTitle),
+          durationMs: Math.round(meta.durationSec * 1000),
+          masterKey,
+          hlsCmafMasterKey,
+          losslessKey: isLosslessCodec(meta.codecName) ? masterKey : null,
+          status: 'ready',
+          updatedAt: new Date(),
+        })
+        .where(eq(tracks.id, job.trackId));
+
+      await this.deps.pubClient.publish(
+        'music:v2:realtime',
+        JSON.stringify({
+          userId: job.ownerId,
+          type: 'track.ready',
+          timestamp: new Date().toISOString(),
+          payload: {
+            trackId: job.trackId,
+            title: resolvedTitle,
+            durationMs: Math.round(meta.durationSec * 1000),
+            hasLossless: isLosslessCodec(meta.codecName),
+          },
+        }),
+      );
+
+      // 6. Enqueue Stage 2 Warm Audio DSP & AI enrichment (non-blocking)
+      await this.deps.audioAiQueue.add('analyze-track', {
+        trackId: job.trackId,
+        ownerId: job.ownerId,
+        masterKey,
+        title: resolvedTitle,
+        artistName: meta.tags?.artist,
+        durationSec: meta.durationSec,
+      });
+
+      logger.info(
+        { trackId: job.trackId, tiers: tiers.map((t) => t.id) },
+        'Stage 1 Apple CMAF transcode complete — track is playable',
+      );
+    } catch (err) {
+      logger.error({ err, trackId: job.trackId }, 'Media ingest failed');
+      await this.deps.db
+        .update(tracks)
+        .set({
+          status: 'failed',
+          errorMessage: err instanceof Error ? err.message : String(err),
+          updatedAt: new Date(),
+        })
+        .where(eq(tracks.id, job.trackId));
+      throw err;
+    } finally {
+      await fsp.rm(workDir, { recursive: true, force: true });
+    }
+  }
+}

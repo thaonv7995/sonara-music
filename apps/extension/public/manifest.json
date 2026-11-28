@@ -1,0 +1,34 @@
+{
+  "manifest_version": 3,
+  "name": "Personal Music Clipper v2",
+  "version": "2.0.0",
+  "description": "One-click Hi-Res capture from YouTube, YouTube Music, SoundCloud & Bandcamp to Personal Music v2.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": [
+    "https://*.youtube.com/*",
+    "https://soundcloud.com/*",
+    "https://*.bandcamp.com/*",
+    "http://localhost/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Personal Music v2"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://music.youtube.com/*",
+        "https://soundcloud.com/*",
+        "https://*.bandcamp.com/*"
+      ],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

@@ -1,0 +1,38 @@
+name: PersonalMusic
+options:
+  bundleIdPrefix: site.thaonv.music
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "16.2"
+packages:
+  PersonalMusicKit:
+    path: .
+targets:
+  PersonalMusic:
+    type: application
+    platform: iOS
+    sources:
+      - AppTargets/iOSApp
+      - AppTargets/CarPlay
+    info:
+      path: AppTargets/iOSApp/Info.plist
+      properties:
+        UILaunchScreen: {}
+        UIBackgroundModes:
+          - audio
+          - fetch
+          - processing
+        NSAppTransportSecurity:
+          NSAllowsArbitraryLoadsInMedia: true
+    dependencies:
+      - package: PersonalMusicKit
+        product: PersonalMusicUI
+      - target: PersonalMusicShareExtension
+  PersonalMusicShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - AppTargets/ShareExtension
+    dependencies:
+      - package: PersonalMusicKit
+        product: MusicAPI

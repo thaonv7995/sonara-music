@@ -1,12 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
-import {
-  buildSignedMediaUrl,
-  normalizeExternalSourceUrl,
-  parseLrc,
-  scoreHarmonicTransition,
-} from '@music/audio-core';
+import { normalizeExternalSourceUrl, parseLrc, scoreHarmonicTransition } from '@music/audio-core';
+import { buildSignedMediaUrl } from '@music/audio-core/server';
 import {
   ApiErrorSchema,
   AuthSessionResponseSchema,

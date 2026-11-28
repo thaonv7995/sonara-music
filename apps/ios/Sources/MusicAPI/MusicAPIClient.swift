@@ -1,0 +1,316 @@
+import CryptoKit
+import Foundation
+
+public enum MusicAPIError: Error, LocalizedError, Sendable {
+    case unauthorized
+    case serverError(statusCode: Int, message: String)
+    case invalidURL
+
+    public var errorDescription: String? {
+        switch self {
+        case .unauthorized:
+            return "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
+        case let .serverError(code, message):
+            return "Lỗi máy chủ (\(code)): \(message)"
+        case .invalidURL:
+            return "Địa chỉ máy chủ không hợp lệ."
+        }
+    }
+}
+
+/// Computes lowercase hex SHA-256 of a local audio file using Apple CryptoKit for 0.2s server-side deduplication.
+public func sha256Hex(of data: Data) -> String {
+    let digest = SHA256.hash(data: data)
+    return digest.map { String(format: "%02x", $0) }.joined()
+}
+
+/// Swift 6 Actor HTTP/3-ready API Client with automatic 401 JWT refresh rotation & S3 Presigned Upload.
+public actor MusicAPIClient {
+    public let baseURL: URL
+    private let session: URLSession
+    private let tokenVault: any TokenVault
+    private let decoder = JSONDecoder()
+    private let encoder = JSONEncoder()
+
+    public init(
+        baseURL: URL,
+        tokenVault: any TokenVault = KeychainTokenVault(),
+        session: URLSession? = nil
+    ) {
+        self.baseURL = baseURL
+        self.tokenVault = tokenVault
+        if let session {
+            self.session = session
+        } else {
+            let config = URLSessionConfiguration.default
+            config.waitsForConnectivity = true
+            config.timeoutIntervalForRequest = 20
+            self.session = URLSession(configuration: config)
+        }
+    }
+
+    // MARK: - Authentication
+
+    public func login(
+        emailOrUsername: String,
+        password: String,
+        deviceName: String = "iPhone"
+    ) async throws -> AuthSessionResponse {
+        struct Payload: Encodable {
+            let emailOrUsername: String
+            let password: String
+            let deviceName: String
+            let clientPlatform: ClientPlatform
+        }
+        let response: AuthSessionResponse = try await request(
+            path: "/api/v2/auth/login",
+            method: "POST",
+            body: Payload(
+                emailOrUsername: emailOrUsername,
+                password: password,
+                deviceName: deviceName,
+                clientPlatform: .ios
+            ),
+            authenticated: false
+        )
+        await tokenVault.saveTokens(
+            accessToken: response.accessToken,
+            refreshToken: response.refreshToken
+        )
+        return response
+    }
+
+    public func logout() async {
+        await tokenVault.clearTokens()
+    }
+
+    // MARK: - Catalog, Apple CMAF HLS Stream, Radio & Synced Lyrics
+
+    public func listTracks(
+        query: String? = nil,
+        page: Int = 1,
+        limit: Int = 40
+    ) async throws -> PaginatedTracksResponse {
+        var items = [
+            URLQueryItem(name: "page", value: String(page)),
+            URLQueryItem(name: "limit", value: String(limit)),
+        ]
+        if let query, !query.isEmpty {
+            items.append(URLQueryItem(name: "query", value: query))
+        }
+        return try await request(path: "/api/v2/tracks", queryItems: items)
+    }
+
+    public func getTrackStream(trackId: Int) async throws -> StreamPlaybackDescriptor {
+        try await request(path: "/api/v2/tracks/\(trackId)/stream")
+    }
+
+    public func getTrackLyrics(trackId: Int, language: String? = nil) async throws -> LyricDocument {
+        var items: [URLQueryItem] = []
+        if let language { items.append(URLQueryItem(name: "lang", value: language)) }
+        return try await request(path: "/api/v2/tracks/\(trackId)/lyrics", queryItems: items)
+    }
+
+    public func getTrackRadio(trackId: Int, limit: Int = 15) async throws -> [TrackSummary] {
+        struct Wrapper: Decodable { let items: [TrackSummary] }
+        let res: Wrapper = try await request(
+            path: "/api/v2/tracks/\(trackId)/radio",
+            queryItems: [URLQueryItem(name: "limit", value: String(limit))]
+        )
+        return res.items
+    }
+
+    // MARK: - Favorites, Offline History Replay & Cross-Device Handoff
+
+    public func setFavorite(trackId: Int, isFavorite: Bool) async throws {
+        struct Ack: Decodable { let trackId: Int }
+        let _: Ack = try await request(
+            path: "/api/v2/me/favorites/\(trackId)",
+            method: isFavorite ? "PUT" : "DELETE"
+        )
+    }
+
+    public func recordPlayEvent(_ event: RecordPlayEventRequest) async throws {
+        struct Ack: Decodable { let recorded: Bool }
+        let _: Ack = try await request(path: "/api/v2/me/history", method: "POST", body: event)
+    }
+
+    public func fetchPlaybackSession() async throws -> PlaybackSessionState {
+        try await request(path: "/api/v2/me/player/session")
+    }
+
+    public func syncPlaybackSession(_ state: UpdatePlaybackSessionRequest) async throws -> PlaybackSessionState {
+        try await request(path: "/api/v2/me/player/session", method: "PUT", body: state)
+    }
+
+    // MARK: - iOS Share Extension & Direct CryptoKit Deduplicated Upload
+
+    public func ingestExternalLink(
+        url: String,
+        title: String? = nil,
+        targetPlaylistId: Int? = nil
+    ) async throws -> IngestEnqueueResponse {
+        struct Payload: Encodable {
+            let url: String
+            let title: String?
+            let targetPlaylistId: Int?
+        }
+        return try await request(
+            path: "/api/v2/ingest/link",
+            method: "POST",
+            body: Payload(url: url, title: title, targetPlaylistId: targetPlaylistId)
+        )
+    }
+
+    public func uploadAudioFile(
+        fileData: Data,
+        fileName: String,
+        mimeType: String,
+        title: String? = nil
+    ) async throws -> Int {
+        struct PresignPayload: Encodable {
+            let fileName: String
+            let mimeType: String
+            let fileSizeBytes: Int
+            let contentHashSha256: String
+            let title: String?
+        }
+        struct CompletePayload: Encodable {
+            let trackId: Int
+            let objectKey: String
+        }
+
+        let hash = sha256Hex(of: fileData)
+        let presigned: PresignUploadResponse = try await request(
+            path: "/api/v2/ingest/presign",
+            method: "POST",
+            body: PresignPayload(
+                fileName: fileName,
+                mimeType: mimeType,
+                fileSizeBytes: fileData.count,
+                contentHashSha256: hash,
+                title: title
+            )
+        )
+
+        // Instant 0.2s deduplication — skip S3 upload!
+        if presigned.deduplicated {
+            return presigned.trackId
+        }
+
+        guard let uploadUrlString = presigned.uploadUrl,
+              let uploadURL = URL(string: uploadUrlString),
+              let objectKey = presigned.objectKey
+        else {
+            throw MusicAPIError.invalidURL
+        }
+
+        var putReq = URLRequest(url: uploadURL)
+        putReq.httpMethod = "PUT"
+        putReq.setValue(mimeType, forHTTPHeaderField: "Content-Type")
+        let (_, putResp) = try await session.upload(for: putReq, from: fileData)
+        if let http = putResp as? HTTPURLResponse, !(200 ..< 300).contains(http.statusCode) {
+            throw MusicAPIError.serverError(statusCode: http.statusCode, message: "S3 direct upload failed")
+        }
+
+        let _: IngestEnqueueResponse = try await request(
+            path: "/api/v2/ingest/complete",
+            method: "POST",
+            body: CompletePayload(trackId: presigned.trackId, objectKey: objectKey)
+        )
+        return presigned.trackId
+    }
+
+    // MARK: - Core Request Transport with Silent Refresh Rotation
+
+    private func request<T: Decodable>(
+        path: String,
+        method: String = "GET",
+        queryItems: [URLQueryItem] = [],
+        body: (any Encodable)? = nil,
+        authenticated: Bool = true,
+        allowRetryOn401: Bool = true
+    ) async throws -> T {
+        guard var components = URLComponents(
+            url: baseURL.appendingPathComponent(path),
+            resolvingAgainstBaseURL: false
+        ) else {
+            throw MusicAPIError.invalidURL
+        }
+        if !queryItems.isEmpty {
+            components.queryItems = queryItems
+        }
+        guard let url = components.url else {
+            throw MusicAPIError.invalidURL
+        }
+
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = try encoder.encode(AnyEncodable(body))
+        }
+        if authenticated, let tokens = await tokenVault.loadTokens() {
+            req.setValue("Bearer \(tokens.accessToken)", forHTTPHeaderField: "Authorization")
+        }
+
+        let (data, response) = try await session.data(for: req)
+        guard let http = response as? HTTPURLResponse else {
+            throw MusicAPIError.serverError(statusCode: 0, message: "Invalid HTTP response")
+        }
+
+        if http.statusCode == 401, authenticated, allowRetryOn401, try await attemptTokenRefresh() {
+            return try await request(
+                path: path,
+                method: method,
+                queryItems: queryItems,
+                body: body,
+                authenticated: authenticated,
+                allowRetryOn401: false
+            )
+        }
+
+        if http.statusCode == 401 {
+            throw MusicAPIError.unauthorized
+        }
+
+        guard (200 ..< 300).contains(http.statusCode) else {
+            let msg = String(data: data, encoding: .utf8) ?? "Unknown error"
+            throw MusicAPIError.serverError(statusCode: http.statusCode, message: msg)
+        }
+
+        return try decoder.decode(T.self, from: data)
+    }
+
+    private func attemptTokenRefresh() async throws -> Bool {
+        guard let tokens = await tokenVault.loadTokens() else { return false }
+        struct RefreshPayload: Encodable { let refreshToken: String }
+        do {
+            let rotated: AuthSessionResponse = try await request(
+                path: "/api/v2/auth/refresh",
+                method: "POST",
+                body: RefreshPayload(refreshToken: tokens.refreshToken),
+                authenticated: false,
+                allowRetryOn401: false
+            )
+            await tokenVault.saveTokens(
+                accessToken: rotated.accessToken,
+                refreshToken: rotated.refreshToken
+            )
+            return true
+        } catch {
+            await tokenVault.clearTokens()
+            return false
+        }
+    }
+}
+
+private struct AnyEncodable: Encodable {
+    private let encodeFn: (Encoder) throws -> Void
+    init(_ wrapped: any Encodable) {
+        self.encodeFn = wrapped.encode(to:)
+    }
+    func encode(to encoder: Encoder) throws {
+        try encodeFn(encoder)
+    }
+}

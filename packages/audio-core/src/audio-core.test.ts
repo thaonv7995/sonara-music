@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildSignedMediaUrl,
   findActiveLyricIndex,
   formatLrc,
   getCompatibleCamelotKeys,
@@ -9,8 +8,8 @@ import {
   parseLrc,
   scoreHarmonicTransition,
   toCamelotKey,
-  verifyMediaSignature,
 } from './index.js';
+import { buildSignedMediaUrl, verifyMediaSignature } from './mediaSign.js';
 
 describe('@music/audio-core', () => {
   it('strips Vietnamese diacritics and normalizes search queries', () => {
