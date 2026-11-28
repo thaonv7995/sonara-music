@@ -22,8 +22,7 @@ services/audio-ai/.venv/
 apps/ios/.build/
 apps/ios/.swiftpm/
 apps/ios/DerivedData/
-*.xcodeproj/xcuserdata/
-*.xcworkspace/xcuserdata/
+**/xcuserdata/
 *.xcuserstate
 *.xcarchive
 *.ipa
