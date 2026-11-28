@@ -13,7 +13,7 @@ services:
       - pg17_data:/var/lib/postgresql/data
       - ./packages/db/migrations/0000_init_v2_pgvector.sql:/docker-entrypoint-initdb.d/0000_init.sql:ro
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-music} -d ${POSTGRES_DB:-personal_music_v2}"]
       interval: 5s
@@ -29,7 +29,7 @@ services:
     volumes:
       - valkey_data:/data
     ports:
-      - "${VALKEY_PORT:-6379}:6379"
+      - "127.0.0.1:${VALKEY_PORT:-6379}:6379"
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
@@ -46,8 +46,8 @@ services:
       - s3_data:/data
       - ./infra/s3/seaweed-s3.json:/etc/seaweedfs/s3.json:ro
     ports:
-      - "${S3_PORT:-9000}:9000"
-      - "${S3_CONSOLE_PORT:-9001}:8888"
+      - "127.0.0.1:${S3_PORT:-9000}:9000"
+      - "127.0.0.1:${S3_CONSOLE_PORT:-9001}:8888"
     profiles: ["core", "ai"]
 
   meilisearch:
@@ -55,13 +55,13 @@ services:
     container_name: pm2-meilisearch
     restart: unless-stopped
     environment:
-      MEILI_ENV: development
+      MEILI_ENV: production
       MEILI_MASTER_KEY: ${MEILISEARCH_MASTER_KEY:-music_meili_master_key}
       MEILI_NO_ANALYTICS: "true"
     volumes:
       - meili_data:/meili_data
     ports:
-      - "${MEILI_PORT:-7700}:7700"
+      - "127.0.0.1:${MEILI_PORT:-7700}:7700"
     profiles: ["ai"]
 
   api:
@@ -78,7 +78,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-music}:${POSTGRES_PASSWORD:-music_secret}@postgres:5432/${POSTGRES_DB:-personal_music_v2}
       VALKEY_URL: redis://valkey:6379
       S3_ENDPOINT: http://s3:9000
-      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-${PUBLIC_API_URL:-http://localhost:8088}}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minio}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-minio12345}
       S3_BUCKET: ${S3_BUCKET:-music-media-v2}
@@ -102,11 +102,11 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-music}:${POSTGRES_PASSWORD:-music_secret}@postgres:5432/${POSTGRES_DB:-personal_music_v2}
       VALKEY_URL: redis://valkey:6379
       S3_ENDPOINT: http://s3:9000
-      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-${PUBLIC_API_URL:-http://localhost:8088}}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minio}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-minio12345}
       S3_BUCKET: ${S3_BUCKET:-music-media-v2}
-      MEDIA_WORKER_CONCURRENCY: 2
+      MEDIA_WORKER_CONCURRENCY: ${MEDIA_WORKER_CONCURRENCY:-2}
     depends_on:
       postgres:
         condition: service_healthy
@@ -124,7 +124,7 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-music}:${POSTGRES_PASSWORD:-music_secret}@postgres:5432/${POSTGRES_DB:-personal_music_v2}
       VALKEY_URL: redis://valkey:6379
       S3_ENDPOINT: http://s3:9000
-      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9000}
+      S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-${PUBLIC_API_URL:-http://localhost:8088}}
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-minio}
       S3_SECRET_KEY: ${S3_SECRET_KEY:-minio12345}
       S3_BUCKET: ${S3_BUCKET:-music-media-v2}
@@ -150,6 +150,9 @@ services:
     image: caddy:2.9-alpine
     container_name: pm2-caddy-edge
     restart: unless-stopped
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+      S3_BUCKET: ${S3_BUCKET:-music-media-v2}
     ports:
       - "${EDGE_PORT:-8088}:80"
       - "${EDGE_HTTPS_PORT:-8443}:443"

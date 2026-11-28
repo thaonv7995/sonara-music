@@ -4,7 +4,7 @@
   }
 }
 
-:80 {
+{$SITE_ADDRESS::80} {
   encode zstd gzip
 
   # Realtime SSE stream (no buffering)
@@ -26,6 +26,15 @@
   }
   handle /healthz {
     reverse_proxy api:8080
+  }
+
+  # Direct S3 SigV4 Presigned Upload Gateway (PUT / OPTIONS only; GET remains blocked here)
+  @s3PresignedUpload {
+    method PUT OPTIONS
+    path /{$S3_BUCKET:music-media-v2}/*
+  }
+  handle @s3PresignedUpload {
+    reverse_proxy s3:9000
   }
 
   # Path-Embedded HMAC-Verified Apple CMAF HLS (.m3u8 / .m4s / ALAC) Media Gateway
@@ -56,14 +65,14 @@
         Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges"
       }
 
-      rewrite * /music-media-v2/{http.request.header.X-Verified-S3-Key}
+      rewrite * /{$S3_BUCKET:music-media-v2}/{http.request.header.X-Verified-S3-Key}
       reverse_proxy s3:9000 {
         header_up -Authorization
       }
     }
   }
 
-  # Studio Web v2 SPA Fallback
+  # Sonara Web App SPA
   handle {
     reverse_proxy web:80
   }

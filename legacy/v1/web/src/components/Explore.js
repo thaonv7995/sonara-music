@@ -1,7 +1,0 @@
-import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
-import TrackCard from './TrackCard';
-const Explore = ({ newlyAddedTracks, randomTracks, playTrack, onActionMenu, }) => {
-    const renderTrackCard = (track) => (_jsx(TrackCard, { track: track, onPlay: playTrack, onActionMenu: onActionMenu }, track.id));
-    return (_jsxs("div", { children: [_jsxs("section", { className: "section", children: [_jsxs("div", { className: "section__header", children: [_jsx("h2", { className: "section__title", children: "Newly Added" }), _jsx("p", { className: "muted", style: { marginTop: 'var(--spacing-xs)' }, children: "Discover the latest tracks added to the library" })] }), newlyAddedTracks.length > 0 ? (_jsx("div", { className: "track-grid", children: newlyAddedTracks.map(renderTrackCard) })) : (_jsx("p", { style: { textAlign: 'center', color: 'var(--color-text-secondary)', padding: 'var(--spacing-xl)' }, children: "No new tracks yet" }))] }), _jsxs("section", { className: "section", children: [_jsxs("div", { className: "section__header", children: [_jsx("h2", { className: "section__title", children: "Random Discovery" }), _jsx("p", { className: "muted", style: { marginTop: 'var(--spacing-xs)' }, children: "Explore tracks from across the library" })] }), randomTracks.length > 0 ? (_jsx("div", { className: "track-grid", children: randomTracks.map(renderTrackCard) })) : (_jsx("p", { style: { textAlign: 'center', color: 'var(--color-text-secondary)', padding: 'var(--spacing-xl)' }, children: "No tracks available" }))] })] }));
-};
-export default Explore;

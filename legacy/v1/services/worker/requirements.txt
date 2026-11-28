@@ -1,8 +1,0 @@
-# Python audio processing dependencies for track mixing
-# Note: keyfinder is optional - analyze_key.py uses librosa as fallback
-# Using specific versions compatible with Alpine Linux
-librosa==0.10.2
-numpy==1.26.4
-scipy==1.13.1
-soundfile==0.12.1
-

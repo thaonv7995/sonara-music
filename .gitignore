@@ -6,11 +6,12 @@ dist/
 .turbo/
 coverage/
 
-# Environment Variables
+# Environment Variables & Local Backups
 .env
 .env.local
 .env.*.local
 *.bak
+backups/
 
 # Python & Audio AI Worker
 __pycache__/
@@ -27,17 +28,12 @@ apps/ios/DerivedData/
 *.xcarchive
 *.ipa
 
-# OS & Editor
+# OS, Editor & Agent Scratch
 .DS_Store
+.acpms/
 *.swp
 *.swo
 Thumbs.db
 .idea/
 .vscode/
 *.log
-
-# Legacy v1 build artifacts
-legacy/v1/**/node_modules/
-legacy/v1/**/dist/
-legacy/v1/mobile-app/build/
-legacy/v1/mobile-app/.dart_tool/

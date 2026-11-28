@@ -1,7 +1,0 @@
-import { jsx as _jsx, Fragment as _Fragment, jsxs as _jsxs } from "react/jsx-runtime";
-import TrackCard from './TrackCard';
-const Library = ({ tracks, loading, error, playTrack, loader, onActionMenu, totalTracks, }) => {
-    const displayCount = totalTracks ?? tracks.length;
-    return (_jsxs("div", { children: [error && _jsx("div", { className: "notice notice--error", children: error }), _jsxs("section", { className: "section", children: [_jsxs("div", { className: "section__header", children: [_jsx("h2", { className: "section__title", children: "Your Library" }), _jsx("p", { className: "muted", style: { marginTop: 'var(--spacing-xs)' }, children: totalTracks ? (_jsxs(_Fragment, { children: [tracks.length, " of ", displayCount, " tracks loaded"] })) : (_jsxs(_Fragment, { children: [tracks.length, " ", tracks.length === 1 ? 'track' : 'tracks', " in your collection"] })) })] }), _jsx("div", { className: "track-grid", children: loading && tracks.length === 0 ? (_jsx("div", { children: "Loading..." })) : tracks.length === 0 ? (_jsx("p", { style: { textAlign: 'center', color: 'var(--color-text-secondary)', padding: 'var(--spacing-xl)' }, children: "No tracks in library" })) : (tracks.map((track) => (_jsx(TrackCard, { track: track, onPlay: playTrack, onActionMenu: onActionMenu }, track.id)))) }), loading && tracks.length > 0 && (_jsx("div", { style: { textAlign: 'center', padding: 'var(--spacing-lg)', color: 'var(--color-text-secondary)' }, children: "Loading more tracks..." })), _jsx("div", { ref: loader })] })] }));
-};
-export default Library;
