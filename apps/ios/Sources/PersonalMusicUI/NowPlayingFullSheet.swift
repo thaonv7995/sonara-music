@@ -14,7 +14,7 @@ public struct NowPlayingFullSheet: View {
         ZStack {
             ThemeMeshBackground(accentSeed: player.currentTrack?.id ?? 1)
 
-            VStack(spacing: 24) {
+            VStack(spacing: 22) {
                 Capsule()
                     .fill(.white.opacity(0.35))
                     .frame(width: 42, height: 5)
@@ -29,56 +29,71 @@ public struct NowPlayingFullSheet: View {
                     }
                 } else {
                     Spacer()
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    RoundedRectangle(cornerRadius: 26, style: .continuous)
                         .fill(.ultraThinMaterial)
                         .overlay {
                             Image(systemName: "waveform.circle.fill")
                                 .resizable()
                                 .scaledToFit()
                                 .padding(56)
-                                .foregroundStyle(.white.opacity(0.85))
+                                .foregroundStyle(.white.opacity(0.88))
                         }
-                        .frame(width: 300, height: 300)
+                        .frame(width: 290, height: 290)
                         .shadow(color: .black.opacity(0.45), radius: 28, y: 16)
                         .scaleEffect(player.isPlaying ? 1.0 : 0.88)
                         .animation(.spring(response: 0.5, dampingFraction: 0.72), value: player.isPlaying)
                     Spacer()
                 }
 
-                // Track Info + Apple Lossless ALAC Badge
-                VStack(spacing: 6) {
-                    Text(player.currentTrack?.title ?? "Chưa chọn bài hát")
-                        .font(.title2.bold())
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
+                // Track Metadata + Favorite + Offline Actions
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(player.currentTrack?.title ?? "Chưa chọn bài hát")
+                            .font(.title3.bold())
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
 
-                    HStack(spacing: 8) {
-                        Text(player.currentTrack?.artistSubtitle ?? "")
-                            .font(.subheadline)
-                            .foregroundStyle(.white.opacity(0.75))
+                        HStack(spacing: 8) {
+                            Text(player.currentTrack?.artistSubtitle ?? "")
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.75))
 
-                        if player.isLosslessActive {
-                            Label("Lossless ALAC", systemImage: "waveform")
-                                .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(.ultraThinMaterial, in: Capsule())
-                                .foregroundStyle(.white)
+                            if player.isLosslessActive {
+                                Label("ALAC Lossless", systemImage: "waveform")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(.ultraThinMaterial, in: Capsule())
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                    }
+
+                    Spacer()
+
+                    if let active = player.currentTrack {
+                        Button {
+                            Task { await player.toggleOfflineDownload(for: active) }
+                        } label: {
+                            Image(
+                                systemName: player.downloadedTrackIds.contains(active.id)
+                                    ? "arrow.down.circle.fill"
+                                    : "arrow.down.circle"
+                            )
+                            .font(.title3)
+                            .foregroundStyle(.white.opacity(0.9))
                         }
 
-                        if let camelot = player.currentTrack?.audioFeatures?.camelotKey,
-                           let bpm = player.currentTrack?.audioFeatures?.bpm
-                        {
-                            Text("\(Int(bpm)) BPM • \(camelot)")
-                                .font(.caption2.monospacedDigit())
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(.white.opacity(0.14), in: Capsule())
-                                .foregroundStyle(.white.opacity(0.9))
+                        Button {
+                            Task { await player.toggleFavorite(for: active) }
+                        } label: {
+                            Image(systemName: active.isFavorite ? "heart.fill" : "heart")
+                                .font(.title3)
+                                .foregroundStyle(active.isFavorite ? .pink : .white.opacity(0.9))
                         }
                     }
                 }
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 28)
 
                 // Scrubber
                 VStack(spacing: 6) {
@@ -101,49 +116,67 @@ public struct NowPlayingFullSheet: View {
                 }
                 .padding(.horizontal, 28)
 
-                // Primary Transport Controls
-                HStack(spacing: 44) {
+                // Shuffle, Prev, Play/Pause, Next, Repeat
+                HStack(spacing: 30) {
                     Button {
-                        player.seek(toMs: 0)
+                        player.shuffleEnabled.toggle()
+                    } label: {
+                        Image(systemName: "shuffle")
+                            .font(.headline)
+                            .foregroundStyle(player.shuffleEnabled ? .pink : .white.opacity(0.65))
+                    }
+
+                    Button {
+                        Task { await player.skipToPrevious() }
                     } label: {
                         Image(systemName: "backward.fill")
-                            .font(.title)
+                            .font(.title2)
                     }
 
                     Button {
                         player.togglePlayPause()
                     } label: {
                         Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 68))
+                            .font(.system(size: 66))
                     }
 
                     Button {
                         Task { await player.skipToNext() }
                     } label: {
                         Image(systemName: "forward.fill")
-                            .font(.title)
+                            .font(.title2)
+                    }
+
+                    Button {
+                        let modes = RepeatMode.allCases
+                        let nextIdx = ((modes.firstIndex(of: player.repeatMode) ?? 0) + 1) % modes.count
+                        player.repeatMode = modes[nextIdx]
+                    } label: {
+                        Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
+                            .font(.headline)
+                            .foregroundStyle(player.repeatMode != .off ? .pink : .white.opacity(0.65))
                     }
                 }
                 .foregroundStyle(.white)
 
-                // Bottom Mode Bar (Sing Lyrics & Dismiss)
+                // Sing Lyrics & Dismiss Queue Bar
                 HStack(spacing: 48) {
                     Button {
                         withAnimation(.spring) { player.isShowingLyrics.toggle() }
                     } label: {
-                        Label("Lyrics", systemImage: player.isShowingLyrics ? "quote.bubble.fill" : "quote.bubble")
+                        Label("Sing Lyrics", systemImage: player.isShowingLyrics ? "quote.bubble.fill" : "quote.bubble")
                             .font(.subheadline.weight(.semibold))
                     }
 
                     Button {
                         dismiss()
                     } label: {
-                        Label("Queue", systemImage: "list.bullet")
+                        Label("Đóng", systemImage: "chevron.down")
                             .font(.subheadline.weight(.semibold))
                     }
                 }
                 .foregroundStyle(.white.opacity(0.85))
-                .padding(.bottom, 24)
+                .padding(.bottom, 22)
             }
         }
     }

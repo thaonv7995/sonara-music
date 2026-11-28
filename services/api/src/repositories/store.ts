@@ -205,7 +205,24 @@ export interface MusicRepository {
       updatedAt: Date;
     }>
   >;
+  getPlaylistDetailForViewer(
+    playlistId: number,
+    viewerUserId?: number | null,
+  ): Promise<{
+    playlist: {
+      id: number;
+      ownerId: number;
+      visibility: 'private' | 'shared' | 'public_link';
+      title: string;
+      description: string | null;
+      trackCount: number;
+      updatedAt: Date;
+    };
+    tracks: TrackRecord[];
+  } | null>;
   addTrackToPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean>;
+  removeTrackFromPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean>;
+  deletePlaylist(playlistId: number, ownerId: number): Promise<boolean>;
   createSmartPlaylist(input: {
     ownerId: number;
     title: string;
@@ -224,6 +241,14 @@ export interface MusicRepository {
     completed: boolean;
     clientPlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
   }): Promise<void>;
+  getUserListeningStats(userId: number): Promise<{
+    totalTracksVisible: number;
+    totalFavorites: number;
+    totalPlaylists: number;
+    totalPlays: number;
+    totalDurationPlayedMs: number;
+    recentTracks: TrackRecord[];
+  }>;
   getPlaybackSession(userId: number): Promise<{
     userId: number;
     currentTrackId: number | null;
@@ -790,6 +815,74 @@ export class DrizzleMusicRepository implements MusicRepository {
     return true;
   }
 
+  async getPlaylistDetailForViewer(playlistId: number, viewerUserId?: number | null) {
+    const [p] = await this.db.select().from(playlists).where(eq(playlists.id, playlistId)).limit(1);
+    if (!p) return null;
+    if (p.visibility === 'private' && p.ownerId !== viewerUserId) return null;
+
+    const links = await this.db
+      .select()
+      .from(playlistTracks)
+      .where(eq(playlistTracks.playlistId, playlistId))
+      .orderBy(playlistTracks.position);
+
+    let orderedTracks: TrackRecord[] = [];
+    if (links.length > 0) {
+      const rows = await this.db
+        .select()
+        .from(tracks)
+        .where(
+          inArray(
+            tracks.id,
+            links.map((l) => l.trackId),
+          ),
+        );
+      const hydrated = await this.hydrateTracks(rows, viewerUserId);
+      const map = new Map(hydrated.map((t) => [t.id, t]));
+      orderedTracks = links
+        .map((l) => map.get(l.trackId))
+        .filter((t): t is TrackRecord => Boolean(t));
+    }
+
+    return {
+      playlist: {
+        id: p.id,
+        ownerId: p.ownerId,
+        visibility: p.visibility,
+        title: p.title,
+        description: p.description,
+        trackCount: orderedTracks.length,
+        updatedAt: p.updatedAt,
+      },
+      tracks: orderedTracks,
+    };
+  }
+
+  async removeTrackFromPlaylist(
+    playlistId: number,
+    ownerId: number,
+    trackId: number,
+  ): Promise<boolean> {
+    const [p] = await this.db
+      .select()
+      .from(playlists)
+      .where(and(eq(playlists.id, playlistId), eq(playlists.ownerId, ownerId)))
+      .limit(1);
+    if (!p) return false;
+    await this.db
+      .delete(playlistTracks)
+      .where(and(eq(playlistTracks.playlistId, playlistId), eq(playlistTracks.trackId, trackId)));
+    return true;
+  }
+
+  async deletePlaylist(playlistId: number, ownerId: number): Promise<boolean> {
+    const deleted = await this.db
+      .delete(playlists)
+      .where(and(eq(playlists.id, playlistId), eq(playlists.ownerId, ownerId)))
+      .returning();
+    return deleted.length > 0;
+  }
+
   async createSmartPlaylist(input: {
     ownerId: number;
     title: string;
@@ -880,6 +973,44 @@ export class DrizzleMusicRepository implements MusicRepository {
     clientPlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
   }): Promise<void> {
     await this.db.insert(playHistory).values(input);
+  }
+
+  async getUserListeningStats(userId: number) {
+    const [{ total }] = await Promise.all([
+      this.listTracks({ viewerUserId: userId, page: 1, limit: 1 }),
+    ]);
+    const favs = await this.listFavorites(userId);
+    const pls = await this.listPlaylistsForViewer(userId);
+    const historyRows = await this.db
+      .select()
+      .from(playHistory)
+      .where(eq(playHistory.userId, userId))
+      .orderBy(desc(playHistory.playedAt))
+      .limit(20);
+
+    const [agg] = await this.db
+      .select({
+        plays: sql<number>`count(*)::int`,
+        durationMs: sql<number>`COALESCE(SUM(${playHistory.durationPlayedMs}), 0)::int`,
+      })
+      .from(playHistory)
+      .where(eq(playHistory.userId, userId));
+
+    const uniqueRecentIds = [...new Set(historyRows.map((h) => h.trackId))].slice(0, 8);
+    let recentTracks: TrackRecord[] = [];
+    if (uniqueRecentIds.length > 0) {
+      const rows = await this.db.select().from(tracks).where(inArray(tracks.id, uniqueRecentIds));
+      recentTracks = await this.hydrateTracks(rows, userId);
+    }
+
+    return {
+      totalTracksVisible: total,
+      totalFavorites: favs.length,
+      totalPlaylists: pls.filter((p) => p.ownerId === userId).length,
+      totalPlays: agg?.plays ?? 0,
+      totalDurationPlayedMs: agg?.durationMs ?? 0,
+      recentTracks,
+    };
   }
 
   async getPlaybackSession(userId: number) {
@@ -1071,6 +1202,11 @@ export class InMemoryMusicRepository implements MusicRepository {
     }
   >();
   private readonly favoritesSet = new Set<string>(); // `${userId}:${trackId}`
+  private readonly playEvents: Array<{
+    userId: number;
+    trackId: number;
+    durationPlayedMs: number;
+  }> = [];
   private readonly sessionsMap = new Map<
     number,
     Awaited<ReturnType<MusicRepository['getPlaybackSession']>>
@@ -1376,6 +1512,48 @@ export class InMemoryMusicRepository implements MusicRepository {
     return true;
   }
 
+  async getPlaylistDetailForViewer(playlistId: number, viewerUserId?: number | null) {
+    const p = this.playlistsMap.get(playlistId);
+    if (!p) return null;
+    if (p.visibility === 'private' && p.ownerId !== viewerUserId) return null;
+    const items: TrackRecord[] = [];
+    for (const tid of p.trackIds) {
+      const tr = await this.getTrackForViewer(tid, viewerUserId);
+      if (tr) items.push(tr);
+    }
+    return {
+      playlist: {
+        id: p.id,
+        ownerId: p.ownerId,
+        visibility: p.visibility,
+        title: p.title,
+        description: p.description,
+        trackCount: items.length,
+        updatedAt: p.updatedAt,
+      },
+      tracks: items,
+    };
+  }
+
+  async removeTrackFromPlaylist(
+    playlistId: number,
+    ownerId: number,
+    trackId: number,
+  ): Promise<boolean> {
+    const p = this.playlistsMap.get(playlistId);
+    if (!p || p.ownerId !== ownerId) return false;
+    p.trackIds = p.trackIds.filter((id) => id !== trackId);
+    p.updatedAt = new Date();
+    return true;
+  }
+
+  async deletePlaylist(playlistId: number, ownerId: number): Promise<boolean> {
+    const p = this.playlistsMap.get(playlistId);
+    if (!p || p.ownerId !== ownerId) return false;
+    this.playlistsMap.delete(playlistId);
+    return true;
+  }
+
   async createSmartPlaylist(input: {
     ownerId: number;
     title: string;
@@ -1424,7 +1602,41 @@ export class InMemoryMusicRepository implements MusicRepository {
     return result;
   }
 
-  async recordPlayEvent(): Promise<void> {}
+  async recordPlayEvent(input: {
+    userId: number;
+    trackId: number;
+    durationPlayedMs: number;
+    completed: boolean;
+    clientPlatform: 'ios' | 'ipados' | 'macos' | 'carplay' | 'web' | 'extension' | 'api';
+  }): Promise<void> {
+    this.playEvents.unshift({
+      userId: input.userId,
+      trackId: input.trackId,
+      durationPlayedMs: input.durationPlayedMs,
+    });
+  }
+
+  async getUserListeningStats(userId: number) {
+    const { total } = await this.listTracks({ viewerUserId: userId, page: 1, limit: 1 });
+    const favs = await this.listFavorites(userId);
+    const pls = (await this.listPlaylistsForViewer(userId)).filter((p) => p.ownerId === userId);
+    const userEvents = this.playEvents.filter((e) => e.userId === userId);
+    const totalDurationPlayedMs = userEvents.reduce((acc, e) => acc + e.durationPlayedMs, 0);
+    const recentIds = [...new Set(userEvents.map((e) => e.trackId))].slice(0, 8);
+    const recentTracks: TrackRecord[] = [];
+    for (const id of recentIds) {
+      const tr = await this.getTrackForViewer(id, userId);
+      if (tr) recentTracks.push(tr);
+    }
+    return {
+      totalTracksVisible: total,
+      totalFavorites: favs.length,
+      totalPlaylists: pls.length,
+      totalPlays: userEvents.length,
+      totalDurationPlayedMs,
+      recentTracks,
+    };
+  }
 
   async getPlaybackSession(userId: number) {
     return (

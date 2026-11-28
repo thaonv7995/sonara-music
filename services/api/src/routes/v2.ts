@@ -4,6 +4,7 @@ import { OpenAPIHono, createRoute } from '@hono/zod-openapi';
 import { normalizeExternalSourceUrl, parseLrc, scoreHarmonicTransition } from '@music/audio-core';
 import { buildSignedMediaUrl } from '@music/audio-core/server';
 import {
+  AddPlaylistTrackRequestSchema,
   ApiErrorSchema,
   AuthSessionResponseSchema,
   CompleteUploadRequestSchema,
@@ -17,6 +18,7 @@ import {
   MixSummarySchema,
   PaginatedTracksResponseSchema,
   PlaybackSessionStateSchema,
+  PlaylistDetailSchema,
   PlaylistSummarySchema,
   PresignUploadRequestSchema,
   PresignUploadResponseSchema,
@@ -24,10 +26,12 @@ import {
   RefreshTokenRequestSchema,
   RegisterRequestSchema,
   StreamPlaybackDescriptorSchema,
+  TrackSourceLookupResponseSchema,
   TrackSummarySchema,
   UpdatePlaybackSessionRequestSchema,
   UpdateProfileRequestSchema,
   UpsertLyricRequestSchema,
+  UserListeningStatsSchema,
   UserProfileSchema,
   z,
 } from '@music/contracts';
@@ -419,6 +423,42 @@ export function createV2Router(deps: AppDependencies) {
         total: result.total,
         page: q.page,
         limit: q.limit,
+      },
+      200,
+    );
+  });
+
+  const lookupTrackRoute = createRoute({
+    method: 'get',
+    path: '/tracks/lookup',
+    operationId: 'lookupTrackBySourceUrl',
+    tags: ['Tracks'],
+    request: {
+      query: z.object({
+        url: z.string().min(1),
+      }),
+    },
+    responses: {
+      200: {
+        description: 'Checks whether an external URL already exists in the user library',
+        content: { 'application/json': { schema: TrackSourceLookupResponseSchema } },
+      },
+    },
+  });
+
+  router.openapi(lookupTrackRoute, async (c) => {
+    const auth = c.get('auth');
+    const { url } = c.req.valid('query');
+    const normalized = normalizeExternalSourceUrl(url);
+    const existing = auth
+      ? await deps.repo.findTrackBySourceRef(normalized.canonicalRef, auth.userId)
+      : null;
+    return c.json(
+      {
+        exists: Boolean(existing),
+        provider: normalized.provider,
+        canonicalRef: normalized.canonicalRef,
+        track: existing ? serializeTrack(existing, deps.config) : null,
       },
       200,
     );
@@ -1036,6 +1076,178 @@ export function createV2Router(deps: AppDependencies) {
     );
   });
 
+  const getPlaylistDetailRoute = createRoute({
+    method: 'get',
+    path: '/playlists/{playlistId}',
+    operationId: 'getPlaylistDetail',
+    tags: ['Playlists'],
+    request: {
+      params: z.object({ playlistId: z.coerce.number().int().positive() }),
+    },
+    responses: {
+      200: {
+        description: 'Playlist metadata and ordered tracks',
+        content: { 'application/json': { schema: PlaylistDetailSchema } },
+      },
+      404: {
+        description: 'Playlist not found',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(getPlaylistDetailRoute, async (c) => {
+    const auth = c.get('auth');
+    const { playlistId } = c.req.valid('param');
+    const detail = await deps.repo.getPlaylistDetailForViewer(playlistId, auth?.userId ?? null);
+    if (!detail) return c.json({ code: 'NOT_FOUND', message: 'Playlist not found' }, 404);
+    return c.json(
+      {
+        playlist: {
+          id: detail.playlist.id,
+          ownerId: detail.playlist.ownerId,
+          visibility: detail.playlist.visibility,
+          title: detail.playlist.title,
+          description: detail.playlist.description,
+          coverUrl: null,
+          blurhash: null,
+          trackCount: detail.playlist.trackCount,
+          updatedAt: detail.playlist.updatedAt.toISOString(),
+        },
+        tracks: detail.tracks.map((t) => serializeTrack(t, deps.config)),
+      },
+      200,
+    );
+  });
+
+  const addPlaylistTrackRoute = createRoute({
+    method: 'post',
+    path: '/playlists/{playlistId}/tracks',
+    operationId: 'addTrackToPlaylist',
+    tags: ['Playlists'],
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: z.object({ playlistId: z.coerce.number().int().positive() }),
+      body: {
+        content: { 'application/json': { schema: AddPlaylistTrackRequestSchema } },
+        required: true,
+      },
+    },
+    responses: {
+      200: {
+        description: 'Updated playlist detail',
+        content: { 'application/json': { schema: PlaylistDetailSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+      404: {
+        description: 'Playlist not found',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(addPlaylistTrackRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
+    const { playlistId } = c.req.valid('param');
+    const { trackId } = c.req.valid('json');
+    const ok = await deps.repo.addTrackToPlaylist(playlistId, auth.userId, trackId);
+    if (!ok) return c.json({ code: 'NOT_FOUND', message: 'Playlist not found' }, 404);
+    const detail = await deps.repo.getPlaylistDetailForViewer(playlistId, auth.userId);
+    if (!detail) return c.json({ code: 'NOT_FOUND', message: 'Playlist not found' }, 404);
+    return c.json(
+      {
+        playlist: {
+          id: detail.playlist.id,
+          ownerId: detail.playlist.ownerId,
+          visibility: detail.playlist.visibility,
+          title: detail.playlist.title,
+          description: detail.playlist.description,
+          coverUrl: null,
+          blurhash: null,
+          trackCount: detail.playlist.trackCount,
+          updatedAt: detail.playlist.updatedAt.toISOString(),
+        },
+        tracks: detail.tracks.map((t) => serializeTrack(t, deps.config)),
+      },
+      200,
+    );
+  });
+
+  const removePlaylistTrackRoute = createRoute({
+    method: 'delete',
+    path: '/playlists/{playlistId}/tracks/{trackId}',
+    operationId: 'removeTrackFromPlaylist',
+    tags: ['Playlists'],
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: z.object({
+        playlistId: z.coerce.number().int().positive(),
+        trackId: z.coerce.number().int().positive(),
+      }),
+    },
+    responses: {
+      200: {
+        description: 'Removed track from playlist',
+        content: { 'application/json': { schema: z.object({ removed: z.literal(true) }) } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+      404: {
+        description: 'Playlist not found',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(removePlaylistTrackRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
+    const { playlistId, trackId } = c.req.valid('param');
+    const ok = await deps.repo.removeTrackFromPlaylist(playlistId, auth.userId, trackId);
+    if (!ok) return c.json({ code: 'NOT_FOUND', message: 'Playlist not found' }, 404);
+    return c.json({ removed: true as const }, 200);
+  });
+
+  const deletePlaylistRoute = createRoute({
+    method: 'delete',
+    path: '/playlists/{playlistId}',
+    operationId: 'deletePlaylist',
+    tags: ['Playlists'],
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: z.object({ playlistId: z.coerce.number().int().positive() }),
+    },
+    responses: {
+      200: {
+        description: 'Deleted playlist',
+        content: { 'application/json': { schema: z.object({ deleted: z.literal(true) }) } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+      404: {
+        description: 'Playlist not found',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(deletePlaylistRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
+    const { playlistId } = c.req.valid('param');
+    const ok = await deps.repo.deletePlaylist(playlistId, auth.userId);
+    if (!ok) return c.json({ code: 'NOT_FOUND', message: 'Playlist not found' }, 404);
+    return c.json({ deleted: true as const }, 200);
+  });
+
   // ==========================================================
   // 5. PERSONAL LIBRARY & CROSS-DEVICE HANDOFF (iOS <-> Web)
   // ==========================================================
@@ -1068,6 +1280,37 @@ export function createV2Router(deps: AppDependencies) {
     if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
     const items = await deps.repo.listFavorites(auth.userId);
     return c.json({ items: items.map((t) => serializeTrack(t, deps.config)) }, 200);
+  });
+
+  const listeningStatsRoute = createRoute({
+    method: 'get',
+    path: '/me/stats',
+    operationId: 'getListeningStats',
+    tags: ['PersonalLibrary'],
+    security: [{ BearerAuth: [] }],
+    responses: {
+      200: {
+        description: "Current user's personal listening analytics & recent tracks",
+        content: { 'application/json': { schema: UserListeningStatsSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(listeningStatsRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
+    const stats = await deps.repo.getUserListeningStats(auth.userId);
+    return c.json(
+      {
+        ...stats,
+        recentTracks: stats.recentTracks.map((t) => serializeTrack(t, deps.config)),
+      },
+      200,
+    );
   });
 
   const putFavoriteRoute = createRoute({

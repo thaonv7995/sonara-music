@@ -80,6 +80,37 @@ public actor MusicAPIClient {
         return response
     }
 
+    public func register(
+        email: String,
+        username: String,
+        password: String
+    ) async throws -> AuthSessionResponse {
+        struct Payload: Encodable {
+            let email: String
+            let username: String
+            let password: String
+        }
+        let response: AuthSessionResponse = try await request(
+            path: "/api/v2/auth/register",
+            method: "POST",
+            body: Payload(email: email, username: username, password: password),
+            authenticated: false
+        )
+        await tokenVault.saveTokens(
+            accessToken: response.accessToken,
+            refreshToken: response.refreshToken
+        )
+        return response
+    }
+
+    public func hasSavedSession() async -> Bool {
+        await tokenVault.loadTokens() != nil
+    }
+
+    public func getCurrentUser() async throws -> UserProfile {
+        try await request(path: "/api/v2/auth/me")
+    }
+
     public func logout() async {
         await tokenVault.clearTokens()
     }
@@ -141,6 +172,70 @@ public actor MusicAPIClient {
 
     public func syncPlaybackSession(_ state: UpdatePlaybackSessionRequest) async throws -> PlaybackSessionState {
         try await request(path: "/api/v2/me/player/session", method: "PUT", body: state)
+    }
+
+    // MARK: - Playlists, DJ Auto-Mix & Personal Listening Stats
+
+    public func listPlaylists() async throws -> [PlaylistSummary] {
+        struct Wrapper: Decodable { let items: [PlaylistSummary] }
+        let res: Wrapper = try await request(path: "/api/v2/playlists")
+        return res.items
+    }
+
+    public func getPlaylistDetail(playlistId: Int) async throws -> PlaylistDetail {
+        try await request(path: "/api/v2/playlists/\(playlistId)")
+    }
+
+    public func createPlaylist(title: String, visibility: ResourceVisibility = .private) async throws -> PlaylistSummary {
+        struct Payload: Encodable {
+            let title: String
+            let visibility: ResourceVisibility
+        }
+        return try await request(
+            path: "/api/v2/playlists",
+            method: "POST",
+            body: Payload(title: title, visibility: visibility)
+        )
+    }
+
+    public func addTrackToPlaylist(playlistId: Int, trackId: Int) async throws -> PlaylistDetail {
+        struct Payload: Encodable { let trackId: Int }
+        return try await request(
+            path: "/api/v2/playlists/\(playlistId)/tracks",
+            method: "POST",
+            body: Payload(trackId: trackId)
+        )
+    }
+
+    public func listMixes() async throws -> [MixSummary] {
+        struct Wrapper: Decodable { let items: [MixSummary] }
+        let res: Wrapper = try await request(path: "/api/v2/mixes")
+        return res.items
+    }
+
+    public func createAutoMix(
+        trackCount: Int,
+        energyFlow: String,
+        useStemSeparation: Bool
+    ) async throws -> MixSummary {
+        struct Payload: Encodable {
+            let trackCount: Int
+            let energyFlow: String
+            let useStemSeparation: Bool
+        }
+        return try await request(
+            path: "/api/v2/mixes/auto",
+            method: "POST",
+            body: Payload(
+                trackCount: trackCount,
+                energyFlow: energyFlow,
+                useStemSeparation: useStemSeparation
+            )
+        )
+    }
+
+    public func getListeningStats() async throws -> UserListeningStats {
+        try await request(path: "/api/v2/me/stats")
     }
 
     // MARK: - iOS Share Extension & Direct CryptoKit Deduplicated Upload

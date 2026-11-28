@@ -272,3 +272,29 @@ public struct IngestEnqueueResponse: Codable, Sendable {
     public let status: String
     public let provider: String?
 }
+
+public struct PlaylistSummary: Codable, Sendable, Identifiable, Equatable, Hashable {
+    public let id: Int
+    public let ownerId: Int
+    public let visibility: ResourceVisibility
+    public let title: String
+    public let description: String?
+    public let coverUrl: String?
+    public let blurhash: String?
+    public let trackCount: Int
+    public let updatedAt: String
+}
+
+public struct PlaylistDetail: Codable, Sendable, Equatable {
+    public let playlist: PlaylistSummary
+    public let tracks: [TrackSummary]
+}
+
+public struct UserListeningStats: Codable, Sendable, Equatable {
+    public let totalTracksVisible: Int
+    public let totalFavorites: Int
+    public let totalPlaylists: Int
+    public let totalPlays: Int
+    public let totalDurationPlayedMs: Int
+    public let recentTracks: [TrackSummary]
+}

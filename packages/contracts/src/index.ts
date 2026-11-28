@@ -178,6 +178,15 @@ export const PaginatedTracksResponseSchema = z
   })
   .openapi('PaginatedTracksResponse');
 
+export const TrackSourceLookupResponseSchema = z
+  .object({
+    exists: z.boolean(),
+    provider: z.string(),
+    canonicalRef: z.string(),
+    track: TrackSummarySchema.nullable(),
+  })
+  .openapi('TrackSourceLookupResponse');
+
 export const StreamPlaybackDescriptorSchema = z
   .object({
     trackId: z.number().int(),
@@ -300,6 +309,30 @@ export const CreatePlaylistRequestSchema = z
     visibility: ResourceVisibilitySchema.default('private'),
   })
   .openapi('CreatePlaylistRequest');
+
+export const PlaylistDetailSchema = z
+  .object({
+    playlist: PlaylistSummarySchema,
+    tracks: z.array(TrackSummarySchema),
+  })
+  .openapi('PlaylistDetail');
+
+export const AddPlaylistTrackRequestSchema = z
+  .object({
+    trackId: z.number().int().positive(),
+  })
+  .openapi('AddPlaylistTrackRequest');
+
+export const UserListeningStatsSchema = z
+  .object({
+    totalTracksVisible: z.number().int(),
+    totalFavorites: z.number().int(),
+    totalPlaylists: z.number().int(),
+    totalPlays: z.number().int(),
+    totalDurationPlayedMs: z.number().int(),
+    recentTracks: z.array(TrackSummarySchema),
+  })
+  .openapi('UserListeningStats');
 
 export const SmartPlaylistRulesSchema = z
   .object({

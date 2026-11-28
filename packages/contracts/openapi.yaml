@@ -396,6 +396,26 @@ components:
         - total
         - page
         - limit
+    TrackSourceLookupResponse:
+      type: object
+      properties:
+        exists:
+          type: boolean
+        provider:
+          type: string
+        canonicalRef:
+          type: string
+        track:
+          allOf:
+            - $ref: "#/components/schemas/TrackSummary"
+            - type:
+                - object
+                - "null"
+      required:
+        - exists
+        - provider
+        - canonicalRef
+        - track
     StreamPlaybackDescriptor:
       type: object
       properties:
@@ -760,6 +780,26 @@ components:
       required:
         - title
         - rules
+    PlaylistDetail:
+      type: object
+      properties:
+        playlist:
+          $ref: "#/components/schemas/PlaylistSummary"
+        tracks:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrackSummary"
+      required:
+        - playlist
+        - tracks
+    AddPlaylistTrackRequest:
+      type: object
+      properties:
+        trackId:
+          type: integer
+          exclusiveMinimum: 0
+      required:
+        - trackId
     FavoriteTracksResponse:
       type: object
       properties:
@@ -769,6 +809,30 @@ components:
             $ref: "#/components/schemas/TrackSummary"
       required:
         - items
+    UserListeningStats:
+      type: object
+      properties:
+        totalTracksVisible:
+          type: integer
+        totalFavorites:
+          type: integer
+        totalPlaylists:
+          type: integer
+        totalPlays:
+          type: integer
+        totalDurationPlayedMs:
+          type: integer
+        recentTracks:
+          type: array
+          items:
+            $ref: "#/components/schemas/TrackSummary"
+      required:
+        - totalTracksVisible
+        - totalFavorites
+        - totalPlaylists
+        - totalPlays
+        - totalDurationPlayedMs
+        - recentTracks
     RecordPlayEventRequest:
       type: object
       properties:
@@ -1160,6 +1224,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PaginatedTracksResponse"
+  /api/v2/tracks/lookup:
+    get:
+      operationId: lookupTrackBySourceUrl
+      tags:
+        - Tracks
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+          required: true
+          name: url
+          in: query
+      responses:
+        "200":
+          description: Checks whether an external URL already exists in the user library
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackSourceLookupResponse"
   /api/v2/tracks/{trackId}:
     get:
       operationId: getTrackById
@@ -1454,6 +1537,155 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v2/playlists/{playlistId}:
+    get:
+      operationId: getPlaylistDetail
+      tags:
+        - Playlists
+      parameters:
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: true
+          name: playlistId
+          in: path
+      responses:
+        "200":
+          description: Playlist metadata and ordered tracks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaylistDetail"
+        "404":
+          description: Playlist not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    delete:
+      operationId: deletePlaylist
+      tags:
+        - Playlists
+      security:
+        - BearerAuth: []
+      parameters:
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: true
+          name: playlistId
+          in: path
+      responses:
+        "200":
+          description: Deleted playlist
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: boolean
+                    enum:
+                      - true
+                required:
+                  - deleted
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Playlist not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v2/playlists/{playlistId}/tracks:
+    post:
+      operationId: addTrackToPlaylist
+      tags:
+        - Playlists
+      security:
+        - BearerAuth: []
+      parameters:
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: true
+          name: playlistId
+          in: path
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AddPlaylistTrackRequest"
+      responses:
+        "200":
+          description: Updated playlist detail
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PlaylistDetail"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Playlist not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v2/playlists/{playlistId}/tracks/{trackId}:
+    delete:
+      operationId: removeTrackFromPlaylist
+      tags:
+        - Playlists
+      security:
+        - BearerAuth: []
+      parameters:
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: true
+          name: playlistId
+          in: path
+        - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: true
+          name: trackId
+          in: path
+      responses:
+        "200":
+          description: Removed track from playlist
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  removed:
+                    type: boolean
+                    enum:
+                      - true
+                required:
+                  - removed
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          description: Playlist not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v2/me/favorites:
     get:
       operationId: listFavoriteTracks
@@ -1468,6 +1700,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/FavoriteTracksResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v2/me/stats:
+    get:
+      operationId: getListeningStats
+      tags:
+        - PersonalLibrary
+      security:
+        - BearerAuth: []
+      responses:
+        "200":
+          description: Current user's personal listening analytics & recent tracks
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserListeningStats"
         "401":
           description: Unauthorized
           content:

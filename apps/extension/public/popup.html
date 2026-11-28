@@ -2,24 +2,97 @@
 <html lang="vi">
   <head>
     <meta charset="UTF-8" />
-    <title>Personal Music v2 Clipper</title>
+    <title>Personal Music v2</title>
     <style>
-      body { width: 320px; margin: 0; padding: 16px; background: #09090b; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
-      h1 { font-size: 15px; margin: 0 0 12px; }
-      input, select, button { width: 100%; box-sizing: border-box; margin-bottom: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid #27272a; background: #18181b; color: #fff; font-size: 12px; }
+      * { box-sizing: border-box; }
+      body { width: 360px; margin: 0; background: #09090b; color: #f4f4f5; font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif; }
+      header { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px; border-bottom: 1px solid #27272a; }
+      .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
+      .badge { font-size: 10px; padding: 2px 7px; border-radius: 99px; background: rgba(244,63,94,0.18); color: #fb7185; }
+      .tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid #27272a; background: #121215; }
+      .tab { padding: 9px 4px; text-align: center; font-size: 12px; font-weight: 600; color: #a1a1aa; background: none; border: none; border-bottom: 2px solid transparent; cursor: pointer; }
+      .tab.active { color: #fff; border-bottom-color: #f43f5e; }
+      .pane { padding: 16px; }
+      .hidden { display: none !important; }
+      label { display: block; font-size: 11px; color: #a1a1aa; margin-bottom: 4px; }
+      input, select, button.btn { width: 100%; padding: 9px 11px; margin-bottom: 10px; border-radius: 9px; border: 1px solid #27272a; background: #18181b; color: #fff; font-size: 12px; }
       button.primary { background: #f43f5e; border-color: #f43f5e; font-weight: 600; cursor: pointer; }
-      #status { font-size: 11px; color: #a1a1aa; margin-top: 6px; }
+      button.secondary { background: #18181b; color: #d4d4d8; cursor: pointer; }
+      .user-card { padding: 10px 12px; border-radius: 10px; background: #141418; border: 1px solid #27272a; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
+      .history-list { max-height: 250px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+      .history-item { padding: 8px 10px; border-radius: 8px; background: #141418; border: 1px solid #222226; font-size: 11px; }
+      .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+      .stat-box { padding: 12px; border-radius: 10px; background: #141418; border: 1px solid #27272a; }
+      .stat-val { font-size: 20px; font-weight: 700; color: #fb7185; }
+      .stat-lbl { font-size: 11px; color: #a1a1aa; margin-top: 2px; }
+      #feedback { font-size: 11px; color: #fb7185; margin-top: 4px; min-height: 15px; }
     </style>
   </head>
   <body>
-    <h1>Personal Music v2</h1>
-    <input id="apiBase" type="url" placeholder="https://api-be-music.thaonv.site" />
-    <input id="accessToken" type="password" placeholder="Access Token (hoặc đăng nhập Web)" />
-    <select id="playlistSelect">
-      <option value="">-- Lưu vào Kho nhạc chính --</option>
-    </select>
-    <button id="captureBtn" class="primary">Thu nạp Tab hiện tại (CMAF HLS)</button>
-    <div id="status">Hỗ trợ YouTube, YT Music, SoundCloud, Bandcamp</div>
+    <header>
+      <div class="brand">
+        <span>Personal Music</span>
+        <span class="badge">v2 CMAF</span>
+      </div>
+      <button id="openOptionsBtn" style="background:none;border:none;color:#a1a1aa;cursor:pointer;font-size:12px;">⚙ Cài đặt</button>
+    </header>
+
+    <!-- Login View (no manual token required!) -->
+    <div id="authPane" class="pane hidden">
+      <label>Máy chủ API v2</label>
+      <input id="loginApiBase" type="url" placeholder="https://api-be-music.thaonv.site" />
+      <label>Email hoặc Username</label>
+      <input id="loginUser" type="text" placeholder="thao@example.com" />
+      <label>Mật khẩu</label>
+      <input id="loginPass" type="password" placeholder="••••••••" />
+      <button id="loginSubmitBtn" class="btn primary">Đăng nhập (Tự động xoay Token)</button>
+      <div id="authError" style="font-size:11px;color:#f87171;"></div>
+    </div>
+
+    <!-- Authenticated 3-Tab Interface -->
+    <div id="mainShell" class="hidden">
+      <div class="tabs">
+        <button class="tab active" data-tab="overview">Tổng quan</button>
+        <button class="tab" data-tab="history">Lịch sử</button>
+        <button class="tab" data-tab="stats">Thống kê</button>
+      </div>
+
+      <div id="tab-overview" class="pane">
+        <div class="user-card">
+          <div>
+            <strong id="profileName">User</strong>
+            <div id="profileSub" style="font-size:10px;color:#71717a;">Đang hoạt động</div>
+          </div>
+          <button id="logoutBtn" style="background:none;border:1px solid #27272a;color:#a1a1aa;border-radius:6px;padding:4px 8px;font-size:11px;cursor:pointer;">Đăng xuất</button>
+        </div>
+
+        <label>Playlist đích (tuỳ chọn)</label>
+        <select id="playlistSelect">
+          <option value="">— Chỉ lưu vào Kho nhạc chính —</option>
+        </select>
+
+        <button id="captureNowBtn" class="btn primary">Thu nạp Tab hiện tại (⌘⇧Q)</button>
+        <div style="font-size:11px;color:#71717a;line-height:1.45;">
+          Mẹo: Nhấn <strong>⌘+Shift+Q</strong> (Mac) / <strong>Ctrl+Shift+Q</strong> hoặc chuột phải trên YouTube, YT Music, SoundCloud &amp; Bandcamp.
+        </div>
+        <div id="feedback"></div>
+      </div>
+
+      <div id="tab-history" class="pane hidden">
+        <div id="historyList" class="history-list"></div>
+        <button id="clearHistoryBtn" class="btn secondary" style="margin-top:10px;">Xoá lịch sử trên trình duyệt</button>
+      </div>
+
+      <div id="tab-stats" class="pane hidden">
+        <div class="stats-grid">
+          <div class="stat-box"><div id="stat24h" class="stat-val">0</div><div class="stat-lbl">24 giờ qua</div></div>
+          <div class="stat-box"><div id="stat7d" class="stat-val">0</div><div class="stat-lbl">7 ngày qua</div></div>
+          <div class="stat-box"><div id="statTotal" class="stat-val">0</div><div class="stat-lbl">Tổng đã lưu</div></div>
+          <div class="stat-box"><div id="statDup" class="stat-val">0</div><div class="stat-lbl">Bỏ qua trùng lặp</div></div>
+        </div>
+      </div>
+    </div>
+
     <script type="module" src="popup.js"></script>
   </body>
 </html>

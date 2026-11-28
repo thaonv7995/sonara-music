@@ -2,8 +2,13 @@
   "manifest_version": 3,
   "name": "Personal Music Clipper v2",
   "version": "2.0.0",
-  "description": "One-click Hi-Res capture from YouTube, YouTube Music, SoundCloud & Bandcamp to Personal Music v2.",
-  "permissions": ["storage", "activeTab"],
+  "description": "Thu nạp nhạc Hi-Res / Apple CMAF 1 chạm và gom trọn Playlist từ YouTube, YouTube Music, SoundCloud & Bandcamp.",
+  "icons": {
+    "16": "icons/icon-128.png",
+    "48": "icons/icon-128.png",
+    "128": "icons/icon-128.png"
+  },
+  "permissions": ["storage", "activeTab", "contextMenus", "alarms"],
   "host_permissions": [
     "https://*.youtube.com/*",
     "https://soundcloud.com/*",
@@ -17,7 +22,21 @@
   },
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Personal Music v2"
+    "default_title": "Personal Music v2",
+    "default_icon": "icons/icon-128.png"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  },
+  "commands": {
+    "capture-current-track": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Q",
+        "mac": "Command+Shift+Q"
+      },
+      "description": "Lưu nhanh bài nhạc đang mở vào Personal Music v2"
+    }
   },
   "content_scripts": [
     {

@@ -9,6 +9,9 @@ interface PlayerStoreState {
   isPlaying: boolean;
   positionMs: number;
   durationMs: number;
+  volume: number;
+  repeatMode: 'off' | 'all' | 'one';
+  shuffleEnabled: boolean;
   isLosslessAvailable: boolean;
   crossfadeSec: number;
   eqGains: number[];
@@ -18,8 +21,15 @@ interface PlayerStoreState {
 
   initEngine: () => DualDeckAudioEngine;
   playTrack: (track: WebTrackItem, queue?: WebTrackItem[]) => Promise<void>;
+  playNext: () => Promise<void>;
+  playPrev: () => Promise<void>;
   togglePlay: () => void;
   seekTo: (ms: number) => void;
+  setVolume: (v: number) => void;
+  cycleRepeatMode: () => void;
+  toggleShuffle: () => void;
+  removeFromQueue: (trackId: number) => void;
+  reloadCurrentLyrics: () => Promise<void>;
   setEqGain: (bandIdx: number, db: number) => void;
   setCrossfadeSec: (sec: number) => void;
 }
@@ -32,8 +42,11 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
   isPlaying: false,
   positionMs: 0,
   durationMs: 0,
+  volume: 0.9,
+  repeatMode: 'off',
+  shuffleEnabled: false,
   isLosslessAvailable: false,
-  crossfadeSec: 4,
+  crossfadeSec: Number(localStorage.getItem('pm2.crossfade') ?? 4),
   eqGains: [0, 0, 0, 0, 0],
   lyrics: [],
   activeLyricIdx: -1,
@@ -43,20 +56,24 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     const existing = get().engine;
     if (existing) return existing;
     const engine = new DualDeckAudioEngine((positionMs, durationMs) => {
-      const lines = get().lyrics;
+      const state = get();
       set({
         positionMs,
         durationMs,
-        activeLyricIdx: findActiveLyricIndex(lines, positionMs),
+        activeLyricIdx: findActiveLyricIndex(state.lyrics, positionMs),
       });
+      if (durationMs > 1000 && positionMs >= durationMs - 350) {
+        void get().playNext();
+      }
     });
+    engine.setMasterVolume(get().volume);
     set({ engine });
     return engine;
   },
 
   playTrack: async (track, nextQueue) => {
     const engine = get().initEngine();
-    const queue = nextQueue ?? get().queue;
+    const queue = nextQueue ?? (get().queue.length > 0 ? get().queue : [track]);
     set({ currentTrack: track, queue, positionMs: 0, lyrics: [], activeLyricIdx: -1 });
 
     const stream = await apiFetch<StreamDescriptor>(`/api/v2/tracks/${track.id}/stream`);
@@ -66,26 +83,66 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     });
     set({ isPlaying: true, isLosslessAvailable: Boolean(stream.losslessDirectUrl) });
 
-    // Load synced LRC lyrics if available
-    apiFetch<{ lines: LyricLine[] }>(`/api/v2/tracks/${track.id}/lyrics`)
-      .then((doc) => set({ lyrics: doc.lines }))
-      .catch(() => set({ lyrics: [] }));
+    await get().reloadCurrentLyrics();
 
-    // Broadcast Cross-Device Handoff state so iPhone sees live playback immediately
+    void apiFetch('/api/v2/me/history', {
+      method: 'POST',
+      body: JSON.stringify({
+        trackId: track.id,
+        durationPlayedMs: 30_000,
+        completed: false,
+        clientPlatform: 'web',
+      }),
+    }).catch(() => {});
+
     void apiFetch('/api/v2/me/player/session', {
       method: 'PUT',
       body: JSON.stringify({
         currentTrackId: track.id,
         positionMs: 0,
         isPlaying: true,
-        repeatMode: 'off',
-        shuffleEnabled: false,
+        repeatMode: get().repeatMode,
+        shuffleEnabled: get().shuffleEnabled,
         queueTrackIds: queue.map((t) => t.id),
         deviceId: WEB_DEVICE_ID,
         deviceName: 'Personal Music Studio Web',
         platform: 'web',
       }),
     }).catch(() => {});
+  },
+
+  playNext: async () => {
+    const { currentTrack, queue, repeatMode, shuffleEnabled } = get();
+    if (!currentTrack || queue.length === 0) return;
+    if (repeatMode === 'one') {
+      await get().playTrack(currentTrack, queue);
+      return;
+    }
+    if (shuffleEnabled && queue.length > 1) {
+      const pool = queue.filter((t) => t.id !== currentTrack.id);
+      const pick = pool[Math.floor(Math.random() * pool.length)];
+      if (pick) await get().playTrack(pick, queue);
+      return;
+    }
+    const idx = queue.findIndex((t) => t.id === currentTrack.id);
+    const next = queue[idx + 1];
+    if (next) {
+      await get().playTrack(next, queue);
+    } else if (repeatMode === 'all' && queue[0]) {
+      await get().playTrack(queue[0], queue);
+    }
+  },
+
+  playPrev: async () => {
+    const { currentTrack, queue, positionMs } = get();
+    if (!currentTrack) return;
+    if (positionMs > 3500) {
+      get().seekTo(0);
+      return;
+    }
+    const idx = queue.findIndex((t) => t.id === currentTrack.id);
+    const prev = idx > 0 ? queue[idx - 1] : queue[0];
+    if (prev) await get().playTrack(prev, queue);
   },
 
   togglePlay: () => {
@@ -100,6 +157,32 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     set({ positionMs: ms, activeLyricIdx: findActiveLyricIndex(get().lyrics, ms) });
   },
 
+  setVolume: (v) => {
+    get().engine?.setMasterVolume(v);
+    set({ volume: v });
+  },
+
+  cycleRepeatMode: () => {
+    const order: Array<'off' | 'all' | 'one'> = ['off', 'all', 'one'];
+    const next = order[(order.indexOf(get().repeatMode) + 1) % order.length]!;
+    set({ repeatMode: next });
+  },
+
+  toggleShuffle: () => set({ shuffleEnabled: !get().shuffleEnabled }),
+
+  removeFromQueue: (trackId) => set({ queue: get().queue.filter((item) => item.id !== trackId) }),
+
+  reloadCurrentLyrics: async () => {
+    const active = get().currentTrack;
+    if (!active) return;
+    try {
+      const doc = await apiFetch<{ lines: LyricLine[] }>(`/api/v2/tracks/${active.id}/lyrics`);
+      set({ lyrics: doc.lines });
+    } catch {
+      set({ lyrics: [] });
+    }
+  },
+
   setEqGain: (bandIdx, db) => {
     const next = [...get().eqGains];
     next[bandIdx] = db;
@@ -107,5 +190,8 @@ export const usePlayerStore = create<PlayerStoreState>((set, get) => ({
     set({ eqGains: next });
   },
 
-  setCrossfadeSec: (sec) => set({ crossfadeSec: sec }),
+  setCrossfadeSec: (sec) => {
+    localStorage.setItem('pm2.crossfade', String(sec));
+    set({ crossfadeSec: sec });
+  },
 }));

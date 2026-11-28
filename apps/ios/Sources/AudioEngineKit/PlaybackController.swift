@@ -27,6 +27,26 @@ public final class PlaybackController {
     public var libraryTracks: [TrackSummary] = []
     public var searchQuery: String = ""
 
+    // Full Multi-Tab & Auth Session State
+    public var isAuthenticated: Bool = false
+    public var offlineBypassEnabled: Bool = false
+    public var authIsRegisterMode: Bool = false
+    public var authEmailOrUser: String = ""
+    public var authUsername: String = ""
+    public var authPassword: String = ""
+    public var currentUser: UserProfile?
+    public var statusBanner: String?
+
+    public var playlists: [PlaylistSummary] = []
+    public var newPlaylistTitle: String = ""
+    public var mixes: [MixSummary] = []
+    public var mixTrackCount: Int = 6
+    public var mixEnergyFlow: String = "progressive"
+    public var mixUseStems: Bool = true
+    public var externalLinkInput: String = ""
+    public var listeningStats: UserListeningStats?
+    public var downloadedTrackIds: Set<Int> = []
+
     private let player = AVQueuePlayer()
     private let apiClient: MusicAPIClient
     private let offlineAssets: HLSOfflineAssetManager
@@ -121,12 +141,160 @@ public final class PlaybackController {
         guard let current = currentTrack,
               let idx = queue.firstIndex(where: { $0.id == current.id })
         else { return }
+        if shuffleEnabled, queue.count > 1 {
+            if let randomPick = queue.filter({ $0.id != current.id }).randomElement() {
+                await play(track: randomPick)
+                return
+            }
+        }
         let nextIdx = idx + 1
         if nextIdx < queue.count {
             await play(track: queue[nextIdx])
         } else if repeatMode == .all, let first = queue.first {
             await play(track: first)
         }
+    }
+
+    public func skipToPrevious() async {
+        if positionMs > 3_500 {
+            seek(toMs: 0)
+            return
+        }
+        guard let current = currentTrack,
+              let idx = queue.firstIndex(where: { $0.id == current.id }),
+              idx > 0
+        else {
+            seek(toMs: 0)
+            return
+        }
+        await play(track: queue[idx - 1])
+    }
+
+    // MARK: - Auth, Playlists, Mixes & Native HLS Offline Actions
+
+    public func bootstrapSessionAndData() async {
+        await offlineStore.bootstrapFromDisk()
+        if await apiClient.hasSavedSession(), let me = try? await apiClient.getCurrentUser() {
+            currentUser = me
+            isAuthenticated = true
+            await refreshAllTabs()
+            _ = await offlineStore.flushOutbox(using: apiClient)
+        } else {
+            libraryTracks = await offlineStore.searchCachedTracks(query: "")
+            refreshDownloadedIds()
+        }
+    }
+
+    public func submitAuth() async {
+        do {
+            let session: AuthSessionResponse
+            if authIsRegisterMode {
+                session = try await apiClient.register(
+                    email: authEmailOrUser,
+                    username: authUsername.isEmpty ? authEmailOrUser : authUsername,
+                    password: authPassword
+                )
+            } else {
+                session = try await apiClient.login(
+                    emailOrUsername: authEmailOrUser,
+                    password: authPassword,
+                    deviceName: deviceName
+                )
+            }
+            currentUser = session.user
+            isAuthenticated = true
+            statusBanner = nil
+            authPassword = ""
+            await refreshAllTabs()
+        } catch {
+            statusBanner = error.localizedDescription
+        }
+    }
+
+    public func signOut() async {
+        await apiClient.logout()
+        isAuthenticated = false
+        offlineBypassEnabled = false
+        currentUser = nil
+    }
+
+    public func refreshAllTabs() async {
+        if let res = try? await apiClient.listTracks(query: searchQuery.isEmpty ? nil : searchQuery) {
+            await offlineStore.upsertTracks(res.items)
+            libraryTracks = res.items
+        } else {
+            libraryTracks = await offlineStore.searchCachedTracks(query: searchQuery)
+        }
+        if isAuthenticated {
+            playlists = (try? await apiClient.listPlaylists()) ?? playlists
+            mixes = (try? await apiClient.listMixes()) ?? mixes
+            listeningStats = try? await apiClient.getListeningStats()
+            await refreshRemoteHandoffSession()
+        }
+        refreshDownloadedIds()
+    }
+
+    public func toggleFavorite(for track: TrackSummary) async {
+        try? await apiClient.setFavorite(trackId: track.id, isFavorite: !track.isFavorite)
+        await refreshAllTabs()
+    }
+
+    public func toggleOfflineDownload(for track: TrackSummary) async {
+        if offlineAssets.isDownloaded(trackId: track.id) {
+            offlineAssets.removeOfflineDownload(trackId: track.id)
+            downloadedTrackIds.remove(track.id)
+            statusBanner = "Đã xoá bản tải Offline của \(track.title)"
+            return
+        }
+        guard let descriptor = try? await apiClient.getTrackStream(trackId: track.id),
+              let url = URL(string: descriptor.hlsMasterUrl)
+        else { return }
+        offlineAssets.downloadHLSStream(
+            trackId: track.id,
+            title: track.title,
+            hlsMasterURL: url,
+            preferLosslessALAC: true
+        )
+        downloadedTrackIds.insert(track.id)
+        statusBanner = "Đang tải ngầm luồng Apple HLS (.movpkg) cho \(track.title)"
+    }
+
+    public func createPlaylistFromInput() async {
+        let trimmed = newPlaylistTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        _ = try? await apiClient.createPlaylist(title: trimmed)
+        newPlaylistTitle = ""
+        playlists = (try? await apiClient.listPlaylists()) ?? playlists
+    }
+
+    public func createAutoMixFromStudio() async {
+        do {
+            let mix = try await apiClient.createAutoMix(
+                trackCount: mixTrackCount,
+                energyFlow: mixEnergyFlow,
+                useStemSeparation: mixUseStems
+            )
+            statusBanner = "Đang kết xuất ngầm: \(mix.title)"
+            mixes = (try? await apiClient.listMixes()) ?? mixes
+        } catch {
+            statusBanner = "Cần ít nhất 2 bài hát sẵn sàng để phối tự động."
+        }
+    }
+
+    public func captureExternalLinkFromInput() async {
+        let trimmed = externalLinkInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        if let res = try? await apiClient.ingestExternalLink(url: trimmed) {
+            externalLinkInput = ""
+            statusBanner = "Đã xếp hàng thu nạp link \(res.provider ?? "nhạc") (\(res.status))"
+            await refreshAllTabs()
+        }
+    }
+
+    private func refreshDownloadedIds() {
+        downloadedTrackIds = Set(
+            libraryTracks.filter { offlineAssets.isDownloaded(trackId: $0.id) }.map(\.id)
+        )
     }
 
     // MARK: - Cross-Device Handoff (Mac/Web -> iPhone)

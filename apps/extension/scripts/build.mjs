@@ -15,6 +15,7 @@ await build({
     path.join(rootDir, 'src/background.ts'),
     path.join(rootDir, 'src/content.ts'),
     path.join(rootDir, 'src/popup.ts'),
+    path.join(rootDir, 'src/options.ts'),
   ],
   bundle: true,
   format: 'esm',
@@ -23,5 +24,16 @@ await build({
   minify: true,
 });
 
+// Content scripts run in classic page script context on Chrome MV3 unless bundled as IIFE
+await build({
+  entryPoints: [path.join(rootDir, 'src/content.ts')],
+  bundle: true,
+  format: 'iife',
+  target: 'es2022',
+  outfile: path.join(outDir, 'content.js'),
+  allowOverwrite: true,
+  minify: true,
+});
+
 await fs.cp(path.join(rootDir, 'public'), outDir, { recursive: true });
-console.log('[extension] Built Universal Manifest V3 bundle -> apps/extension/dist');
+console.log('[extension] Built complete Universal Manifest V3 bundle -> apps/extension/dist');

@@ -145,6 +145,12 @@ export class DualDeckAudioEngine {
     this.decks[this.activeDeck].el.currentTime = Math.max(0, ms) / 1000;
   }
 
+  setMasterVolume(volume: number): void {
+    const clamped = Math.max(0, Math.min(1, volume));
+    this.decks.A.el.volume = clamped;
+    this.decks.B.el.volume = clamped;
+  }
+
   setEqBandGain(bandIndex: number, gainDb: number): void {
     const node = this.eqFilters[bandIndex];
     if (node) {
