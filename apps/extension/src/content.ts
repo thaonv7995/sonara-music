@@ -63,11 +63,142 @@ const THEME_MAP: Record<string, DockThemeColors> = {
   },
 };
 
-const BAR_ID = 'pm2-floating-dock';
-const MODAL_ID = 'pm2-batch-playlist-modal';
-const TOAST_ID = 'pm2-toast-banner';
+const INLINE_GROUP_ID = 'sonara-inline-actions';
+const FLOATING_DOCK_ID = 'sonara-floating-dock';
+const MODAL_ID = 'sonara-batch-playlist-modal';
+const TOAST_ID = 'sonara-toast-banner';
+
+const SONARA_ICON_SVG =
+  '<svg width="18" height="18" viewBox="0 0 64 64" fill="none" style="flex-shrink:0;border-radius:4px;"><defs><linearGradient id="sb" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FF2E55"/><stop offset="100%" stop-color="#350E36"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#sb)"/><path d="M16 23.5C13.5 28.5 13.5 35.5 16 40.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M48 23.5C50.5 28.5 50.5 35.5 48 40.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M27.5 41.5V22.8L40 20.2V38.2" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M27.5 26.8L40 24.2" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/><ellipse cx="24.5" cy="42.2" rx="4.6" ry="3.6" transform="rotate(-14 24.5 42.2)" fill="#fff"/><ellipse cx="37" cy="39.2" rx="4.6" ry="3.6" transform="rotate(-14 37 39.2)" fill="#fff"/></svg>';
 
 let activeTheme: DockThemeColors = THEME_MAP.obsidian!;
+let mountTimerIds: number[] = [];
+let mountGeneration = 0;
+
+function clearScheduledTimers(): void {
+  for (const id of mountTimerIds) {
+    window.clearTimeout(id);
+  }
+  mountTimerIds = [];
+}
+
+function removeInjectedUI(): void {
+  document.getElementById(INLINE_GROUP_ID)?.remove();
+  document.getElementById(FLOATING_DOCK_ID)?.remove();
+}
+
+function isEligiblePage(): boolean {
+  const host = window.location.hostname;
+  const path = window.location.pathname;
+
+  if (host === 'music.youtube.com') {
+    return path.startsWith('/watch') || path.startsWith('/playlist') || path.startsWith('/browse/');
+  }
+
+  if (host.includes('youtube.com')) {
+    return path.startsWith('/watch') || path.startsWith('/shorts/') || path.startsWith('/playlist');
+  }
+
+  if (host.includes('soundcloud.com')) {
+    const excluded = [
+      '/discover',
+      '/you',
+      '/stream',
+      '/search',
+      '/upload',
+      '/messages',
+      '/settings',
+      '/notifications',
+    ];
+    if (excluded.some((prefix) => path.startsWith(prefix))) return false;
+    const segments = path.split('/').filter(Boolean);
+    return segments.length >= 2;
+  }
+
+  if (host.includes('bandcamp.com')) {
+    return path.includes('/track/') || path.includes('/album/');
+  }
+
+  return false;
+}
+
+function isPlaylistOnlyPage(): boolean {
+  const host = window.location.hostname;
+  const path = window.location.pathname;
+  return host.includes('youtube.com') && path.startsWith('/playlist');
+}
+
+function getCleanPageTitle(): string {
+  const host = window.location.hostname;
+  if (host.includes('youtube.com')) {
+    const h1 =
+      document.querySelector('ytd-watch-metadata h1 yt-formatted-string')?.textContent ||
+      document.querySelector('ytd-watch-metadata h1')?.textContent ||
+      document.querySelector('h1.title yt-formatted-string')?.textContent;
+    if (h1?.trim()) return h1.trim();
+    return document.title
+      .replace(/^\(\d+\)\s*/, '')
+      .replace(/\s*-\s*YouTube(\s+Music)?$/i, '')
+      .trim();
+  }
+
+  if (host.includes('soundcloud.com')) {
+    const ogTitle = document
+      .querySelector<HTMLMetaElement>('meta[property="og:title"]')
+      ?.getAttribute('content');
+    if (ogTitle?.trim()) return ogTitle.trim();
+  }
+
+  return document.title.trim();
+}
+
+function findInlineActionContainer(): {
+  element: HTMLElement;
+  platform: 'youtube' | 'soundcloud';
+} | null {
+  const host = window.location.hostname;
+  const path = window.location.pathname;
+
+  // YouTube regular Watch page inline bar (right next to Like / Share / Save)
+  if (host.includes('youtube.com') && host !== 'music.youtube.com' && path.startsWith('/watch')) {
+    const selectors = [
+      'ytd-watch-metadata #top-level-buttons-computed',
+      'ytd-watch-metadata #actions #top-level-buttons-computed',
+      'ytd-watch-metadata #actions-inner #top-level-buttons-computed',
+      '#top-level-buttons-computed',
+      'ytd-watch-metadata #actions-inner',
+      'ytd-watch-metadata #actions',
+    ];
+    for (const selector of selectors) {
+      const nodes = document.querySelectorAll<HTMLElement>(selector);
+      for (const el of nodes) {
+        if (el.offsetParent !== null && el.getBoundingClientRect().width > 0) {
+          return { element: el, platform: 'youtube' };
+        }
+      }
+    }
+    return null;
+  }
+
+  // SoundCloud track / set engagement bar
+  if (host.includes('soundcloud.com')) {
+    const selectors = [
+      '.listenEngagement .soundActions .sc-button-group',
+      '.soundActions .sc-button-group',
+      '.soundActions',
+      '.listenEngagement__actions',
+    ];
+    for (const selector of selectors) {
+      const el = document.querySelector<HTMLElement>(selector);
+      if (el && el.offsetParent !== null) {
+        return { element: el, platform: 'soundcloud' };
+      }
+    }
+    return null;
+  }
+
+  return null;
+}
 
 function showToast(message: string, tone: 'success' | 'error' | 'info' = 'info'): void {
   document.getElementById(TOAST_ID)?.remove();
@@ -251,52 +382,81 @@ function openBatchModal(items: PlaylistCandidate[]): void {
   });
 }
 
-function mountOrRefreshDock(): void {
-  document.getElementById(BAR_ID)?.remove();
+function buildActionButtons(mode: 'youtube' | 'soundcloud' | 'floating'): {
+  wrapper: HTMLDivElement;
+  mainBtn: HTMLButtonElement | null;
+} {
+  const wrapper = document.createElement('div');
+  wrapper.id = mode === 'floating' ? FLOATING_DOCK_ID : INLINE_GROUP_ID;
 
-  const dock = document.createElement('div');
-  dock.id = BAR_ID;
-  Object.assign(dock.style, {
-    position: 'fixed',
-    right: '20px',
-    bottom: '20px',
-    zIndex: '2147483646',
-    display: 'flex',
-    alignItems: 'center',
-    gap: '8px',
-    fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
-  });
+  if (mode === 'floating') {
+    Object.assign(wrapper.style, {
+      position: 'fixed',
+      right: '20px',
+      bottom: '20px',
+      zIndex: '2147483646',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '8px',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    });
+  } else {
+    Object.assign(wrapper.style, {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '8px',
+      marginLeft: '8px',
+      flexShrink: '0',
+      fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+    });
+  }
 
-  const makePill = (primary = false): HTMLButtonElement => {
-    const btn = document.createElement('button');
+  const heightPx = mode === 'youtube' ? '36px' : mode === 'soundcloud' ? '32px' : '38px';
+  const radiusPx = mode === 'soundcloud' ? '16px' : '18px';
+  const fontSizePx = mode === 'soundcloud' ? '12px' : '13px';
+
+  const styleButton = (btn: HTMLButtonElement, primary = false) => {
     Object.assign(btn.style, {
       display: 'inline-flex',
       alignItems: 'center',
-      gap: '6px',
-      padding: '9px 15px',
-      borderRadius: '9999px',
+      gap: '7px',
+      height: heightPx,
+      padding: '0 14px',
+      borderRadius: radiusPx,
       border: `1px solid ${primary ? activeTheme.accent : activeTheme.border}`,
       background: primary ? activeTheme.accent : activeTheme.surface,
-      backdropFilter: 'blur(18px)',
+      backdropFilter: mode === 'floating' ? 'blur(18px)' : 'none',
       color: primary ? activeTheme.accentContrast : activeTheme.text,
-      fontSize: '12.5px',
+      fontSize: fontSizePx,
       fontWeight: '600',
+      lineHeight: '1',
+      whiteSpace: 'nowrap',
       cursor: 'pointer',
-      boxShadow: '0 10px 26px rgba(0,0,0,0.35)',
+      boxShadow: mode === 'floating' ? '0 10px 26px rgba(0,0,0,0.35)' : 'none',
+      transition: 'transform 0.14s ease, opacity 0.14s ease, border-color 0.2s ease',
     });
-    return btn;
+    btn.addEventListener('mouseenter', () => {
+      btn.style.opacity = '0.9';
+    });
+    btn.addEventListener('mouseleave', () => {
+      btn.style.opacity = '1';
+    });
   };
 
-  const SONARA_ICON_SVG =
-    '<svg width="17" height="17" viewBox="0 0 64 64" fill="none" style="flex-shrink:0;border-radius:4px;"><defs><linearGradient id="sb" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#FF2E55"/><stop offset="100%" stop-color="#350E36"/></linearGradient></defs><rect width="64" height="64" rx="15" fill="url(#sb)"/><path d="M16 23.5C13.5 28.5 13.5 35.5 16 40.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M48 23.5C50.5 28.5 50.5 35.5 48 40.5" stroke="#fff" stroke-width="3" stroke-linecap="round"/><path d="M27.5 41.5V22.8L40 20.2V38.2" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M27.5 26.8L40 24.2" stroke="#fff" stroke-width="4.6" stroke-linecap="round"/><ellipse cx="24.5" cy="42.2" rx="4.6" ry="3.6" transform="rotate(-14 24.5 42.2)" fill="#fff"/><ellipse cx="37" cy="39.2" rx="4.6" ry="3.6" transform="rotate(-14 37 39.2)" fill="#fff"/></svg>';
+  if (isPlaylistOnlyPage()) {
+    return { wrapper, mainBtn: null };
+  }
+
+  const mainBtn = document.createElement('button');
+  mainBtn.type = 'button';
+  styleButton(mainBtn, false);
 
   const setMainLabel = (text: string) => {
     mainBtn.innerHTML = `${SONARA_ICON_SVG}<span>${text}</span>`;
   };
 
-  const mainBtn = makePill(false);
-  setMainLabel('Đang kiểm tra...');
-  dock.appendChild(mainBtn);
+  setMainLabel('Sonara...');
+  wrapper.appendChild(mainBtn);
 
   chrome.runtime.sendMessage(
     { type: 'PM2_CHECK_DUPLICATE', url: window.location.href },
@@ -321,10 +481,18 @@ function mountOrRefreshDock(): void {
   );
 
   mainBtn.addEventListener('click', () => {
+    if (mainBtn.dataset.loading === '1') return;
+    mainBtn.dataset.loading = '1';
     setMainLabel('Đang lưu...');
+
     chrome.runtime.sendMessage(
-      { type: 'PM2_CAPTURE_URL', url: window.location.href, title: document.title },
+      {
+        type: 'PM2_CAPTURE_URL',
+        url: window.location.href,
+        title: getCleanPageTitle(),
+      },
       (resp: { ok?: boolean; error?: string; data?: { status?: string } }) => {
+        delete mainBtn.dataset.loading;
         if (resp?.ok) {
           setMainLabel('Đã lưu vào Sonara');
           mainBtn.style.borderColor = '#10b981';
@@ -343,32 +511,126 @@ function mountOrRefreshDock(): void {
     );
   });
 
-  setTimeout(() => {
-    const playlistItems = detectPlaylistItemsOnPage();
-    if (playlistItems.length > 1) {
-      const batchBtn = makePill(true);
-      batchBtn.textContent = `Lưu Playlist (${playlistItems.length})`;
-      batchBtn.addEventListener('click', () => openBatchModal(playlistItems));
-      dock.prepend(batchBtn);
-    }
-  }, 1200);
+  return { wrapper, mainBtn };
+}
 
-  document.body.appendChild(dock);
+function attachPlaylistButtonIfAvailable(
+  wrapper: HTMLDivElement,
+  mode: 'youtube' | 'soundcloud' | 'floating',
+  generation: number,
+): void {
+  const timerId = window.setTimeout(() => {
+    if (generation !== mountGeneration || !wrapper.isConnected) return;
+    const playlistItems = detectPlaylistItemsOnPage();
+    if (playlistItems.length <= 1) return;
+    if (wrapper.querySelector('[data-sonara-batch="1"]')) return;
+
+    const batchBtn = document.createElement('button');
+    batchBtn.type = 'button';
+    batchBtn.dataset.sonaraBatch = '1';
+    const heightPx = mode === 'youtube' ? '36px' : mode === 'soundcloud' ? '32px' : '38px';
+    const radiusPx = mode === 'soundcloud' ? '16px' : '18px';
+    Object.assign(batchBtn.style, {
+      display: 'inline-flex',
+      alignItems: 'center',
+      gap: '6px',
+      height: heightPx,
+      padding: '0 14px',
+      borderRadius: radiusPx,
+      border: `1px solid ${activeTheme.accent}`,
+      background: activeTheme.accent,
+      color: activeTheme.accentContrast,
+      fontSize: mode === 'soundcloud' ? '12px' : '13px',
+      fontWeight: '700',
+      lineHeight: '1',
+      whiteSpace: 'nowrap',
+      cursor: 'pointer',
+      boxShadow: mode === 'floating' ? '0 10px 26px rgba(0,0,0,0.35)' : 'none',
+    });
+    batchBtn.textContent = `Lưu Playlist (${playlistItems.length})`;
+    batchBtn.addEventListener('click', () => openBatchModal(playlistItems));
+    wrapper.appendChild(batchBtn);
+  }, 1100);
+  mountTimerIds.push(timerId);
+}
+
+function mountSonaraActions(): void {
+  mountGeneration += 1;
+  const gen = mountGeneration;
+  clearScheduledTimers();
+  removeInjectedUI();
+
+  if (!isEligiblePage()) {
+    return;
+  }
+
+  const host = window.location.hostname;
+  const path = window.location.pathname;
+  const prefersInline =
+    (host.includes('youtube.com') && host !== 'music.youtube.com' && path.startsWith('/watch')) ||
+    host.includes('soundcloud.com');
+
+  const mountFloating = () => {
+    if (gen !== mountGeneration || document.getElementById(INLINE_GROUP_ID)) return;
+    removeInjectedUI();
+    const { wrapper } = buildActionButtons('floating');
+    document.body.appendChild(wrapper);
+    attachPlaylistButtonIfAvailable(wrapper, 'floating', gen);
+  };
+
+  if (!prefersInline) {
+    mountFloating();
+    return;
+  }
+
+  // Try injecting inline into YouTube / SoundCloud native action bar as Polymer/React DOM hydrates
+  let attempts = 0;
+  const maxAttempts = 16;
+
+  const tryInline = () => {
+    if (gen !== mountGeneration) return;
+    const target = findInlineActionContainer();
+    if (target) {
+      removeInjectedUI();
+      const { wrapper } = buildActionButtons(target.platform);
+      target.element.appendChild(wrapper);
+      attachPlaylistButtonIfAvailable(wrapper, target.platform, gen);
+      return;
+    }
+
+    attempts += 1;
+    if (attempts < maxAttempts) {
+      const id = window.setTimeout(tryInline, 350);
+      mountTimerIds.push(id);
+    } else {
+      // Fallback to floating pill only if platform changed DOM selectors completely
+      mountFloating();
+    }
+  };
+
+  tryInline();
 }
 
 if (typeof document !== 'undefined') {
   let currentHref = window.location.href;
-  mountOrRefreshDock();
+  mountSonaraActions();
 
   window.addEventListener('yt-navigate-finish', () => {
     currentHref = window.location.href;
-    mountOrRefreshDock();
+    mountSonaraActions();
+  });
+
+  window.addEventListener('popstate', () => {
+    if (window.location.href !== currentHref) {
+      currentHref = window.location.href;
+      mountSonaraActions();
+    }
   });
 
   setInterval(() => {
     if (window.location.href !== currentHref) {
       currentHref = window.location.href;
-      mountOrRefreshDock();
+      mountSonaraActions();
     }
-  }, 1500);
+  }, 1200);
 }
