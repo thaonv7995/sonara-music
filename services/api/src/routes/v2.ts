@@ -86,11 +86,6 @@ function isIpOrLoopbackHost(host: string): boolean {
   return bare === 'localhost' || /^(\d{1,3}\.){3}\d{1,3}$/.test(bare) || bare === '::1';
 }
 
-function isIpOrLoopbackHost(host: string): boolean {
-  const bare = host.replace(/^\[|\]$/g, '').replace(/:\d+$/, '').toLowerCase();
-  return bare === 'localhost' || /^(\d{1,3}\.){3}\d{1,3}$/.test(bare) || bare === '::1';
-}
-
 /**
  * Resolves the external origin (`https://music.example.com` or `http://<ip>:22795`)
  * that the caller actually reached, honoring upstream reverse proxies (Nginx, Cloudflare,

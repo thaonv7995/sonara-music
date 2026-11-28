@@ -8,6 +8,12 @@ import OfflineStoreKit
 import UIKit
 #endif
 
+public enum AuthBootState: Sendable, Equatable {
+    case checking
+    case authenticated
+    case unauthenticated
+}
+
 /// Pure Native iOS 18 Playback Engine (`@Observable` + `@MainActor`)
 /// Integrates `AVQueuePlayer`, native offline HLS downloads, automatic loudness matching,
 /// Lock Screen / Dynamic Island `MPNowPlayingInfoCenter`, and Cross-Device Continue Listening.
@@ -33,6 +39,7 @@ public final class PlaybackController {
 
     // Session, Theme & Library Navigation State
     public var selectedThemeId: String = UserDefaults.standard.string(forKey: "pm_app_theme") ?? "obsidian"
+    public var authState: AuthBootState = .checking
     public var isAuthenticated: Bool = false
     public var offlineBypassEnabled: Bool = false
     public var showServerUrlEditor: Bool = false
@@ -76,6 +83,21 @@ public final class PlaybackController {
         self.offlineStore = offlineStore
         self.deviceId = deviceId
         self.deviceName = deviceName
+
+        // Resolve Keychain session synchronously on frame 0 so already signed-in users
+        // land directly on the library shell with zero login-screen flash.
+        if KeychainTokenVault.hasStoredSessionSync() {
+            self.isAuthenticated = true
+            self.authState = .authenticated
+            if let data = UserDefaults.standard.data(forKey: "pm_cached_user_profile"),
+               let cached = try? JSONDecoder().decode(UserProfile.self, from: data)
+            {
+                self.currentUser = cached
+            }
+        } else {
+            self.isAuthenticated = false
+            self.authState = .checking
+        }
 
         configureAppleAudioSession()
         configureRemoteTransportCommands()
@@ -198,14 +220,40 @@ public final class PlaybackController {
             serverUrlInput = await apiClient.baseURL.absoluteString
         }
         await offlineStore.bootstrapFromDisk()
-        if await apiClient.hasSavedSession(), let me = try? await apiClient.getCurrentUser() {
+        let cachedTracks = await offlineStore.searchCachedTracks(query: "")
+        if libraryTracks.isEmpty && !cachedTracks.isEmpty {
+            libraryTracks = cachedTracks
+        }
+        refreshDownloadedIds()
+
+        guard await apiClient.hasSavedSession() else {
+            isAuthenticated = false
+            authState = .unauthenticated
+            return
+        }
+
+        // Optimistically enter the app immediately while validating session in the background
+        isAuthenticated = true
+        authState = .authenticated
+
+        do {
+            let me = try await apiClient.getCurrentUser()
             currentUser = me
-            isAuthenticated = true
+            cacheUserProfile(me)
             await refreshAllTabs()
             _ = await offlineStore.flushOutbox(using: apiClient)
-        } else {
-            libraryTracks = await offlineStore.searchCachedTracks(query: "")
-            refreshDownloadedIds()
+        } catch MusicAPIError.unauthorized {
+            await apiClient.logout()
+            clearCachedUserProfile()
+            currentUser = nil
+            isAuthenticated = false
+            authState = .unauthenticated
+            statusBanner = "Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại."
+        } catch {
+            // Transient network/server issue: keep user signed in and let them play cached/offline tracks
+            if !cachedTracks.isEmpty {
+                statusBanner = "Đang ở chế độ ngoại tuyến — hiển thị thư viện đã lưu."
+            }
         }
     }
 
@@ -222,7 +270,9 @@ public final class PlaybackController {
                 deviceName: deviceName
             )
             currentUser = session.user
+            cacheUserProfile(session.user)
             isAuthenticated = true
+            authState = .authenticated
             statusBanner = nil
             authPassword = ""
             await refreshAllTabs()
@@ -291,9 +341,21 @@ public final class PlaybackController {
 
     public func signOut() async {
         await apiClient.logout()
+        clearCachedUserProfile()
         isAuthenticated = false
+        authState = .unauthenticated
         offlineBypassEnabled = false
         currentUser = nil
+    }
+
+    private func cacheUserProfile(_ profile: UserProfile) {
+        if let data = try? JSONEncoder().encode(profile) {
+            UserDefaults.standard.set(data, forKey: "pm_cached_user_profile")
+        }
+    }
+
+    private func clearCachedUserProfile() {
+        UserDefaults.standard.removeObject(forKey: "pm_cached_user_profile")
     }
 
     public func refreshAllTabs() async {

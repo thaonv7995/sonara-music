@@ -23,17 +23,41 @@ public struct PersonalMusicRootView: View {
     }
 
     public var body: some View {
-        Group {
-            if !player.isAuthenticated && !player.offlineBypassEnabled {
-                authGateScreen
-            } else {
+        ZStack {
+            if player.authState == .authenticated || player.offlineBypassEnabled {
                 mainFourTabShell
+                    .transition(.opacity)
+            } else if player.authState == .checking {
+                launchSplashScreen
+                    .transition(.opacity)
+            } else {
+                authGateScreen
+                    .transition(.opacity)
             }
         }
+        .animation(.easeInOut(duration: 0.24), value: player.authState)
+        .animation(.easeInOut(duration: 0.24), value: player.offlineBypassEnabled)
         .tint(theme.accentColor)
         .preferredColorScheme(theme.colorScheme)
         .task {
             await player.bootstrapSessionAndData()
+        }
+    }
+
+    // MARK: - Zero-Flash Branded Launch Splash
+
+    private var launchSplashScreen: some View {
+        ZStack {
+            ThemeMeshBackground(theme: theme, accentSeed: 4)
+            VStack(spacing: 16) {
+                SonaraBrandMark(theme: theme, size: 78)
+                Text("Sonara")
+                    .font(.title2.bold())
+                    .foregroundStyle(.white)
+                ProgressView()
+                    .tint(theme.accentColor)
+                    .padding(.top, 4)
+            }
         }
     }
 
