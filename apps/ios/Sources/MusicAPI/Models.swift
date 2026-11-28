@@ -104,7 +104,7 @@ public struct TrackSummary: Codable, Sendable, Identifiable, Equatable, Hashable
     public let id: Int
     public let ownerId: Int
     public let visibility: ResourceVisibility
-    public let title: String
+    public var title: String
     public let artists: [ArtistRef]
     public let album: AlbumRef?
     public let genres: [String]

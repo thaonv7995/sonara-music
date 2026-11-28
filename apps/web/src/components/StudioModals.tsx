@@ -1,6 +1,6 @@
-import { ArrowRight, Music2, Search, Trash2, X } from 'lucide-react';
+import { ArrowRight, Music2, Pencil, Search, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
-import { type WebTrackItem, apiFetch } from '../api/client.js';
+import { type WebTrackItem, apiFetch, resolveSameOriginMediaUrl } from '../api/client.js';
 import { formatDurationMs, getArtworkGradient } from '../themes.js';
 
 export type NavSection = 'home' | 'library' | 'playlists' | 'add' | 'settings';
@@ -132,10 +132,19 @@ export function CommandPaletteModal({
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <div
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
+                        className="relative flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-lg text-white"
                         style={{ background: getArtworkGradient(t.id) }}
                       >
-                        <Music2 className="h-4 w-4 opacity-90" />
+                        {t.artworkUrl ? (
+                          <img
+                            src={resolveSameOriginMediaUrl(t.artworkUrl)}
+                            alt={t.title}
+                            className="h-full w-full object-cover"
+                            loading="lazy"
+                          />
+                        ) : (
+                          <Music2 className="h-4 w-4 opacity-90" />
+                        )}
                       </div>
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium">{t.title}</p>
@@ -359,6 +368,108 @@ export function DeleteTrackConfirmModal({
             {deleting ? 'Đang xoá...' : 'Xoá vĩnh viễn'}
           </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+export function EditTrackModal({
+  track,
+  onClose,
+  onSave,
+}: {
+  track: WebTrackItem;
+  onClose: () => void;
+  onSave: (newTitle: string) => Promise<void>;
+}) {
+  const [title, setTitle] = useState(track.title);
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    setSaving(true);
+    try {
+      await onSave(trimmed);
+      onClose();
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-md"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !saving) onClose();
+      }}
+    >
+      <div
+        className="w-full max-w-md rounded-2xl border p-6 shadow-2xl"
+        style={{
+          backgroundColor: 'var(--bg-surface)',
+          borderColor: 'var(--border-strong)',
+          color: 'var(--text-primary)',
+        }}
+      >
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <Pencil className="h-4 w-4" style={{ color: 'var(--accent)' }} />
+            <h3 className="text-base font-bold">Đổi tên bài hát</h3>
+          </div>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onClose}
+            className="rounded-lg p-1.5 text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          <input
+            type="text"
+            required
+            maxLength={255}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="Nhập tiêu đề mới..."
+            className="w-full rounded-xl border px-3.5 py-2.5 text-sm outline-none transition focus:border-[var(--accent)]"
+            style={{
+              backgroundColor: 'var(--bg-canvas)',
+              borderColor: 'var(--border-subtle)',
+              color: 'var(--text-primary)',
+            }}
+          />
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onClose}
+              className="rounded-xl border px-4 py-2 text-xs font-medium transition hover:bg-[var(--bg-hover)] disabled:opacity-50"
+              style={{ borderColor: 'var(--border-subtle)' }}
+            >
+              Huỷ
+            </button>
+            <button
+              type="submit"
+              disabled={saving || !title.trim()}
+              className="rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--accent)',
+                color: 'var(--accent-contrast)',
+              }}
+            >
+              {saving ? 'Đang lưu...' : 'Lưu tiêu đề'}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

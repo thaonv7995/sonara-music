@@ -1,19 +1,25 @@
 import SwiftUI
 
 /// iOS 18 Native 3x3 Animated `MeshGradient` Ambient Backdrop synced with the active `AppTheme`.
+/// Automatically pauses GPU animation when the app enters background or Low Power Mode.
 public struct ThemeMeshBackground: View {
     public var theme: AppTheme
     public var accentSeed: Int
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(theme: AppTheme = .obsidian, accentSeed: Int = 1) {
         self.theme = theme
         self.accentSeed = accentSeed
     }
 
+    private var shouldPauseAnimation: Bool {
+        scenePhase != .active || ProcessInfo.processInfo.isLowPowerModeEnabled
+    }
+
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 20.0, paused: shouldPauseAnimation)) { timeline in
             let t = timeline.date.timeIntervalSinceReferenceDate
-            let drift = Float(sin(t * 0.4) * 0.07)
+            let drift: Float = shouldPauseAnimation ? 0 : Float(sin(t * 0.4) * 0.07)
 
             MeshGradient(
                 width: 3,

@@ -2,6 +2,7 @@ import AudioEngineKit
 import MusicAPI
 import OfflineStoreKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 public struct PersonalMusicRootView: View {
     @Bindable private var player: PlaybackController
@@ -20,6 +21,10 @@ public struct PersonalMusicRootView: View {
 
     private var theme: AppTheme {
         AppTheme.from(id: player.selectedThemeId)
+    }
+
+    private var miniPlayerBottomClearance: CGFloat {
+        player.currentTrack != nil ? 86 : 12
     }
 
     public var body: some View {
@@ -244,7 +249,12 @@ public struct PersonalMusicRootView: View {
                                                 Task { await player.play(track: fav, in: favoriteTracks) }
                                             } label: {
                                                 VStack(alignment: .leading, spacing: 6) {
-                                                    TrackArtworkThumb(seed: fav.id, size: 112, cornerRadius: 16)
+                                                    TrackArtworkThumb(
+                                                        seed: fav.id,
+                                                        artworkURL: fav.artworkUrl,
+                                                        size: 112,
+                                                        cornerRadius: 16
+                                                    )
                                                     Text(fav.title)
                                                         .font(.caption.weight(.semibold))
                                                         .foregroundStyle(.primary)
@@ -265,7 +275,7 @@ public struct PersonalMusicRootView: View {
                             }
                         }
 
-                        Section("Mới thêm gần đây (\(player.libraryTracks.count))") {
+                        Section("Mới thêm gần đây (\(max(player.totalTrackCount, player.libraryTracks.count)))") {
                             if player.libraryTracks.isEmpty {
                                 Text("Chưa có bài hát nào. Bạn có thể thêm nhạc ở tab Thư viện.")
                                     .font(.caption)
@@ -273,14 +283,34 @@ public struct PersonalMusicRootView: View {
                             } else {
                                 ForEach(player.libraryTracks) { track in
                                     trackRow(track, in: player.libraryTracks)
+                                        .onAppear {
+                                            if track.id == player.libraryTracks.last?.id, player.hasMoreTracks {
+                                                Task { await player.loadMoreTracks() }
+                                            }
+                                        }
+                                }
+                                if player.hasMoreTracks {
+                                    HStack {
+                                        Spacer()
+                                        if player.isLoadingMore {
+                                            ProgressView()
+                                        } else {
+                                            Button("Tải thêm bài hát") {
+                                                Task { await player.loadMoreTracks() }
+                                            }
+                                            .font(.caption.weight(.semibold))
+                                        }
+                                        Spacer()
+                                    }
                                 }
                             }
                         }
                     }
+                    .safeAreaPadding(.bottom, miniPlayerBottomClearance)
                     .navigationTitle(vietnameseTimeGreeting())
                     .searchable(text: $player.searchQuery, prompt: "Tìm bài hát, nghệ sĩ...")
                     .onChange(of: player.searchQuery) { _, _ in
-                        Task { await player.refreshAllTabs() }
+                        player.scheduleSearchRefresh()
                     }
                     .refreshable {
                         await player.refreshAllTabs()
@@ -317,6 +347,7 @@ public struct PersonalMusicRootView: View {
                                         HStack(spacing: 12) {
                                             TrackArtworkThumb(
                                                 seed: pl.id + 11,
+                                                artworkURL: pl.coverUrl,
                                                 size: 46,
                                                 cornerRadius: 10,
                                                 iconName: "music.note.list"
@@ -330,10 +361,18 @@ public struct PersonalMusicRootView: View {
                                             }
                                         }
                                     }
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(role: .destructive) {
+                                            Task { await player.deletePlaylist(pl) }
+                                        } label: {
+                                            Label("Xoá", systemImage: "trash")
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+                    .safeAreaPadding(.bottom, miniPlayerBottomClearance)
                     .navigationTitle("Playlist")
                     .refreshable {
                         await player.refreshAllTabs()
@@ -343,10 +382,10 @@ public struct PersonalMusicRootView: View {
                     Label("Playlist", systemImage: "music.note.list")
                 }
 
-                // TAB 3: THƯ VIỆN & THÊM NHẠC
+                // TAB 3: THƯ VIỆN & THÊM NHẠC (LINK + TỆP TỪ IPHONE)
                 NavigationStack {
                     List {
-                        Section("Lưu bài hát từ liên kết") {
+                        Section("Thêm nhạc vào thư viện") {
                             HStack(spacing: 10) {
                                 TextField(
                                     "Dán link YouTube, SoundCloud, Bandcamp...",
@@ -363,6 +402,27 @@ public struct PersonalMusicRootView: View {
                                 .buttonStyle(.borderedProminent)
                                 .tint(theme.accentColor)
                             }
+
+                            Button {
+                                player.isFileImporterPresented = true
+                            } label: {
+                                HStack(spacing: 10) {
+                                    if player.isUploadingFile {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                    } else {
+                                        Image(systemName: "square.and.arrow.up")
+                                            .foregroundStyle(theme.accentColor)
+                                    }
+                                    Text(
+                                        player.isUploadingFile
+                                            ? "Đang tải tệp nhạc lên..."
+                                            : "Chọn tệp nhạc từ iPhone (.flac, .mp3, .m4a, .wav)"
+                                    )
+                                    .font(.subheadline.weight(.medium))
+                                }
+                            }
+                            .disabled(player.isUploadingFile)
                         }
 
                         Section {
@@ -387,10 +447,19 @@ public struct PersonalMusicRootView: View {
                             } else {
                                 ForEach(displayedTracks) { track in
                                     trackRow(track, in: displayedTracks)
+                                        .onAppear {
+                                            if player.libraryFilterMode == 0,
+                                               track.id == displayedTracks.last?.id,
+                                               player.hasMoreTracks
+                                            {
+                                                Task { await player.loadMoreTracks() }
+                                            }
+                                        }
                                 }
                             }
                         }
                     }
+                    .safeAreaPadding(.bottom, miniPlayerBottomClearance)
                     .navigationTitle("Thư viện")
                     .refreshable {
                         await player.refreshAllTabs()
@@ -400,7 +469,7 @@ public struct PersonalMusicRootView: View {
                     Label("Thư viện", systemImage: "square.stack.fill")
                 }
 
-                // TAB 4: CÀI ĐẶT (HỒ SƠ, CHỦ ĐỀ, THỐNG KÊ, MÁY CHỦ)
+                // TAB 4: CÀI ĐẶT (HỒ SƠ, CHỦ ĐỀ, THỐNG KÊ, ĐỔI MẬT KHẨU, MÁY CHỦ)
                 NavigationStack {
                     List {
                         if let user = player.currentUser {
@@ -520,6 +589,7 @@ public struct PersonalMusicRootView: View {
                             }
                         }
                     }
+                    .safeAreaPadding(.bottom, miniPlayerBottomClearance)
                     .navigationTitle("Cài đặt")
                 }
                 .tabItem {
@@ -527,18 +597,21 @@ public struct PersonalMusicRootView: View {
                 }
             }
 
-            // Sleek Floating Mini-Player Bar with Live Animated Audio Wave
+            // Sleek Floating Mini-Player Bar with Real Artwork & Live Animated Audio Wave
             if let active = player.currentTrack {
                 Button {
                     player.isPlayerSheetPresented = true
                 } label: {
                     VStack(spacing: 0) {
                         HStack(spacing: 12) {
-                            ZStack {
-                                TrackArtworkThumb(seed: active.id, size: 42, cornerRadius: 10)
-                                    .scaleEffect(player.isPlaying ? 1.0 : 0.95)
-                                    .animation(.spring(response: 0.4, dampingFraction: 0.72), value: player.isPlaying)
-                            }
+                            TrackArtworkThumb(
+                                seed: active.id,
+                                artworkURL: active.artworkUrl,
+                                size: 42,
+                                cornerRadius: 10
+                            )
+                            .scaleEffect(player.isPlaying ? 1.0 : 0.95)
+                            .animation(.spring(response: 0.4, dampingFraction: 0.72), value: player.isPlaying)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(active.title)
@@ -582,7 +655,6 @@ public struct PersonalMusicRootView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 9)
 
-                        // Subtle playback progress hairline
                         GeometryReader { geo in
                             let ratio = player.durationMs > 0
                                 ? min(1.0, max(0.0, Double(player.positionMs) / Double(player.durationMs)))
@@ -619,6 +691,15 @@ public struct PersonalMusicRootView: View {
         .sheet(isPresented: $player.isPlayerSheetPresented) {
             NowPlayingFullSheet(player: player)
         }
+        .fileImporter(
+            isPresented: $player.isFileImporterPresented,
+            allowedContentTypes: [.audio],
+            allowsMultipleSelection: false
+        ) { result in
+            if case let .success(urls) = result, let fileURL = urls.first {
+                Task { await player.uploadLocalAudioFile(from: fileURL) }
+            }
+        }
         .alert(
             "Xoá bài hát khỏi thư viện?",
             isPresented: Binding(
@@ -637,6 +718,23 @@ public struct PersonalMusicRootView: View {
             }
         } message: { target in
             Text("Bài hát \"\(target.title)\" sẽ bị xoá vĩnh viễn khỏi thư viện và bản tải ngoại tuyến.")
+        }
+        .alert(
+            "Đổi tên bài hát",
+            isPresented: Binding(
+                get: { player.pendingRenameTrack != nil },
+                set: { if !$0 { player.pendingRenameTrack = nil } }
+            )
+        ) {
+            TextField("Tiêu đề mới", text: $player.renameTrackTitleInput)
+            Button("Huỷ", role: .cancel) {
+                player.pendingRenameTrack = nil
+            }
+            Button("Lưu") {
+                Task { await player.confirmRenameTrack() }
+            }
+        } message: {
+            Text("Nhập tên mới cho bài hát.")
         }
     }
 
@@ -661,6 +759,7 @@ public struct PersonalMusicRootView: View {
                 VStack(spacing: 14) {
                     TrackArtworkThumb(
                         seed: summary.id + 11,
+                        artworkURL: tracks.first?.artworkUrl ?? summary.coverUrl,
                         size: 160,
                         cornerRadius: 22,
                         iconName: "music.note.list"
@@ -695,39 +794,62 @@ public struct PersonalMusicRootView: View {
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(tracks) { track in
-                        trackRow(track, in: tracks)
+                        trackRow(track, in: tracks, insidePlaylistId: summary.id)
                     }
                 }
             }
         }
+        .safeAreaPadding(.bottom, miniPlayerBottomClearance)
         .navigationTitle(summary.title)
         .task {
             await player.loadPlaylistDetail(summary.id)
         }
     }
 
-    private func trackRow(_ track: TrackSummary, in queue: [TrackSummary]) -> some View {
+    private func trackRow(
+        _ track: TrackSummary,
+        in queue: [TrackSummary],
+        insidePlaylistId: Int? = nil
+    ) -> some View {
         let isCurrent = player.currentTrack?.id == track.id
+        let isReady = track.status == "ready" || player.downloadedTrackIds.contains(track.id)
+        let downloadPct = player.downloadingProgress[track.id]
+
         return Button {
             Task { await player.play(track: track, in: queue) }
         } label: {
             HStack(spacing: 12) {
-                TrackArtworkThumb(seed: track.id, size: 46, cornerRadius: 10)
+                TrackArtworkThumb(
+                    seed: track.id,
+                    artworkURL: track.artworkUrl,
+                    size: 46,
+                    cornerRadius: 10
+                )
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text(track.title)
                         .font(.body.weight(isCurrent ? .bold : .medium))
                         .foregroundStyle(isCurrent ? theme.accentColor : .primary)
                         .lineLimit(1)
-                    Text(track.artistSubtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(track.artistSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        if !isReady {
+                            Text("· Đang xử lý")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(theme.accentColor)
+                        }
+                    }
                 }
 
                 Spacer()
 
-                if isCurrent {
+                if !isReady {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if isCurrent {
                     LiveAudioWaveView(
                         isPlaying: player.isPlaying,
                         color: theme.accentColor,
@@ -737,17 +859,24 @@ public struct PersonalMusicRootView: View {
                         spacing: 2.0
                     )
                 }
+
                 if track.isFavorite {
                     Image(systemName: "heart.fill")
                         .font(.caption2)
                         .foregroundStyle(theme.accentColor)
                 }
-                if player.downloadedTrackIds.contains(track.id) {
+
+                if let pct = downloadPct {
+                    Text("\(Int(pct * 100))%")
+                        .font(.caption2.monospacedDigit().weight(.semibold))
+                        .foregroundStyle(theme.accentColor)
+                } else if player.downloadedTrackIds.contains(track.id) {
                     Image(systemName: "arrow.down.circle.fill")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
+            .opacity(isReady ? 1.0 : 0.65)
         }
         .foregroundStyle(.primary)
         .contextMenu {
@@ -760,17 +889,33 @@ public struct PersonalMusicRootView: View {
                 )
             }
 
+            if isReady {
+                Button {
+                    Task { await player.playSimilarRadio(for: track) }
+                } label: {
+                    Label("Phát nhạc tương tự", systemImage: "dot.radiowaves.left.and.right")
+                }
+
+                Button {
+                    Task { await player.toggleOfflineDownload(for: track) }
+                } label: {
+                    Label(
+                        downloadPct != nil
+                            ? "Huỷ tải ngoại tuyến"
+                            : player.downloadedTrackIds.contains(track.id)
+                                ? "Xoá bản tải về"
+                                : "Tải về nghe ngoại tuyến",
+                        systemImage: player.downloadedTrackIds.contains(track.id)
+                            ? "trash"
+                            : "arrow.down.circle"
+                    )
+                }
+            }
+
             Button {
-                Task { await player.toggleOfflineDownload(for: track) }
+                player.beginRenameTrack(track)
             } label: {
-                Label(
-                    player.downloadedTrackIds.contains(track.id)
-                        ? "Xoá bản tải về"
-                        : "Tải về nghe ngoại tuyến",
-                    systemImage: player.downloadedTrackIds.contains(track.id)
-                        ? "trash"
-                        : "arrow.down.circle"
-                )
+                Label("Đổi tên bài hát", systemImage: "pencil")
             }
 
             if !player.playlists.isEmpty {
@@ -787,17 +932,33 @@ public struct PersonalMusicRootView: View {
 
             Divider()
 
+            if let playlistId = insidePlaylistId {
+                Button(role: .destructive) {
+                    Task { await player.removeTrack(track, fromPlaylist: playlistId) }
+                } label: {
+                    Label("Gỡ khỏi playlist", systemImage: "minus.circle")
+                }
+            }
+
             Button(role: .destructive) {
                 player.pendingDeleteTrack = track
             } label: {
-                Label("Xoá bài hát", systemImage: "trash")
+                Label("Xoá bài hát vĩnh viễn", systemImage: "trash")
             }
         }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-            Button(role: .destructive) {
-                player.pendingDeleteTrack = track
-            } label: {
-                Label("Xoá", systemImage: "trash")
+            if let playlistId = insidePlaylistId {
+                Button(role: .destructive) {
+                    Task { await player.removeTrack(track, fromPlaylist: playlistId) }
+                } label: {
+                    Label("Gỡ", systemImage: "minus.circle")
+                }
+            } else {
+                Button(role: .destructive) {
+                    player.pendingDeleteTrack = track
+                } label: {
+                    Label("Xoá", systemImage: "trash")
+                }
             }
         }
     }

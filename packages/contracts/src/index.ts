@@ -176,6 +176,12 @@ export const TrackSummarySchema = z
   })
   .openapi('TrackSummary');
 
+export const UpdateTrackRequestSchema = z
+  .object({
+    title: z.string().trim().min(1).max(255),
+  })
+  .openapi('UpdateTrackRequest');
+
 export const PaginatedTracksResponseSchema = z
   .object({
     items: z.array(TrackSummarySchema),

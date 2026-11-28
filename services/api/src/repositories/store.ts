@@ -137,6 +137,7 @@ export interface MusicRepository {
     masterKey?: string | null;
     hlsCmafMasterKey?: string | null;
     losslessKey?: string | null;
+    artworkKey?: string | null;
     bpm?: number | null;
     camelotKey?: string | null;
     energy?: number | null;
@@ -227,6 +228,11 @@ export interface MusicRepository {
   addTrackToPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean>;
   removeTrackFromPlaylist(playlistId: number, ownerId: number, trackId: number): Promise<boolean>;
   deletePlaylist(playlistId: number, ownerId: number): Promise<boolean>;
+  updateTrackMetadata(
+    trackId: number,
+    ownerId: number,
+    patch: { title: string },
+  ): Promise<TrackRecord | null>;
   deleteTrack(trackId: number, ownerId: number): Promise<TrackRecord | null>;
   createSmartPlaylist(input: {
     ownerId: number;
@@ -572,6 +578,7 @@ export class DrizzleMusicRepository implements MusicRepository {
         masterKey: input.masterKey ?? null,
         hlsCmafMasterKey: input.hlsCmafMasterKey ?? null,
         losslessKey: input.losslessKey ?? null,
+        artworkKey: input.artworkKey ?? null,
       })
       .returning();
     if (!inserted) throw new Error('Failed to create track');
@@ -909,6 +916,27 @@ export class DrizzleMusicRepository implements MusicRepository {
       .where(and(eq(playlists.id, playlistId), eq(playlists.ownerId, ownerId)))
       .returning();
     return deleted.length > 0;
+  }
+
+  async updateTrackMetadata(
+    trackId: number,
+    ownerId: number,
+    patch: { title: string },
+  ): Promise<TrackRecord | null> {
+    const cleanTitle = patch.title.trim();
+    if (!cleanTitle) return null;
+    const [updated] = await this.db
+      .update(tracks)
+      .set({
+        title: cleanTitle,
+        searchNormalized: normalizeSearchText(cleanTitle),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(tracks.id, trackId), eq(tracks.ownerId, ownerId)))
+      .returning();
+    if (!updated) return null;
+    const [hydrated] = await this.hydrateTracks([updated], ownerId);
+    return hydrated ?? null;
   }
 
   async deleteTrack(trackId: number, ownerId: number): Promise<TrackRecord | null> {
@@ -1412,7 +1440,7 @@ export class InMemoryMusicRepository implements MusicRepository {
         input.hlsCmafMasterKey ??
         (input.status === 'ready' ? `audio/cmaf/${id}/master.m3u8` : null),
       losslessKey: input.losslessKey ?? null,
-      artworkKey: null,
+      artworkKey: input.artworkKey ?? null,
       blurhash: null,
       isGaplessAlbum: false,
       artists: [],
@@ -1613,6 +1641,24 @@ export class InMemoryMusicRepository implements MusicRepository {
     if (!p || p.ownerId !== ownerId) return false;
     this.playlistsMap.delete(playlistId);
     return true;
+  }
+
+  async updateTrackMetadata(
+    trackId: number,
+    ownerId: number,
+    patch: { title: string },
+  ): Promise<TrackRecord | null> {
+    const existing = this.tracksMap.get(trackId);
+    if (!existing || existing.ownerId !== ownerId) return null;
+    const cleanTitle = patch.title.trim();
+    if (!cleanTitle) return null;
+    const updated = {
+      ...existing,
+      title: cleanTitle,
+      searchNormalized: normalizeSearchText(cleanTitle),
+    };
+    this.tracksMap.set(trackId, updated);
+    return this.toView(updated, ownerId);
   }
 
   async deleteTrack(trackId: number, ownerId: number): Promise<TrackRecord | null> {

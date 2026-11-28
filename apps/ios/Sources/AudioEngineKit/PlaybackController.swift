@@ -14,9 +14,32 @@ public enum AuthBootState: Sendable, Equatable {
     case unauthenticated
 }
 
+public enum SleepTimerPreset: Int, CaseIterable, Identifiable, Sendable {
+    case off = 0
+    case minutes15 = 15
+    case minutes30 = 30
+    case minutes45 = 45
+    case minutes60 = 60
+    case endOfTrack = -1
+
+    public var id: Int { rawValue }
+
+    public var displayTitle: String {
+        switch self {
+        case .off: return "Tắt hẹn giờ"
+        case .minutes15: return "15 phút"
+        case .minutes30: return "30 phút"
+        case .minutes45: return "45 phút"
+        case .minutes60: return "60 phút"
+        case .endOfTrack: return "Hết bài hiện tại"
+        }
+    }
+}
+
 /// Pure Native iOS 18 Playback Engine (`@Observable` + `@MainActor`)
-/// Integrates `AVQueuePlayer`, native offline HLS downloads, automatic loudness matching,
-/// Lock Screen / Dynamic Island `MPNowPlayingInfoCenter`, and Cross-Device Continue Listening.
+/// Integrates `AVQueuePlayer`, native offline HLS downloads with real progress, automatic loudness
+/// matching, Lock Screen / Dynamic Island `MPNowPlayingInfoCenter` (with real artwork),
+/// Sleep Timer, Haptics, Offline Play History Outbox, and Cross-Device Continue Listening.
 @MainActor
 @Observable
 public final class PlaybackController {
@@ -34,8 +57,23 @@ public final class PlaybackController {
     public var isShowingLyrics: Bool = false
     public var isShowingQueue: Bool = false
     public var isPlayerSheetPresented: Bool = false
+    public var isScrubbing: Bool = false
+    public var scrubPositionMs: Double = 0
+    public var isFileImporterPresented: Bool = false
     public var libraryTracks: [TrackSummary] = []
     public var searchQuery: String = ""
+
+    // Pagination & Processing Poll State
+    public private(set) var currentPage: Int = 1
+    public private(set) var totalTrackCount: Int = 0
+    public private(set) var isLoadingMore: Bool = false
+    public var hasMoreTracks: Bool {
+        libraryTracks.count < totalTrackCount
+    }
+
+    // Sleep Timer State
+    public private(set) var sleepTimerPreset: SleepTimerPreset = .off
+    public private(set) var sleepTimerRemainingSec: Int = 0
 
     // Session, Theme & Library Navigation State
     public var selectedThemeId: String = UserDefaults.standard.string(forKey: "pm_app_theme") ?? "obsidian"
@@ -60,10 +98,14 @@ public final class PlaybackController {
     public var playlists: [PlaylistSummary] = []
     public var selectedPlaylistDetail: PlaylistDetail?
     public var pendingDeleteTrack: TrackSummary?
+    public var pendingRenameTrack: TrackSummary?
+    public var renameTrackTitleInput: String = ""
+    public var isUploadingFile: Bool = false
     public var newPlaylistTitle: String = ""
     public var externalLinkInput: String = ""
     public var listeningStats: UserListeningStats?
     public var downloadedTrackIds: Set<Int> = []
+    public var downloadingProgress: [Int: Double] = [:]
 
     private let player = AVQueuePlayer()
     private let apiClient: MusicAPIClient
@@ -71,6 +113,14 @@ public final class PlaybackController {
     private let offlineStore: OfflineLibraryStore
     private let deviceId: String
     private let deviceName: String
+
+    private var playRequestGeneration: Int = 0
+    private var recordedPlayTrackId: Int?
+    private var searchDebounceTask: Task<Void, Never>?
+    private var processingPollTask: Task<Void, Never>?
+    private var sleepTimerTask: Task<Void, Never>?
+    private var artworkImageCache: [String: Data] = [:]
+    private var currentTrackArtworkData: Data?
 
     public init(
         apiClient: MusicAPIClient,
@@ -108,6 +158,7 @@ public final class PlaybackController {
             self.authPassword = savedCreds.password
         }
 
+        bindOfflineDownloadCallbacks()
         configureAppleAudioSession()
         configureRemoteTransportCommands()
         observePlayerProgress()
@@ -119,9 +170,33 @@ public final class PlaybackController {
         UserDefaults.standard.set(themeId, forKey: "pm_app_theme")
     }
 
+    // MARK: - Haptic Feedback
+
+    public func triggerHaptic(_ style: Int = 0) {
+        #if canImport(UIKit) && os(iOS)
+        let generator: UIImpactFeedbackGenerator
+        switch style {
+        case 1:
+            generator = UIImpactFeedbackGenerator(style: .medium)
+        default:
+            generator = UIImpactFeedbackGenerator(style: .light)
+        }
+        generator.impactOccurred()
+        #endif
+    }
+
     // MARK: - Playback Lifecycle
 
     public func play(track: TrackSummary, in newQueue: [TrackSummary]? = nil) async {
+        guard track.status == "ready" || offlineAssets.isDownloaded(trackId: track.id) else {
+            statusBanner = "Bài hát \"\(track.title)\" đang được xử lý, vui lòng đợi vài giây."
+            scheduleProcessingPollIfNeeded()
+            return
+        }
+
+        playRequestGeneration += 1
+        let myGen = playRequestGeneration
+
         if let newQueue {
             queue = newQueue
         } else if !queue.contains(where: { $0.id == track.id }) {
@@ -133,6 +208,8 @@ public final class PlaybackController {
         positionMs = 0
         activeLyricLines = []
         activeLyricIndex = nil
+        currentTrackArtworkData = nil
+        recordedPlayTrackId = nil
 
         let playerItem: AVPlayerItem
         if let offlineAsset = offlineAssets.localOfflineAsset(forTrackId: track.id) {
@@ -141,16 +218,20 @@ public final class PlaybackController {
         } else {
             do {
                 let descriptor = try await apiClient.getTrackStream(trackId: track.id)
+                guard myGen == playRequestGeneration else { return }
                 guard let url = URL(string: descriptor.hlsMasterUrl) else { return }
                 let asset = AVURLAsset(url: url)
                 playerItem = AVPlayerItem(asset: asset)
                 isLosslessActive = descriptor.losslessDirectUrl != nil
                 applyLoudnessNormalization(lufs: descriptor.loudnessLufs)
             } catch {
+                guard myGen == playRequestGeneration else { return }
                 statusBanner = "Không thể phát bài hát này lúc này."
                 return
             }
         }
+
+        guard myGen == playRequestGeneration else { return }
 
         activateAudioSession()
         player.automaticallyWaitsToMinimizeStalling = true
@@ -158,8 +239,10 @@ public final class PlaybackController {
         player.insert(playerItem, after: nil)
         player.play()
         isPlaying = true
+        triggerHaptic(0)
         updateNowPlayingMetadata()
 
+        Task { await loadLockScreenArtwork(for: track, generation: myGen) }
         await loadLyrics(for: track.id)
         await pushCrossDeviceSession()
     }
@@ -173,6 +256,7 @@ public final class PlaybackController {
             player.play()
             isPlaying = true
         }
+        triggerHaptic(0)
         updateNowPlayingMetadata()
         Task { await pushCrossDeviceSession() }
     }
@@ -188,6 +272,16 @@ public final class PlaybackController {
 
     public func skipToNext() async {
         guard let current = currentTrack, !queue.isEmpty else { return }
+
+        if sleepTimerPreset == .endOfTrack {
+            player.pause()
+            isPlaying = false
+            setSleepTimer(.off)
+            statusBanner = "Đã dừng phát nhạc sau khi kết thúc bài hát."
+            updateNowPlayingMetadata()
+            return
+        }
+
         if repeatMode == .one {
             await play(track: current)
             return
@@ -220,6 +314,39 @@ public final class PlaybackController {
             return
         }
         await play(track: queue[idx - 1])
+    }
+
+    // MARK: - Sleep Timer
+
+    public func setSleepTimer(_ preset: SleepTimerPreset) {
+        sleepTimerTask?.cancel()
+        sleepTimerTask = nil
+        sleepTimerPreset = preset
+
+        switch preset {
+        case .off:
+            sleepTimerRemainingSec = 0
+        case .endOfTrack:
+            sleepTimerRemainingSec = 0
+            statusBanner = "Hẹn giờ tắt: sẽ dừng sau khi hết bài hiện tại."
+        default:
+            sleepTimerRemainingSec = preset.rawValue * 60
+            statusBanner = "Hẹn giờ tắt nhạc sau \(preset.displayTitle)."
+            sleepTimerTask = Task { @MainActor [weak self] in
+                while let self, self.sleepTimerRemainingSec > 0, !Task.isCancelled {
+                    try? await Task.sleep(for: .seconds(1))
+                    if Task.isCancelled { return }
+                    self.sleepTimerRemainingSec = max(0, self.sleepTimerRemainingSec - 1)
+                }
+                guard let self, !Task.isCancelled, self.sleepTimerPreset != .off else { return }
+                self.player.pause()
+                self.isPlaying = false
+                self.sleepTimerPreset = .off
+                self.sleepTimerRemainingSec = 0
+                self.statusBanner = "Đã dừng phát nhạc theo hẹn giờ."
+                self.updateNowPlayingMetadata()
+            }
+        }
     }
 
     // MARK: - Auth, Playlists, Library & Offline Downloads
@@ -278,7 +405,7 @@ public final class PlaybackController {
         let cleanedUrl = serverUrlInput.trimmingCharacters(in: .whitespacesAndNewlines)
         if !cleanedUrl.isEmpty, let parsedUrl = URL(string: cleanedUrl) {
             await apiClient.setBaseURL(parsedUrl)
-            UserDefaults.standard.set(cleanedUrl, forKey: "pm_server_url")
+            SonaraSharedDefaults.saveServerURL(cleanedUrl)
         }
         let cleanedEmail = authEmailOrUser.trimmingCharacters(in: .whitespacesAndNewlines)
         let enteredPassword = authPassword
@@ -372,12 +499,14 @@ public final class PlaybackController {
             return
         }
         await apiClient.setBaseURL(parsed)
-        UserDefaults.standard.set(cleaned, forKey: "pm_server_url")
+        SonaraSharedDefaults.saveServerURL(cleaned)
         statusBanner = "Đã cập nhật địa chỉ máy chủ."
         await refreshAllTabs()
     }
 
     public func signOut() async {
+        processingPollTask?.cancel()
+        sleepTimerTask?.cancel()
         await apiClient.logout()
         clearCachedUserProfile()
         isAuthenticated = false
@@ -402,19 +531,92 @@ public final class PlaybackController {
         UserDefaults.standard.removeObject(forKey: "pm_cached_user_profile")
     }
 
-    public func refreshAllTabs() async {
-        if let res = try? await apiClient.listTracks(query: searchQuery.isEmpty ? nil : searchQuery) {
-            await offlineStore.upsertTracks(res.items)
-            libraryTracks = res.items
-        } else {
-            libraryTracks = await offlineStore.searchCachedTracks(query: searchQuery)
+    public func scheduleSearchRefresh() {
+        searchDebounceTask?.cancel()
+        searchDebounceTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self, !Task.isCancelled else { return }
+            await self.refreshLibraryTracksOnly()
         }
-        if isAuthenticated {
-            playlists = (try? await apiClient.listPlaylists()) ?? playlists
-            listeningStats = try? await apiClient.getListeningStats()
-            await refreshRemoteHandoffSession()
+    }
+
+    public func refreshLibraryTracksOnly() async {
+        let trimmedQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let res = try? await apiClient.listTracks(
+            query: trimmedQuery.isEmpty ? nil : trimmedQuery,
+            page: 1,
+            limit: 50
+        ) {
+            currentPage = res.page
+            totalTrackCount = res.total
+            libraryTracks = res.items
+            if trimmedQuery.isEmpty {
+                await offlineStore.replaceTracks(res.items)
+            } else {
+                await offlineStore.upsertTracks(res.items)
+            }
+        } else {
+            libraryTracks = await offlineStore.searchCachedTracks(query: trimmedQuery)
+            totalTrackCount = libraryTracks.count
         }
         refreshDownloadedIds()
+        scheduleProcessingPollIfNeeded()
+    }
+
+    public func loadMoreTracks() async {
+        guard !isLoadingMore, hasMoreTracks else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+
+        let nextPage = currentPage + 1
+        let trimmedQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let res = try? await apiClient.listTracks(
+            query: trimmedQuery.isEmpty ? nil : trimmedQuery,
+            page: nextPage,
+            limit: 50
+        ) {
+            currentPage = res.page
+            totalTrackCount = res.total
+            let existingIds = Set(libraryTracks.map(\.id))
+            let appended = res.items.filter { !existingIds.contains($0.id) }
+            libraryTracks.append(contentsOf: appended)
+            await offlineStore.upsertTracks(appended)
+            refreshDownloadedIds()
+        }
+    }
+
+    public func refreshAllTabs() async {
+        await refreshLibraryTracksOnly()
+        if isAuthenticated {
+            async let pls = try? apiClient.listPlaylists()
+            async let st = try? apiClient.getListeningStats()
+            playlists = (await pls) ?? playlists
+            listeningStats = await st
+            await refreshRemoteHandoffSession()
+        }
+    }
+
+    private func scheduleProcessingPollIfNeeded() {
+        let hasPending = libraryTracks.contains { $0.status == "queued" || $0.status == "processing" }
+        if !hasPending {
+            processingPollTask?.cancel()
+            processingPollTask = nil
+            return
+        }
+        if processingPollTask != nil { return }
+
+        processingPollTask = Task { @MainActor [weak self] in
+            for _ in 0 ..< 30 {
+                try? await Task.sleep(for: .seconds(4))
+                guard let self, !Task.isCancelled else { return }
+                await self.refreshLibraryTracksOnly()
+                let stillPending = self.libraryTracks.contains {
+                    $0.status == "queued" || $0.status == "processing"
+                }
+                if !stillPending { break }
+            }
+            self?.processingPollTask = nil
+        }
     }
 
     public func loadPlaylistDetail(_ playlistId: Int) async {
@@ -431,20 +633,126 @@ public final class PlaybackController {
         }
     }
 
+    public func removeTrack(_ track: TrackSummary, fromPlaylist playlistId: Int) async {
+        do {
+            try await apiClient.removeTrackFromPlaylist(playlistId: playlistId, trackId: track.id)
+            if let detail = selectedPlaylistDetail, detail.playlist.id == playlistId {
+                let updatedTracks = detail.tracks.filter { $0.id != track.id }
+                selectedPlaylistDetail = PlaylistDetail(playlist: detail.playlist, tracks: updatedTracks)
+            }
+            playlists = (try? await apiClient.listPlaylists()) ?? playlists
+            statusBanner = "Đã gỡ \"\(track.title)\" khỏi playlist."
+        } catch {
+            statusBanner = "Không thể gỡ bài hát khỏi playlist."
+        }
+    }
+
+    public func deletePlaylist(_ playlist: PlaylistSummary) async {
+        do {
+            try await apiClient.deletePlaylist(playlistId: playlist.id)
+            playlists.removeAll { $0.id == playlist.id }
+            if selectedPlaylistDetail?.playlist.id == playlist.id {
+                selectedPlaylistDetail = nil
+            }
+            statusBanner = "Đã xoá playlist \"\(playlist.title)\""
+        } catch {
+            statusBanner = "Không thể xoá playlist: \(error.localizedDescription)"
+        }
+    }
+
     public func toggleFavorite(for track: TrackSummary) async {
-        try? await apiClient.setFavorite(trackId: track.id, isFavorite: !track.isFavorite)
-        await refreshAllTabs()
+        let nextFav = !track.isFavorite
+        triggerHaptic(0)
+        applyFavoriteState(trackId: track.id, isFavorite: nextFav)
+
+        do {
+            try await apiClient.setFavorite(trackId: track.id, isFavorite: nextFav)
+            listeningStats = try? await apiClient.getListeningStats()
+        } catch {
+            // Rollback optimistic update on failure
+            applyFavoriteState(trackId: track.id, isFavorite: !nextFav)
+            statusBanner = "Không thể cập nhật trạng thái yêu thích."
+        }
+    }
+
+    private func applyFavoriteState(trackId: Int, isFavorite: Bool) {
+        if var active = currentTrack, active.id == trackId {
+            active.isFavorite = isFavorite
+            currentTrack = active
+        }
+        if let idx = libraryTracks.firstIndex(where: { $0.id == trackId }) {
+            libraryTracks[idx].isFavorite = isFavorite
+        }
+        if let idx = queue.firstIndex(where: { $0.id == trackId }) {
+            queue[idx].isFavorite = isFavorite
+        }
+        if let detail = selectedPlaylistDetail {
+            var updatedTracks = detail.tracks
+            if let idx = updatedTracks.firstIndex(where: { $0.id == trackId }) {
+                updatedTracks[idx].isFavorite = isFavorite
+                selectedPlaylistDetail = PlaylistDetail(playlist: detail.playlist, tracks: updatedTracks)
+            }
+        }
+    }
+
+    public func playSimilarRadio(for track: TrackSummary) async {
+        do {
+            let similar = try await apiClient.getTrackRadio(trackId: track.id, limit: 20)
+            let radioQueue = [track] + similar.filter { $0.id != track.id && $0.status == "ready" }
+            await play(track: track, in: radioQueue)
+            statusBanner = "Đang phát nhạc tương tự \"\(track.title)\" (\(radioQueue.count) bài)."
+        } catch {
+            statusBanner = "Chưa có gợi ý nhạc tương tự cho bài hát này."
+        }
+    }
+
+    public func beginRenameTrack(_ track: TrackSummary) {
+        pendingRenameTrack = track
+        renameTrackTitleInput = track.title
+    }
+
+    public func confirmRenameTrack() async {
+        guard let target = pendingRenameTrack else { return }
+        let trimmed = renameTrackTitleInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        pendingRenameTrack = nil
+
+        do {
+            let updated = try await apiClient.updateTrack(trackId: target.id, title: trimmed)
+            if currentTrack?.id == updated.id {
+                currentTrack = updated
+                updateNowPlayingMetadata()
+            }
+            if let idx = libraryTracks.firstIndex(where: { $0.id == updated.id }) {
+                libraryTracks[idx] = updated
+            }
+            if let idx = queue.firstIndex(where: { $0.id == updated.id }) {
+                queue[idx] = updated
+            }
+            if let detail = selectedPlaylistDetail {
+                let updatedTracks = detail.tracks.map { $0.id == updated.id ? updated : $0 }
+                selectedPlaylistDetail = PlaylistDetail(playlist: detail.playlist, tracks: updatedTracks)
+            }
+            await offlineStore.upsertTracks([updated])
+            statusBanner = "Đã đổi tên thành \"\(updated.title)\"."
+        } catch {
+            statusBanner = "Không thể đổi tên bài hát: \(error.localizedDescription)"
+        }
     }
 
     public func deleteTrack(_ track: TrackSummary) async {
         do {
             try await apiClient.deleteTrack(trackId: track.id)
-            if offlineAssets.isDownloaded(trackId: track.id) {
+            if offlineAssets.isDownloaded(trackId: track.id) || offlineAssets.isDownloading(trackId: track.id) {
                 offlineAssets.removeOfflineDownload(trackId: track.id)
             }
             downloadedTrackIds.remove(track.id)
+            downloadingProgress.removeValue(forKey: track.id)
+            await offlineStore.removeTrack(trackId: track.id)
+
             queue.removeAll { $0.id == track.id }
             libraryTracks.removeAll { $0.id == track.id }
+            totalTrackCount = max(0, totalTrackCount - 1)
 
             if currentTrack?.id == track.id {
                 player.pause()
@@ -472,23 +780,67 @@ public final class PlaybackController {
     }
 
     public func toggleOfflineDownload(for track: TrackSummary) async {
+        if offlineAssets.isDownloading(trackId: track.id) {
+            offlineAssets.cancelDownload(trackId: track.id)
+            downloadingProgress.removeValue(forKey: track.id)
+            statusBanner = "Đã huỷ tải ngoại tuyến \"\(track.title)\"."
+            return
+        }
         if offlineAssets.isDownloaded(trackId: track.id) {
             offlineAssets.removeOfflineDownload(trackId: track.id)
             downloadedTrackIds.remove(track.id)
-            statusBanner = "Đã xoá bản tải về của \(track.title)"
+            statusBanner = "Đã xoá bản tải về của \"\(track.title)\"."
             return
         }
         guard let descriptor = try? await apiClient.getTrackStream(trackId: track.id),
               let url = URL(string: descriptor.hlsMasterUrl)
-        else { return }
+        else {
+            statusBanner = "Không thể bắt đầu tải ngoại tuyến lúc này."
+            return
+        }
+        downloadingProgress[track.id] = 0.02
         offlineAssets.downloadHLSStream(
             trackId: track.id,
             title: track.title,
             hlsMasterURL: url,
             preferLosslessALAC: true
         )
-        downloadedTrackIds.insert(track.id)
-        statusBanner = "Đang tải về để nghe ngoại tuyến: \(track.title)"
+        statusBanner = "Đang tải ngoại tuyến \"\(track.title)\"..."
+    }
+
+    public func uploadLocalAudioFile(from fileURL: URL) async {
+        let accessed = fileURL.startAccessingSecurityScopedResource()
+        defer {
+            if accessed { fileURL.stopAccessingSecurityScopedResource() }
+        }
+        isUploadingFile = true
+        defer { isUploadingFile = false }
+
+        do {
+            let data = try Data(contentsOf: fileURL)
+            let fileName = fileURL.lastPathComponent
+            let ext = fileURL.pathExtension.lowercased()
+            let mimeType: String
+            switch ext {
+            case "flac": mimeType = "audio/flac"
+            case "mp3": mimeType = "audio/mpeg"
+            case "m4a", "mp4": mimeType = "audio/mp4"
+            case "wav": mimeType = "audio/wav"
+            case "ogg", "opus": mimeType = "audio/ogg"
+            default: mimeType = "application/octet-stream"
+            }
+
+            statusBanner = "Đang tải lên \"\(fileName)\"..."
+            _ = try await apiClient.uploadAudioFile(
+                fileData: data,
+                fileName: fileName,
+                mimeType: mimeType
+            )
+            statusBanner = "Đã tải lên \"\(fileName)\". Hệ thống đang xử lý để phát nhạc."
+            await refreshLibraryTracksOnly()
+        } catch {
+            statusBanner = "Không thể tải tệp lên: \(error.localizedDescription)"
+        }
     }
 
     public func createPlaylistFromInput() async {
@@ -506,9 +858,28 @@ public final class PlaybackController {
         if let _ = try? await apiClient.ingestExternalLink(url: trimmed) {
             externalLinkInput = ""
             statusBanner = "Đã thêm liên kết vào hàng đợi tải về thư viện."
-            await refreshAllTabs()
+            await refreshLibraryTracksOnly()
         } else {
             statusBanner = "Liên kết chưa hợp lệ hoặc chưa được hỗ trợ."
+        }
+    }
+
+    private func bindOfflineDownloadCallbacks() {
+        offlineAssets.onDownloadProgress = { [weak self] trackId, progress in
+            self?.downloadingProgress[trackId] = progress
+        }
+        offlineAssets.onDownloadFinished = { [weak self] trackId in
+            guard let self else { return }
+            self.downloadingProgress.removeValue(forKey: trackId)
+            self.downloadedTrackIds.insert(trackId)
+            if let title = self.libraryTracks.first(where: { $0.id == trackId })?.title {
+                self.statusBanner = "Đã tải xong ngoại tuyến: \"\(title)\"."
+            }
+        }
+        offlineAssets.onDownloadFailed = { [weak self] trackId, message in
+            guard let self else { return }
+            self.downloadingProgress.removeValue(forKey: trackId)
+            self.statusBanner = "Tải ngoại tuyến thất bại: \(message)"
         }
     }
 
@@ -516,6 +887,22 @@ public final class PlaybackController {
         downloadedTrackIds = Set(
             libraryTracks.filter { offlineAssets.isDownloaded(trackId: $0.id) }.map(\.id)
         )
+    }
+
+    // MARK: - Listening History Telemetry (Online + Offline Outbox)
+
+    private func recordPlayTelemetry(for track: TrackSummary, playedMs: Int, completed: Bool) async {
+        let event = RecordPlayEventRequest(
+            trackId: track.id,
+            durationPlayedMs: max(10_000, playedMs),
+            completed: completed,
+            clientPlatform: .ios
+        )
+        do {
+            try await apiClient.recordPlayEvent(event)
+        } catch {
+            await offlineStore.enqueuePlayEvent(event)
+        }
     }
 
     // MARK: - Cross-Device Continue Listening (Web <-> iPhone)
@@ -565,6 +952,32 @@ public final class PlaybackController {
         }
     }
 
+    private func loadLockScreenArtwork(for track: TrackSummary, generation: Int) async {
+        guard let rawUrl = track.artworkUrl, let url = URL(string: rawUrl) else { return }
+        if let cached = artworkImageCache[rawUrl] {
+            guard generation == playRequestGeneration else { return }
+            currentTrackArtworkData = cached
+            updateNowPlayingMetadata()
+            return
+        }
+        do {
+            let (data, response) = try await URLSession.shared.data(from: url)
+            guard generation == playRequestGeneration,
+                  let http = response as? HTTPURLResponse,
+                  (200 ..< 300).contains(http.statusCode),
+                  !data.isEmpty
+            else { return }
+            if artworkImageCache.count >= 24, let oldest = artworkImageCache.keys.first {
+                artworkImageCache.removeValue(forKey: oldest)
+            }
+            artworkImageCache[rawUrl] = data
+            currentTrackArtworkData = data
+            updateNowPlayingMetadata()
+        } catch {
+            // Optional Lock Screen artwork fetch; never disrupt playback
+        }
+    }
+
     private func pushCrossDeviceSession() async {
         let req = UpdatePlaybackSessionRequest(
             currentTrackId: currentTrack?.id,
@@ -586,9 +999,6 @@ public final class PlaybackController {
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
         do {
-            // `.playback` + `.longFormAudio` natively supports AirPlay 2, Bluetooth A2DP,
-            // hardware silent-switch bypass, and Lock Screen background playback.
-            // Passing `.allowAirPlay` / `.allowBluetoothA2DP` options is rejected with `.playback` (OSStatus 0x60).
             try session.setCategory(
                 .playback,
                 mode: .default,
@@ -612,7 +1022,6 @@ public final class PlaybackController {
     private func observePlaybackLifecycleNotifications() {
         let nc = NotificationCenter.default
 
-        // 1. Auto-advance seamlessly even while iPhone screen is locked / app is in background
         nc.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: nil,
@@ -622,12 +1031,15 @@ public final class PlaybackController {
             let finishedItem = notification.object as? AVPlayerItem
             Task { @MainActor [weak self] in
                 guard let self, finishedItem == nil || finishedItem === self.player.currentItem else { return }
+                if let finishedTrack = self.currentTrack {
+                    let played = max(self.durationMs, self.positionMs)
+                    Task { await self.recordPlayTelemetry(for: finishedTrack, playedMs: played, completed: true) }
+                }
                 await self.advanceInBackgroundSafely()
             }
         }
 
         #if os(iOS)
-        // 2. Phone call / Siri / Alarm audio session interruption handling
         nc.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: nil,
@@ -659,7 +1071,6 @@ public final class PlaybackController {
             }
         }
 
-        // 3. Pause cleanly when AirPods / headphones disconnect
         nc.addObserver(
             forName: AVAudioSession.routeChangeNotification,
             object: nil,
@@ -763,6 +1174,15 @@ public final class PlaybackController {
                     }
                 }
                 self.activeLyricIndex = LRCParser.activeLineIndex(in: self.activeLyricLines, atMs: ms)
+
+                // Record play event once listener has heard >= 15 seconds of the track
+                if ms >= 15_000,
+                   let track = self.currentTrack,
+                   self.recordedPlayTrackId != track.id
+                {
+                    self.recordedPlayTrackId = track.id
+                    Task { await self.recordPlayTelemetry(for: track, playedMs: ms, completed: false) }
+                }
             }
         }
     }
@@ -779,6 +1199,11 @@ public final class PlaybackController {
         if let albumTitle = track.album?.title {
             info[MPMediaItemPropertyAlbumTitle] = albumTitle
         }
+        #if canImport(UIKit)
+        if let data = currentTrackArtworkData, let image = UIImage(data: data) {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        }
+        #endif
         let center = MPNowPlayingInfoCenter.default()
         center.nowPlayingInfo = info
         #if os(macOS)

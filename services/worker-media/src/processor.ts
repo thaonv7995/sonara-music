@@ -127,6 +127,11 @@ function contentTypeForMediaFile(fileName: string): string {
       return 'audio/mp4';
     case '.flac':
       return 'audio/flac';
+    case '.jpg':
+    case '.jpeg':
+      return 'image/jpeg';
+    case '.png':
+      return 'image/png';
     default:
       return 'application/octet-stream';
   }
@@ -182,6 +187,82 @@ export class MediaIngestProcessor {
     }
   }
 
+  private async extractAndUploadArtwork(
+    workDir: string,
+    localMasterPath: string,
+    trackId: number,
+  ): Promise<string | null> {
+    try {
+      const entries = await fsp.readdir(workDir);
+      let sourceImagePath: string | null = null;
+      for (const name of entries) {
+        if (/\.(jpe?g|png|webp)$/i.test(name) && name !== 'cover.jpg') {
+          sourceImagePath = path.join(workDir, name);
+          break;
+        }
+      }
+
+      const normalizedCoverPath = path.join(workDir, 'cover.jpg');
+      if (sourceImagePath) {
+        await execCommand(
+          'ffmpeg',
+          [
+            '-y',
+            '-i',
+            sourceImagePath,
+            '-vf',
+            "scale='min(600,iw)':-2",
+            '-q:v',
+            '4',
+            '-frames:v',
+            '1',
+            normalizedCoverPath,
+          ],
+          30_000,
+        );
+      } else {
+        // Attempt to extract embedded cover art from MP3/FLAC/M4A tags (best-effort)
+        await execCommand(
+          'ffmpeg',
+          [
+            '-y',
+            '-i',
+            localMasterPath,
+            '-an',
+            '-vcodec',
+            'mjpeg',
+            '-vf',
+            "scale='min(600,iw)':-2",
+            '-q:v',
+            '4',
+            '-frames:v',
+            '1',
+            normalizedCoverPath,
+          ],
+          30_000,
+        );
+      }
+
+      const stat = await fsp.stat(normalizedCoverPath).catch(() => null);
+      if (!stat || stat.size < 256) return null;
+
+      const artworkKey = `artwork/${trackId}/cover.jpg`;
+      await this.deps.s3.send(
+        new PutObjectCommand({
+          Bucket: this.deps.bucket,
+          Key: artworkKey,
+          Body: await fsp.readFile(normalizedCoverPath),
+          ContentType: 'image/jpeg',
+          CacheControl: 'public, max-age=2592000, immutable',
+        }),
+      );
+      return artworkKey;
+    } catch {
+      // Embedded artwork is optional; never fail audio ingestion if absent
+      return null;
+    }
+  }
+
   async process(job: IngestFastJobData): Promise<void> {
     const workDir = await fsp.mkdtemp(path.join(os.tmpdir(), `pm2-cmaf-${job.trackId}-`));
     try {
@@ -195,17 +276,26 @@ export class MediaIngestProcessor {
 
       if (job.mode === 'external_link' && job.sourceUrl) {
         const outTemplate = path.join(workDir, 'external.%(ext)s');
-        const printed = await execCommand('yt-dlp', [
+        const ytdlpArgs = [
           '--no-playlist',
           '--no-warnings',
+          '--write-thumbnail',
+          '--convert-thumbnails',
+          'jpg',
           '-f',
           'bestaudio',
           '--output',
           outTemplate,
           '--print',
           'after_move:filepath',
-          job.sourceUrl,
-        ]);
+        ];
+        const cookiesFile = process.env.YTDLP_COOKIES_FILE?.trim();
+        if (cookiesFile && fs.existsSync(cookiesFile)) {
+          ytdlpArgs.push('--cookies', cookiesFile);
+        }
+        ytdlpArgs.push(job.sourceUrl);
+
+        const printed = await execCommand('yt-dlp', ytdlpArgs);
         localMasterPath = printed.trim().split('\n').pop()?.trim() ?? '';
         if (!localMasterPath) throw new Error('yt-dlp failed to produce audio file');
 
@@ -239,9 +329,12 @@ export class MediaIngestProcessor {
       const masterPlaylistContent = renderAppleCmafMasterPlaylist(tiers);
       await fsp.writeFile(path.join(cmafOutDir, 'master.m3u8'), masterPlaylistContent, 'utf8');
 
-      // 3. Upload CMAF tree to S3
+      // 3. Upload CMAF tree & optional Cover Artwork to S3
       const s3CmafPrefix = `audio/cmaf/${job.trackId}`;
-      await this.uploadDirectoryRecursive(cmafOutDir, s3CmafPrefix);
+      const [, artworkKey] = await Promise.all([
+        this.uploadDirectoryRecursive(cmafOutDir, s3CmafPrefix),
+        this.extractAndUploadArtwork(workDir, localMasterPath, job.trackId),
+      ]);
       const hlsCmafMasterKey = `${s3CmafPrefix}/master.m3u8`;
 
       // 4. Persist embedded lyrics immediately if present
@@ -277,6 +370,7 @@ export class MediaIngestProcessor {
           masterKey,
           hlsCmafMasterKey,
           losslessKey: isLosslessCodec(meta.codecName) ? masterKey : null,
+          ...(artworkKey ? { artworkKey } : {}),
           status: 'ready',
           updatedAt: new Date(),
         })

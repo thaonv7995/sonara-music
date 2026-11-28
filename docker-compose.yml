@@ -111,6 +111,7 @@ services:
       S3_SECRET_KEY: ${S3_SECRET_KEY:-minio12345}
       S3_BUCKET: ${S3_BUCKET:-music-media-v2}
       MEDIA_WORKER_CONCURRENCY: ${MEDIA_WORKER_CONCURRENCY:-2}
+      YTDLP_COOKIES_FILE: ${YTDLP_COOKIES_FILE:-}
     depends_on:
       postgres:
         condition: service_healthy

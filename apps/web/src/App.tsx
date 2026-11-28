@@ -13,6 +13,7 @@ import {
   LogOut,
   Music2,
   Palette,
+  Pencil,
   Play,
   Plus,
   Radio,
@@ -28,6 +29,7 @@ import {
   apiFetch,
   connectRealtimeEvents,
   loadSavedTokens,
+  resolveSameOriginMediaUrl,
   saveTokens,
   uploadTrackDirectToS3,
 } from './api/client.js';
@@ -35,6 +37,7 @@ import { SonaraBrandMark } from './components/SonaraLogo.js';
 import {
   CommandPaletteModal,
   DeleteTrackConfirmModal,
+  EditTrackModal,
   LyricsEditorModal,
   type NavSection,
 } from './components/StudioModals.js';
@@ -104,6 +107,7 @@ export function App() {
   const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [editingLyricsTrack, setEditingLyricsTrack] = useState<WebTrackItem | null>(null);
+  const [editingTrack, setEditingTrack] = useState<WebTrackItem | null>(null);
   const [pendingDeleteTrack, setPendingDeleteTrack] = useState<WebTrackItem | null>(null);
   const [newPlaylistTitle, setNewPlaylistTitle] = useState('');
 
@@ -335,6 +339,22 @@ export function App() {
       notify('Đã thêm bài hát vào playlist.');
       void refreshAllData();
     });
+  };
+
+  const handleRenameTrack = async (track: WebTrackItem, newTitle: string) => {
+    const updated = await apiFetch<WebTrackItem>(`/api/v2/tracks/${track.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ title: newTitle }),
+    });
+    setTracks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    if (selectedPlaylist) {
+      setSelectedPlaylist({
+        ...selectedPlaylist,
+        tracks: selectedPlaylist.tracks.map((t) => (t.id === updated.id ? updated : t)),
+      });
+    }
+    notify(`Đã đổi tên thành "${updated.title}".`);
+    await refreshAllData();
   };
 
   const handleConfirmDeleteTrack = async (track: WebTrackItem) => {
@@ -883,6 +903,7 @@ export function App() {
                   onPlaySimilar={handlePlaySimilar}
                   onToggleFav={handleToggleFavorite}
                   onEditLyrics={(t) => setEditingLyricsTrack(t)}
+                  onRenameTrack={(t) => setEditingTrack(t)}
                   onAddToPlaylist={handleAddToPlaylist}
                   onDeleteTrack={(t) => setPendingDeleteTrack(t)}
                   onEmptyAction={() => setSection('add')}
@@ -944,6 +965,7 @@ export function App() {
                 onPlaySimilar={handlePlaySimilar}
                 onToggleFav={handleToggleFavorite}
                 onEditLyrics={(t) => setEditingLyricsTrack(t)}
+                onRenameTrack={(t) => setEditingTrack(t)}
                 onAddToPlaylist={handleAddToPlaylist}
                 onDeleteTrack={(t) => setPendingDeleteTrack(t)}
                 onEmptyAction={() => setSection('add')}
@@ -1755,6 +1777,14 @@ export function App() {
         />
       )}
 
+      {editingTrack && (
+        <EditTrackModal
+          track={editingTrack}
+          onClose={() => setEditingTrack(null)}
+          onSave={(newTitle) => handleRenameTrack(editingTrack, newTitle)}
+        />
+      )}
+
       {pendingDeleteTrack && (
         <DeleteTrackConfirmModal
           track={pendingDeleteTrack}
@@ -1781,6 +1811,7 @@ function TrackListTable({
   onPlaySimilar,
   onToggleFav,
   onEditLyrics,
+  onRenameTrack,
   onAddToPlaylist,
   onDeleteTrack,
   onEmptyAction,
@@ -1793,6 +1824,7 @@ function TrackListTable({
   onPlaySimilar: (t: WebTrackItem) => void;
   onToggleFav: (t: WebTrackItem) => void;
   onEditLyrics: (t: WebTrackItem) => void;
+  onRenameTrack: (t: WebTrackItem) => void;
   onAddToPlaylist: (playlistId: number, trackId: number) => void;
   onDeleteTrack: (t: WebTrackItem) => void;
   onEmptyAction: () => void;
@@ -1897,10 +1929,19 @@ function TrackListTable({
                 className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-50"
               >
                 <div
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-white shadow-sm"
+                  className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg text-white shadow-sm"
                   style={{ background: getArtworkGradient(track.id) }}
                 >
-                  <Music2 className="h-4 w-4 opacity-90" />
+                  {track.artworkUrl ? (
+                    <img
+                      src={resolveSameOriginMediaUrl(track.artworkUrl)}
+                      alt={track.title}
+                      className="h-full w-full object-cover"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <Music2 className="h-4 w-4 opacity-90" />
+                  )}
                 </div>
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
@@ -1954,6 +1995,16 @@ function TrackListTable({
                     ))}
                   </select>
                 )}
+
+                <button
+                  type="button"
+                  onClick={() => onRenameTrack(track)}
+                  className="rounded-lg p-2 transition hover:bg-[var(--bg-hover)]"
+                  style={{ color: 'var(--text-muted)' }}
+                  title="Đổi tên bài hát"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
 
                 <button
                   type="button"

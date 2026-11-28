@@ -145,7 +145,7 @@ public actor MusicAPIClient {
     public func listTracks(
         query: String? = nil,
         page: Int = 1,
-        limit: Int = 40
+        limit: Int = 50
     ) async throws -> PaginatedTracksResponse {
         var items = [
             URLQueryItem(name: "page", value: String(page)),
@@ -159,6 +159,15 @@ public actor MusicAPIClient {
 
     public func getTrackStream(trackId: Int) async throws -> StreamPlaybackDescriptor {
         try await request(path: "/api/v2/tracks/\(trackId)/stream")
+    }
+
+    public func updateTrack(trackId: Int, title: String) async throws -> TrackSummary {
+        struct Payload: Encodable { let title: String }
+        return try await request(
+            path: "/api/v2/tracks/\(trackId)",
+            method: "PATCH",
+            body: Payload(title: title)
+        )
     }
 
     public func deleteTrack(trackId: Int) async throws {
@@ -234,6 +243,22 @@ public actor MusicAPIClient {
             path: "/api/v2/playlists/\(playlistId)/tracks",
             method: "POST",
             body: Payload(trackId: trackId)
+        )
+    }
+
+    public func removeTrackFromPlaylist(playlistId: Int, trackId: Int) async throws {
+        struct Ack: Decodable { let removed: Bool }
+        let _: Ack = try await request(
+            path: "/api/v2/playlists/\(playlistId)/tracks/\(trackId)",
+            method: "DELETE"
+        )
+    }
+
+    public func deletePlaylist(playlistId: Int) async throws {
+        struct Ack: Decodable { let deleted: Bool }
+        let _: Ack = try await request(
+            path: "/api/v2/playlists/\(playlistId)",
+            method: "DELETE"
         )
     }
 

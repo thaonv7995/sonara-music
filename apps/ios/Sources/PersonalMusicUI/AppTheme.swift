@@ -79,15 +79,24 @@ public enum AppTheme: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Deterministic colorful album artwork thumbnail when a track or playlist has no embedded cover image.
+/// Album artwork thumbnail showing real track cover art (when available) with a deterministic
+/// colorful gradient fallback when no cover image is present.
 public struct TrackArtworkThumb: View {
     public let seed: Int
+    public let artworkURL: String?
     public let size: CGFloat
     public let cornerRadius: CGFloat
     public let iconName: String
 
-    public init(seed: Int, size: CGFloat = 48, cornerRadius: CGFloat = 10, iconName: String = "music.note") {
+    public init(
+        seed: Int,
+        artworkURL: String? = nil,
+        size: CGFloat = 48,
+        cornerRadius: CGFloat = 10,
+        iconName: String = "music.note"
+    ) {
         self.seed = seed
+        self.artworkURL = artworkURL
         self.size = size
         self.cornerRadius = cornerRadius
         self.iconName = iconName
@@ -104,21 +113,30 @@ public struct TrackArtworkThumb: View {
 
     public var body: some View {
         let pair = Self.pairs[abs(seed) % Self.pairs.count]
-        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            .fill(
-                LinearGradient(
-                    colors: [pair.0, pair.1],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
+        ZStack {
+            LinearGradient(
+                colors: [pair.0, pair.1],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
             )
-            .frame(width: size, height: size)
-            .overlay {
-                Image(systemName: iconName)
-                    .font(.system(size: size * 0.42, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.92))
+
+            Image(systemName: iconName)
+                .font(.system(size: size * 0.42, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.92))
+
+            if let artworkURL, let url = URL(string: artworkURL) {
+                AsyncImage(url: url) { phase in
+                    if case let .success(image) = phase {
+                        image
+                            .resizable()
+                            .scaledToFill()
+                    }
+                }
             }
-            .shadow(color: pair.0.opacity(0.25), radius: size * 0.14, y: 3)
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .shadow(color: pair.0.opacity(0.25), radius: size * 0.14, y: 3)
     }
 }
 

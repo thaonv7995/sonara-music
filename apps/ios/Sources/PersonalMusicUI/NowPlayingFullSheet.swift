@@ -1,6 +1,21 @@
 import AudioEngineKit
+import AVKit
 import MusicAPI
 import SwiftUI
+
+#if canImport(UIKit)
+private struct AirPlayRoutePickerButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> AVRoutePickerView {
+        let picker = AVRoutePickerView()
+        picker.activeTintColor = UIColor.white
+        picker.tintColor = UIColor.white.withAlphaComponent(0.85)
+        picker.prioritizesVideoDevices = false
+        return picker
+    }
+
+    func updateUIView(_ uiView: AVRoutePickerView, context: Context) {}
+}
+#endif
 
 public struct NowPlayingFullSheet: View {
     @Bindable var player: PlaybackController
@@ -12,6 +27,10 @@ public struct NowPlayingFullSheet: View {
 
     private var theme: AppTheme {
         AppTheme.from(id: player.selectedThemeId)
+    }
+
+    private var displayedPositionMs: Int {
+        player.isScrubbing ? Int(player.scrubPositionMs) : player.positionMs
     }
 
     public var body: some View {
@@ -62,7 +81,12 @@ public struct NowPlayingFullSheet: View {
                                         Task { await player.play(track: item, in: player.queue) }
                                     } label: {
                                         HStack(spacing: 12) {
-                                            TrackArtworkThumb(seed: item.id, size: 42, cornerRadius: 8)
+                                            TrackArtworkThumb(
+                                                seed: item.id,
+                                                artworkURL: item.artworkUrl,
+                                                size: 42,
+                                                cornerRadius: 8
+                                            )
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(item.title)
                                                     .font(.subheadline.weight(.semibold))
@@ -102,6 +126,7 @@ public struct NowPlayingFullSheet: View {
                     Spacer()
                     TrackArtworkThumb(
                         seed: player.currentTrack?.id ?? 1,
+                        artworkURL: player.currentTrack?.artworkUrl,
                         size: 280,
                         cornerRadius: 28,
                         iconName: "music.note"
@@ -122,7 +147,7 @@ public struct NowPlayingFullSheet: View {
                     Spacer()
                 }
 
-                // Track Metadata + Offline Download + Favorite
+                // Track Metadata + Offline Download (with progress) + Favorite
                 HStack(alignment: .center, spacing: 14) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(player.currentTrack?.title ?? "Chưa chọn bài hát")
@@ -154,17 +179,33 @@ public struct NowPlayingFullSheet: View {
                         Button {
                             Task { await player.toggleOfflineDownload(for: active) }
                         } label: {
-                            Image(
-                                systemName: player.downloadedTrackIds.contains(active.id)
-                                    ? "arrow.down.circle.fill"
-                                    : "arrow.down.circle"
-                            )
-                            .font(.title3)
-                            .foregroundStyle(
-                                player.downloadedTrackIds.contains(active.id)
-                                    ? theme.accentColor
-                                    : .white.opacity(0.85)
-                            )
+                            if let progress = player.downloadingProgress[active.id] {
+                                ZStack {
+                                    Circle()
+                                        .stroke(.white.opacity(0.25), lineWidth: 2.5)
+                                        .frame(width: 24, height: 24)
+                                    Circle()
+                                        .trim(from: 0, to: progress)
+                                        .stroke(theme.accentColor, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                                        .rotationEffect(.degrees(-90))
+                                        .frame(width: 24, height: 24)
+                                    Image(systemName: "stop.fill")
+                                        .font(.system(size: 8))
+                                        .foregroundStyle(.white)
+                                }
+                            } else {
+                                Image(
+                                    systemName: player.downloadedTrackIds.contains(active.id)
+                                        ? "arrow.down.circle.fill"
+                                        : "arrow.down.circle"
+                                )
+                                .font(.title3)
+                                .foregroundStyle(
+                                    player.downloadedTrackIds.contains(active.id)
+                                        ? theme.accentColor
+                                        : .white.opacity(0.85)
+                                )
+                            }
                         }
 
                         Button {
@@ -173,24 +214,35 @@ public struct NowPlayingFullSheet: View {
                             Image(systemName: active.isFavorite ? "heart.fill" : "heart")
                                 .font(.title3)
                                 .foregroundStyle(active.isFavorite ? theme.accentColor : .white.opacity(0.85))
+                                .scaleEffect(active.isFavorite ? 1.1 : 1.0)
+                                .animation(.spring(response: 0.25, dampingFraction: 0.6), value: active.isFavorite)
                         }
                     }
                 }
                 .padding(.horizontal, 28)
 
-                // Timeline Scrubber
+                // Smooth Scrubbing Timeline Slider (commits seek only when finger lifts)
                 VStack(spacing: 6) {
                     Slider(
                         value: Binding(
-                            get: { Double(player.positionMs) },
-                            set: { player.seek(toMs: Int($0)) }
+                            get: { player.isScrubbing ? player.scrubPositionMs : Double(player.positionMs) },
+                            set: { player.scrubPositionMs = $0 }
                         ),
-                        in: 0 ... Double(max(1, player.durationMs))
+                        in: 0 ... Double(max(1, player.durationMs)),
+                        onEditingChanged: { editing in
+                            if editing {
+                                player.scrubPositionMs = Double(player.positionMs)
+                                player.isScrubbing = true
+                            } else {
+                                player.isScrubbing = false
+                                player.seek(toMs: Int(player.scrubPositionMs))
+                            }
+                        }
                     )
                     .tint(.white)
 
                     HStack {
-                        Text(formatTime(ms: player.positionMs))
+                        Text(formatTime(ms: displayedPositionMs))
                         Spacer()
                         Text(formatTime(ms: player.durationMs))
                     }
@@ -203,6 +255,7 @@ public struct NowPlayingFullSheet: View {
                 HStack(spacing: 30) {
                     Button {
                         player.shuffleEnabled.toggle()
+                        player.triggerHaptic(0)
                     } label: {
                         Image(systemName: "shuffle")
                             .font(.headline)
@@ -234,6 +287,7 @@ public struct NowPlayingFullSheet: View {
                         let modes = RepeatMode.allCases
                         let nextIdx = ((modes.firstIndex(of: player.repeatMode) ?? 0) + 1) % modes.count
                         player.repeatMode = modes[nextIdx]
+                        player.triggerHaptic(0)
                     } label: {
                         Image(systemName: player.repeatMode == .one ? "repeat.1" : "repeat")
                             .font(.headline)
@@ -242,17 +296,54 @@ public struct NowPlayingFullSheet: View {
                 }
                 .foregroundStyle(.white)
 
-                // Bottom Utility Bar: Lyrics, Up Next & Dismiss
-                HStack(spacing: 36) {
+                // Bottom Utility Bar: Lyrics, AirPlay, Sleep Timer, Up Next & Dismiss
+                HStack(spacing: 22) {
                     Button {
                         withAnimation(.spring) {
                             player.isShowingLyrics.toggle()
                             if player.isShowingLyrics { player.isShowingQueue = false }
                         }
                     } label: {
-                        Label("Lời bài hát", systemImage: player.isShowingLyrics ? "quote.bubble.fill" : "quote.bubble")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(player.isShowingLyrics ? theme.accentColor : .white.opacity(0.85))
+                        VStack(spacing: 4) {
+                            Image(systemName: player.isShowingLyrics ? "quote.bubble.fill" : "quote.bubble")
+                                .font(.body)
+                            Text("Lời")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(player.isShowingLyrics ? theme.accentColor : .white.opacity(0.85))
+                    }
+
+                    #if canImport(UIKit)
+                    VStack(spacing: 2) {
+                        AirPlayRoutePickerButton()
+                            .frame(width: 28, height: 22)
+                        Text("AirPlay")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                    }
+                    #endif
+
+                    Menu {
+                        ForEach(SleepTimerPreset.allCases) { preset in
+                            Button {
+                                player.setSleepTimer(preset)
+                            } label: {
+                                if player.sleepTimerPreset == preset {
+                                    Label(preset.displayTitle, systemImage: "checkmark")
+                                } else {
+                                    Text(preset.displayTitle)
+                                }
+                            }
+                        }
+                    } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: player.sleepTimerPreset == .off ? "moon" : "moon.fill")
+                                .font(.body)
+                            Text(sleepTimerBadgeLabel)
+                                .font(.caption2.weight(.semibold))
+                                .monospacedDigit()
+                        }
+                        .foregroundStyle(player.sleepTimerPreset != .off ? theme.accentColor : .white.opacity(0.85))
                     }
 
                     Button {
@@ -261,21 +352,41 @@ public struct NowPlayingFullSheet: View {
                             if player.isShowingQueue { player.isShowingLyrics = false }
                         }
                     } label: {
-                        Label("Tiếp theo", systemImage: "list.bullet")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(player.isShowingQueue ? theme.accentColor : .white.opacity(0.85))
+                        VStack(spacing: 4) {
+                            Image(systemName: "list.bullet")
+                                .font(.body)
+                            Text("Tiếp theo")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(player.isShowingQueue ? theme.accentColor : .white.opacity(0.85))
                     }
 
                     Button {
                         dismiss()
                     } label: {
-                        Label("Thu gọn", systemImage: "chevron.down")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.8))
+                        VStack(spacing: 4) {
+                            Image(systemName: "chevron.down")
+                                .font(.body)
+                            Text("Thu gọn")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(.white.opacity(0.8))
                     }
                 }
-                .padding(.bottom, 22)
+                .padding(.bottom, 18)
             }
+        }
+    }
+
+    private var sleepTimerBadgeLabel: String {
+        switch player.sleepTimerPreset {
+        case .off:
+            return "Hẹn giờ"
+        case .endOfTrack:
+            return "Hết bài"
+        default:
+            let sec = player.sleepTimerRemainingSec
+            return String(format: "%d:%02d", sec / 60, sec % 60)
         }
     }
 

@@ -31,6 +31,7 @@ import {
   TrackSummarySchema,
   UpdatePlaybackSessionRequestSchema,
   UpdateProfileRequestSchema,
+  UpdateTrackRequestSchema,
   UpsertLyricRequestSchema,
   UserListeningStatsSchema,
   UserProfileSchema,
@@ -173,13 +174,31 @@ function resolveS3PublicEndpoint(c: HeaderReader, config: ApiConfig): string {
   return config.s3PublicEndpoint;
 }
 
+function signStaticMediaAssetUrl(
+  objectKey: string | null | undefined,
+  mediaBaseUrl: string,
+  config: ApiConfig,
+): string | null {
+  if (!objectKey) return null;
+  const cleanKey = objectKey.replace(/^\/+/, '');
+  if (!cleanKey) return null;
+  return buildSignedMediaUrl({
+    baseUrl: mediaBaseUrl,
+    objectPath: cleanKey,
+    resourcePrefix: path.posix.dirname(cleanKey),
+    secret: config.mediaSigningSecret,
+    ttlSec: config.mediaUrlTtlSec,
+    userId: null,
+  }).url;
+}
+
 function serializeUser(u: UserEntity, config: ApiConfig, mediaBaseUrl = config.publicMediaUrl) {
   return {
     id: u.id,
     email: u.email,
     username: u.username,
     displayName: u.displayName,
-    avatarUrl: u.avatarKey ? `${mediaBaseUrl}/${u.avatarKey}` : null,
+    avatarUrl: signStaticMediaAssetUrl(u.avatarKey, mediaBaseUrl, config),
     role: u.role,
     storageQuotaBytes: u.storageQuotaBytes,
     preferences: u.preferences,
@@ -201,7 +220,7 @@ function serializeTrack(t: TrackRecord, config: ApiConfig, mediaBaseUrl = config
     status: t.status,
     analysisStatus: t.analysisStatus,
     sourceType: t.sourceType,
-    artworkUrl: t.artworkKey ? `${mediaBaseUrl}/${t.artworkKey}` : null,
+    artworkUrl: signStaticMediaAssetUrl(t.artworkKey, mediaBaseUrl, config),
     blurhash: t.blurhash,
     isFavorite: t.isFavorite,
     hasSyncedLyrics: t.hasSyncedLyrics,
@@ -214,9 +233,7 @@ function serializeTrack(t: TrackRecord, config: ApiConfig, mediaBaseUrl = config
           energy: t.audioFeatures.energy,
           introEndSec: t.audioFeatures.introEndSec,
           outroStartSec: t.audioFeatures.outroStartSec,
-          waveformUrl: t.audioFeatures.waveformKey
-            ? `${mediaBaseUrl}/${t.audioFeatures.waveformKey}`
-            : null,
+          waveformUrl: signStaticMediaAssetUrl(t.audioFeatures.waveformKey, mediaBaseUrl, config),
           hasStems: Boolean(t.audioFeatures.stemsPrefixKey),
         }
       : null,
@@ -621,9 +638,10 @@ export function createV2Router(deps: AppDependencies) {
       page: q.page,
       limit: q.limit,
     });
+    const mediaBaseUrl = resolveMediaBaseUrl(c, deps.config);
     return c.json(
       {
-        items: result.items.map((t) => serializeTrack(t, deps.config)),
+        items: result.items.map((t) => serializeTrack(t, deps.config, mediaBaseUrl)),
         total: result.total,
         page: q.page,
         limit: q.limit,
@@ -695,7 +713,50 @@ export function createV2Router(deps: AppDependencies) {
     if (!track) {
       return c.json({ code: 'NOT_FOUND', message: 'Track not found' }, 404);
     }
-    return c.json(serializeTrack(track, deps.config), 200);
+    return c.json(serializeTrack(track, deps.config, resolveMediaBaseUrl(c, deps.config)), 200);
+  });
+
+  const updateTrackRoute = createRoute({
+    method: 'patch',
+    path: '/tracks/{trackId}',
+    operationId: 'updateTrack',
+    tags: ['Tracks'],
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: z.object({ trackId: z.coerce.number().int().positive() }),
+      body: {
+        content: { 'application/json': { schema: UpdateTrackRequestSchema } },
+        required: true,
+      },
+    },
+    responses: {
+      200: {
+        description: 'Updated track metadata',
+        content: { 'application/json': { schema: TrackSummarySchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+      404: {
+        description: 'Track not found or not owned by current user',
+        content: { 'application/json': { schema: ApiErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(updateTrackRoute, async (c) => {
+    const auth = c.get('auth');
+    if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
+    const { trackId } = c.req.valid('param');
+    const body = c.req.valid('json');
+    const updated = await deps.repo.updateTrackMetadata(trackId, auth.userId, {
+      title: body.title,
+    });
+    if (!updated) {
+      return c.json({ code: 'NOT_FOUND', message: 'Track not found' }, 404);
+    }
+    return c.json(serializeTrack(updated, deps.config, resolveMediaBaseUrl(c, deps.config)), 200);
   });
 
   const deleteTrackRoute = createRoute({
@@ -1375,7 +1436,9 @@ export function createV2Router(deps: AppDependencies) {
           trackCount: detail.playlist.trackCount,
           updatedAt: detail.playlist.updatedAt.toISOString(),
         },
-        tracks: detail.tracks.map((t) => serializeTrack(t, deps.config)),
+        tracks: detail.tracks.map((t) =>
+          serializeTrack(t, deps.config, resolveMediaBaseUrl(c, deps.config)),
+        ),
       },
       200,
     );
@@ -1540,7 +1603,8 @@ export function createV2Router(deps: AppDependencies) {
     const auth = c.get('auth');
     if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
     const items = await deps.repo.listFavorites(auth.userId);
-    return c.json({ items: items.map((t) => serializeTrack(t, deps.config)) }, 200);
+    const mediaBaseUrl = resolveMediaBaseUrl(c, deps.config);
+    return c.json({ items: items.map((t) => serializeTrack(t, deps.config, mediaBaseUrl)) }, 200);
   });
 
   const listeningStatsRoute = createRoute({
@@ -1565,10 +1629,11 @@ export function createV2Router(deps: AppDependencies) {
     const auth = c.get('auth');
     if (!auth) return c.json({ code: 'UNAUTHORIZED', message: 'Authentication required' }, 401);
     const stats = await deps.repo.getUserListeningStats(auth.userId);
+    const mediaBaseUrl = resolveMediaBaseUrl(c, deps.config);
     return c.json(
       {
         ...stats,
-        recentTracks: stats.recentTracks.map((t) => serializeTrack(t, deps.config)),
+        recentTracks: stats.recentTracks.map((t) => serializeTrack(t, deps.config, mediaBaseUrl)),
       },
       200,
     );

@@ -4,6 +4,7 @@ export interface WebTrackItem {
   artists: Array<{ id: number; name: string; role: string }>;
   durationMs: number | null;
   status: string;
+  artworkUrl?: string | null;
   isFavorite: boolean;
   hasSyncedLyrics: boolean;
   audioFeatures: {

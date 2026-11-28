@@ -520,5 +520,25 @@ describe('Core API v2 — End-to-End Integration', () => {
     expect(streamBareProxy.status).toBe(200);
     const s3 = await streamBareProxy.json();
     expect(s3.hlsMasterUrl).toMatch(/^https:\/\/music\.thaonv\.site\/media\/s\//);
+
+    // Case E: Owner can rename track via PATCH /tracks/{id} and Vietnamese search updates immediately
+    const renameRes = await app.request(`/api/v2/tracks/${track.id}`, {
+      method: 'PATCH',
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        'content-type': 'application/json',
+        host: 'music.thaonv.site',
+        'x-client-proto': 'https',
+      },
+      body: JSON.stringify({ title: 'Đêm Đô Thị (Acoustic)' }),
+    });
+    expect(renameRes.status).toBe(200);
+    const renamed = await renameRes.json();
+    expect(renamed.title).toBe('Đêm Đô Thị (Acoustic)');
+
+    const searchRenamed = await app.request('/api/v2/tracks?query=dem%20do%20thi', {
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+    expect((await searchRenamed.json()).items).toHaveLength(1);
   });
 });

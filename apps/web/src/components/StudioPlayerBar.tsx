@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { resolveSameOriginMediaUrl } from '../api/client.js';
 import { EQ_BANDS_HZ } from '../audio/DualDeckEngine.js';
 import { usePlayerStore } from '../store/playerStore.js';
 import { formatDurationMs, getArtworkGradient } from '../themes.js';
@@ -383,7 +384,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
           {/* Left: Now Playing Info */}
           <div className="flex min-w-0 flex-1 items-center gap-3.5">
             <div
-              className="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-white shadow-md transition-transform"
+              className="relative flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded-xl text-white shadow-md transition-transform"
               style={{
                 background: getArtworkGradient(currentTrack.id),
                 boxShadow: isPlaying
@@ -391,7 +392,15 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
                   : undefined,
               }}
             >
-              <Music2 className="h-5 w-5" />
+              {currentTrack.artworkUrl ? (
+                <img
+                  src={resolveSameOriginMediaUrl(currentTrack.artworkUrl)}
+                  alt={currentTrack.title}
+                  className="h-full w-full object-cover"
+                />
+              ) : (
+                <Music2 className="h-5 w-5" />
+              )}
               {isPlaying && (
                 <span className="absolute right-1 bottom-1 flex h-3 items-end gap-[1.5px] rounded-sm bg-black/55 px-1 py-0.5 backdrop-blur-sm">
                   <span

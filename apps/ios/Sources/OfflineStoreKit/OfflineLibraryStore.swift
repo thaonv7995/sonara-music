@@ -49,6 +49,18 @@ public actor OfflineLibraryStore {
         persistTracks()
     }
 
+    public func replaceTracks(_ tracks: [TrackSummary]) {
+        cachedTracks = Dictionary(uniqueKeysWithValues: tracks.map { ($0.id, $0) })
+        persistTracks()
+    }
+
+    public func removeTrack(trackId: Int) {
+        cachedTracks.removeValue(forKey: trackId)
+        cachedLyrics.removeValue(forKey: trackId)
+        try? FileManager.default.removeItem(at: fileURL("lyrics_\(trackId).json"))
+        persistTracks()
+    }
+
     public func searchCachedTracks(query: String = "") -> [TrackSummary] {
         let all = cachedTracks.values.sorted { $0.id > $1.id }
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)

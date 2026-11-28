@@ -1,6 +1,30 @@
 import Foundation
 import Security
 
+/// Shared defaults helper supporting an optional App Group suite (when enabled on paid Apple
+/// Developer teams) while transparently falling back to `UserDefaults.standard`.
+public enum SonaraSharedDefaults {
+    public static let appGroupId = "group.site.thaonv.music.sonara"
+
+    public static var suite: UserDefaults {
+        UserDefaults(suiteName: appGroupId) ?? .standard
+    }
+
+    public static func savedServerURL() -> String? {
+        if let grouped = UserDefaults(suiteName: appGroupId)?.string(forKey: "pm_server_url"),
+           !grouped.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        {
+            return grouped
+        }
+        return UserDefaults.standard.string(forKey: "pm_server_url")
+    }
+
+    public static func saveServerURL(_ url: String) {
+        UserDefaults.standard.set(url, forKey: "pm_server_url")
+        UserDefaults(suiteName: appGroupId)?.set(url, forKey: "pm_server_url")
+    }
+}
+
 public protocol TokenVault: Sendable {
     func loadTokens() async -> (accessToken: String, refreshToken: String)?
     func saveTokens(accessToken: String, refreshToken: String) async
