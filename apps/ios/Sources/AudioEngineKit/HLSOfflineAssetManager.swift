@@ -10,6 +10,8 @@ public final class HLSOfflineAssetManager: NSObject, @unchecked Sendable {
         let config = URLSessionConfiguration.background(
             withIdentifier: "site.thaonv.music.hls.offline.v2"
         )
+        config.isDiscretionary = false
+        config.sessionSendsLaunchEvents = true
         return AVAssetDownloadURLSession(
             configuration: config,
             assetDownloadDelegate: self,

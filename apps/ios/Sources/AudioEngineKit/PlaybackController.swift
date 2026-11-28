@@ -4,6 +4,9 @@ import MediaPlayer
 import MusicAPI
 import Observation
 import OfflineStoreKit
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Pure Native iOS 18 Playback Engine (`@Observable` + `@MainActor`)
 /// Integrates `AVQueuePlayer`, native offline HLS downloads, automatic loudness matching,
@@ -72,6 +75,7 @@ public final class PlaybackController {
         configureAppleAudioSession()
         configureRemoteTransportCommands()
         observePlayerProgress()
+        observePlaybackLifecycleNotifications()
     }
 
     public func selectTheme(_ themeId: String) {
@@ -112,6 +116,8 @@ public final class PlaybackController {
             }
         }
 
+        activateAudioSession()
+        player.automaticallyWaitsToMinimizeStalling = true
         player.removeAllItems()
         player.insert(playerItem, after: nil)
         player.play()
@@ -127,6 +133,7 @@ public final class PlaybackController {
             player.pause()
             isPlaying = false
         } else {
+            activateAudioSession()
             player.play()
             isPlaying = true
         }
@@ -390,7 +397,7 @@ public final class PlaybackController {
         _ = try? await apiClient.syncPlaybackSession(req)
     }
 
-    // MARK: - Apple Media Session, AirPlay 2 & Lock Screen
+    // MARK: - Apple Media Session, Background Audio, AirPlay 2 & Lock Screen
 
     private func configureAppleAudioSession() {
         #if os(iOS)
@@ -405,20 +412,139 @@ public final class PlaybackController {
         #endif
     }
 
+    private func activateAudioSession() {
+        #if os(iOS)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        #endif
+    }
+
+    private func observePlaybackLifecycleNotifications() {
+        let nc = NotificationCenter.default
+
+        // 1. Auto-advance seamlessly even while iPhone screen is locked / app is in background
+        nc.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            guard let self else { return }
+            let finishedItem = notification.object as? AVPlayerItem
+            Task { @MainActor [weak self] in
+                guard let self, finishedItem == nil || finishedItem === self.player.currentItem else { return }
+                await self.advanceInBackgroundSafely()
+            }
+        }
+
+        #if os(iOS)
+        // 2. Phone call / Siri / Alarm audio session interruption handling
+        nc.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let typeRaw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let optionsRaw = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            Task { @MainActor [weak self] in
+                guard let self,
+                      let typeRaw,
+                      let type = AVAudioSession.InterruptionType(rawValue: typeRaw)
+                else { return }
+                switch type {
+                case .began:
+                    self.player.pause()
+                    self.isPlaying = false
+                    self.updateNowPlayingMetadata()
+                case .ended:
+                    let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw)
+                    if options.contains(.shouldResume) {
+                        self.activateAudioSession()
+                        self.player.play()
+                        self.isPlaying = true
+                        self.updateNowPlayingMetadata()
+                    }
+                @unknown default:
+                    break
+                }
+            }
+        }
+
+        // 3. Pause cleanly when AirPods / headphones disconnect
+        nc.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let reasonRaw = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            Task { @MainActor [weak self] in
+                guard let self,
+                      let reasonRaw,
+                      let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw),
+                      reason == .oldDeviceUnavailable
+                else { return }
+                self.player.pause()
+                self.isPlaying = false
+                self.updateNowPlayingMetadata()
+            }
+        }
+        #endif
+    }
+
+    private func advanceInBackgroundSafely() async {
+        #if canImport(UIKit) && os(iOS)
+        var bgTaskId = UIBackgroundTaskIdentifier.invalid
+        bgTaskId = UIApplication.shared.beginBackgroundTask(withName: "SonaraNextTrack") {
+            if bgTaskId != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTaskId)
+                bgTaskId = .invalid
+            }
+        }
+        defer {
+            if bgTaskId != .invalid {
+                UIApplication.shared.endBackgroundTask(bgTaskId)
+            }
+        }
+        #endif
+        await skipToNext()
+    }
+
     private func configureRemoteTransportCommands() {
+        #if canImport(UIKit) && os(iOS)
+        UIApplication.shared.beginReceivingRemoteControlEvents()
+        #endif
+
         let center = MPRemoteCommandCenter.shared()
+        center.playCommand.isEnabled = true
         center.playCommand.addTarget { [weak self] _ in
-            Task { @MainActor in self?.togglePlayPause() }
+            Task { @MainActor in
+                guard let self, !self.isPlaying else { return }
+                self.togglePlayPause()
+            }
             return .success
         }
+        center.pauseCommand.isEnabled = true
         center.pauseCommand.addTarget { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isPlaying else { return }
+                self.togglePlayPause()
+            }
+            return .success
+        }
+        center.togglePlayPauseCommand.isEnabled = true
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
             Task { @MainActor in self?.togglePlayPause() }
             return .success
         }
+        center.nextTrackCommand.isEnabled = true
         center.nextTrackCommand.addTarget { [weak self] _ in
-            Task { @MainActor in await self?.skipToNext() }
+            Task { @MainActor in await self?.advanceInBackgroundSafely() }
             return .success
         }
+        center.previousTrackCommand.isEnabled = true
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            Task { @MainActor in await self?.skipToPrevious() }
+            return .success
+        }
+        center.changePlaybackPositionCommand.isEnabled = true
         center.changePlaybackPositionCommand.addTarget { [weak self] event in
             guard let posEvent = event as? MPChangePlaybackPositionCommandEvent else {
                 return .commandFailed
@@ -436,6 +562,15 @@ public final class PlaybackController {
             let ms = max(0, Int(CMTimeGetSeconds(time) * 1000))
             Task { @MainActor in
                 self.positionMs = ms
+                if let itemDuration = self.player.currentItem?.duration,
+                   itemDuration.isNumeric && !itemDuration.isIndefinite
+                {
+                    let totalMs = max(0, Int(CMTimeGetSeconds(itemDuration) * 1000))
+                    if totalMs > 0 && abs(totalMs - self.durationMs) > 500 {
+                        self.durationMs = totalMs
+                        self.updateNowPlayingMetadata()
+                    }
+                }
                 self.activeLyricIndex = LRCParser.activeLineIndex(in: self.activeLyricLines, atMs: ms)
             }
         }
@@ -453,6 +588,10 @@ public final class PlaybackController {
         if let albumTitle = track.album?.title {
             info[MPMediaItemPropertyAlbumTitle] = albumTitle
         }
-        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
+        let center = MPNowPlayingInfoCenter.default()
+        center.nowPlayingInfo = info
+        #if os(iOS)
+        center.playbackState = isPlaying ? .playing : .paused
+        #endif
     }
 }
