@@ -402,13 +402,21 @@ public final class PlaybackController {
     private func configureAppleAudioSession() {
         #if os(iOS)
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(
-            .playback,
-            mode: .default,
-            policy: .longFormAudio,
-            options: [.allowAirPlay, .allowBluetoothA2DP]
-        )
-        try? session.setActive(true)
+        do {
+            // `.playback` + `.longFormAudio` natively supports AirPlay 2, Bluetooth A2DP,
+            // hardware silent-switch bypass, and Lock Screen background playback.
+            // Passing `.allowAirPlay` / `.allowBluetoothA2DP` options is rejected with `.playback` (OSStatus 0x60).
+            try session.setCategory(
+                .playback,
+                mode: .default,
+                policy: .longFormAudio,
+                options: []
+            )
+            try session.setActive(true)
+        } catch {
+            try? session.setCategory(.playback, mode: .default)
+            try? session.setActive(true)
+        }
         #endif
     }
 
@@ -590,7 +598,7 @@ public final class PlaybackController {
         }
         let center = MPNowPlayingInfoCenter.default()
         center.nowPlayingInfo = info
-        #if os(iOS)
+        #if os(macOS)
         center.playbackState = isPlaying ? .playing : .paused
         #endif
     }
