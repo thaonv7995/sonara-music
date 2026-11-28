@@ -43,10 +43,10 @@
 /* Begin PBXFileReference section */
 		141A66289B94455756416167 /* CarPlaySceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CarPlaySceneDelegate.swift; sourceTree = "<group>"; };
 		1725F8ED8A365D70CC36F92D /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
-		25F58F8D18CE16F2DCF7118E /* PersonalMusicShareExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = PersonalMusicShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		25F58F8D18CE16F2DCF7118E /* PersonalMusicShareExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = PersonalMusicShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		283F63912F5E304BF39B61D1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		4F94E5CD9CF924BF6A8ED1C4 /* PersonalMusicApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PersonalMusicApp.swift; sourceTree = "<group>"; };
-		83674A948DE016FD08E819E1 /* PersonalMusic.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PersonalMusic.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		83674A948DE016FD08E819E1 /* PersonalMusic.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = PersonalMusic.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		892AD315F8F0EF4F6479785B /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		C637078F288F609049D1F0C3 /* ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = ios; path = .; sourceTree = SOURCE_ROOT; };
 		D329631E18CFD4CE8E01D70E /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -182,8 +182,6 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 1620;
-				TargetAttributes = {
-				};
 			};
 			buildConfigurationList = B827869A5F46C1E00B6D2981 /* Build configuration list for PBXProject "PersonalMusic" */;
 			developmentRegion = en;
@@ -374,6 +372,7 @@
 		4A0ED6B50B9AA9835760198D /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				DEVELOPMENT_TEAM = MPB66BJ242;
 				INFOPLIST_FILE = AppTargets/ShareExtension/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -391,6 +390,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = MPB66BJ242;
 				INFOPLIST_FILE = AppTargets/iOSApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -407,6 +407,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
+				DEVELOPMENT_TEAM = MPB66BJ242;
 				INFOPLIST_FILE = AppTargets/iOSApp/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -421,6 +422,7 @@
 		E2D4E340FD97254BC5F5AED4 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
+				DEVELOPMENT_TEAM = MPB66BJ242;
 				INFOPLIST_FILE = AppTargets/ShareExtension/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = (
 					"$(inherited)",
@@ -443,7 +445,7 @@
 				703B92D1D4F95B1C5A83B699 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
+			defaultConfigurationName = Release;
 		};
 		B67ABBE15D28DA26D0B67169 /* Build configuration list for PBXNativeTarget "PersonalMusicShareExtension" */ = {
 			isa = XCConfigurationList;
@@ -452,7 +454,7 @@
 				4A0ED6B50B9AA9835760198D /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
+			defaultConfigurationName = Release;
 		};
 		B827869A5F46C1E00B6D2981 /* Build configuration list for PBXProject "PersonalMusic" */ = {
 			isa = XCConfigurationList;
@@ -461,7 +463,7 @@
 				23E6A5D2273BCA9D8E410967 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
-			defaultConfigurationName = Debug;
+			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
 
