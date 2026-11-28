@@ -12,7 +12,7 @@ struct PersonalMusicApp: App {
 
     init() {
         #if DEBUG
-        let defaultEndpoint = "http://192.168.1.161:8088"
+        let defaultEndpoint = "http://192.168.1.161:22795"
         #else
         let defaultEndpoint = "https://api-be-music.thaonv.site"
         #endif

@@ -37,7 +37,7 @@ async function renderPopup(): Promise<void> {
   const loginApiBase = document.getElementById('loginApiBase') as HTMLInputElement;
   const settingsApiBase = document.getElementById('settingsApiBase') as HTMLInputElement;
 
-  const currentApiBase = state?.apiBase || 'http://localhost:8088';
+  const currentApiBase = state?.apiBase || 'http://localhost:22795';
   loginApiBase.value = currentApiBase;
   settingsApiBase.value = currentApiBase;
 

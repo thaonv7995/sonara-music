@@ -1,6 +1,6 @@
 # Project Overview: Sonara — Personal Music Streaming Platform (v2)
 
-**Sonara** is a self-hosted, high-resolution music streaming monorepo built for personal music ingestion, organization, and playback across **Web**, **Pure Native iOS 18+**, and **Browser Extension**.
+**Sonara** (`https://github.com/thaonv7995/sonara-music.git`) is a self-hosted, high-resolution music streaming monorepo built for personal music ingestion, organization, and playback across **Web**, **Pure Native iOS 18+**, and **Browser Extension**.
 
 ## 1. Architecture & Components
 
@@ -11,12 +11,12 @@
 - **Media Worker (`services/worker-media`, `@music/worker-media`)**: BullMQ consumer running single-pass FFmpeg 7 Apple CMAF fMP4 transcoding (`aac_64`, `opus_160`, `aac_256`, `alac_lossless`) and `yt-dlp` external link ingestion.
 - **Audio Analysis Worker (`services/audio-ai`)**: Python 3.12 (`uv`) worker computing EBU R128 loudness, 512-dim `pgvector` embeddings for similar-track radio, and synced lyrics lookup.
 - **Shared Packages (`packages/`)**: `@music/audio-core`, `@music/contracts`, `@music/db`.
-- **Edge & Storage (`infra/`)**: Caddy 2 HTTP/3 gateway (`infra/caddy/Caddyfile`) serving Web SPA, API/SSE, HMAC-verified `/media/*` HLS cache, and SigV4 presigned `PUT` uploads; SeaweedFS S3-compatible object storage (`infra/s3/seaweed-s3.json`).
+- **Edge & Storage (`infra/`)**: Caddy 2 HTTP/3 gateway (`infra/caddy/Caddyfile`, default port `22795`) serving Web SPA, API/SSE, HMAC-verified `/media/*` HLS cache, and SigV4 presigned `PUT` uploads; SeaweedFS S3-compatible object storage (`infra/s3/seaweed-s3.json`).
 
 ## 2. Deployment & Development Commands
 
-- **1-Command Server Deploy:** `./scripts/deploy.sh --domain music.yourdomain.com` (or `--url http://<ip>:8088 --port 8088`)
-- **1-Command Server Update:** `./scripts/update.sh`
+- **1-Command Server Deploy (`curl`):** `curl -fsSL https://raw.githubusercontent.com/thaonv7995/sonara-music/main/scripts/install.sh | bash` (default port `22795`)
+- **1-Command Server Update (`curl`):** `curl -fsSL https://raw.githubusercontent.com/thaonv7995/sonara-music/main/scripts/install.sh | bash -s -- --update`
 - **Local Verification:** `pnpm lint:fix && pnpm build && pnpm typecheck && pnpm test`
 - **iOS Package Check:** `cd apps/ios && swift run PersonalMusicKitSelfCheck`
 - **Legacy v1 Archive:** Preserved on Git branch `prod`.

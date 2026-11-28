@@ -8,17 +8,23 @@ PROFILE="core"
 DOMAIN=""
 PUBLIC_URL=""
 EDGE_PORT_ARG=""
+DEFAULT_PORT="22795"
+
+log()  { printf '\033[1;35m[Sonara]\033[0m %s\n' "$*"; }
+ok()   { printf '\033[1;32m[Sonara]\033[0m %s\n' "$*"; }
+warn() { printf '\033[1;33m[Sonara]\033[0m %s\n' "$*"; }
+err()  { printf '\033[1;31m[Sonara]\033[0m %s\n' "$*" >&2; }
 
 usage() {
   cat <<'EOF'
 Usage: ./scripts/deploy.sh [options]
 
 Options:
-  --domain <host>       Deploy directly on VPS with Automatic HTTPS (Let's Encrypt) on ports 80/443
+  --port <port>         HTTP port exposed by Sonara Edge Gateway (default: 22795)
+  --url <public-url>    Public URL when behind reverse proxy / Cloudflare Tunnel / IP
+                        Example: ./scripts/deploy.sh --url https://music.example.com --port 22795
+  --domain <host>       Direct VPS deploy with Automatic HTTPS (Let's Encrypt) on ports 80/443
                         Example: ./scripts/deploy.sh --domain music.example.com
-  --url <public-url>    Deploy behind existing reverse proxy / Cloudflare Tunnel / IP
-                        Example: ./scripts/deploy.sh --url http://192.168.1.10:8088 --port 8088
-  --port <port>         HTTP port exposed by Caddy Edge (default: 8088, or 80 with --domain)
   --profile <core|ai>   Docker Compose profile (default: core)
   -h, --help            Show this help message
 EOF
@@ -42,25 +48,40 @@ while [[ $# -gt 0 ]]; do
       PROFILE="${2:-core}"
       shift 2
       ;;
+    --branch)
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
       ;;
     *)
-      echo "[Sonara] Unknown option: $1" >&2
+      err "Unknown option: $1"
       usage
       exit 1
       ;;
   esac
 done
 
-# 1. Verify Docker & Compose v2
+# 1. Verify Docker & Compose v2 (use sudo automatically on Linux if current shell isn't in docker group yet)
 if ! command -v docker >/dev/null 2>&1; then
-  echo "[Sonara] Error: Docker is not installed. Install Docker first: https://docs.docker.com/engine/install/" >&2
+  err "Docker is not installed. Run the 1-command installer to auto-install prerequisites:"
+  echo "  curl -fsSL https://raw.githubusercontent.com/thaonv7995/sonara-music/main/scripts/install.sh | bash" >&2
   exit 1
 fi
-if ! docker compose version >/dev/null 2>&1; then
-  echo "[Sonara] Error: Docker Compose v2 plugin is required ('docker compose')." >&2
+
+DOCKER_CMD=(docker)
+if ! docker info >/dev/null 2>&1; then
+  if [[ "$(uname -s)" == "Linux" ]] && command -v sudo >/dev/null 2>&1 && sudo docker info >/dev/null 2>&1; then
+    DOCKER_CMD=(sudo docker)
+  else
+    err "Docker daemon is not reachable. Start Docker and try again."
+    exit 1
+  fi
+fi
+
+if ! "${DOCKER_CMD[@]}" compose version >/dev/null 2>&1; then
+  err "Docker Compose v2 plugin ('docker compose') is required."
   exit 1
 fi
 
@@ -85,9 +106,43 @@ gen_secret() {
   fi
 }
 
+detect_server_ip() {
+  local ip=""
+  if [[ "$(uname -s)" == "Linux" ]]; then
+    ip="$(curl -4 -fsS --max-time 3 https://api.ipify.org 2>/dev/null || true)"
+    if [[ -z "$ip" ]]; then
+      ip="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+    fi
+  elif [[ "$(uname -s)" == "Darwin" ]]; then
+    ip="$(ipconfig getifaddr en0 2>/dev/null || true)"
+  fi
+  if [[ -z "$ip" ]]; then
+    ip="localhost"
+  fi
+  echo "$ip"
+}
+
+open_firewall_port() {
+  local port="$1"
+  [[ "$(uname -s)" != "Linux" ]] && return 0
+  local sudo_cmd=""
+  [[ "$(id -u)" -ne 0 ]] && command -v sudo >/dev/null 2>&1 && sudo_cmd="sudo"
+
+  if command -v ufw >/dev/null 2>&1 && $sudo_cmd ufw status 2>/dev/null | grep -qi "Status: active"; then
+    log "Opening firewall port ${port}/tcp via UFW..."
+    $sudo_cmd ufw allow "${port}/tcp" >/dev/null 2>&1 || true
+  elif command -v firewall-cmd >/dev/null 2>&1 && $sudo_cmd firewall-cmd --state >/dev/null 2>&1; then
+    log "Opening firewall port ${port}/tcp via firewalld..."
+    $sudo_cmd firewall-cmd --permanent --add-port="${port}/tcp" >/dev/null 2>&1 || true
+    $sudo_cmd firewall-cmd --reload >/dev/null 2>&1 || true
+  fi
+}
+
 # 2. Initialize .env with strong random production secrets on first deploy
+FIRST_DEPLOY=0
 if [[ ! -f .env ]]; then
-  echo "[Sonara] Creating .env from .env.example with auto-generated secrets..."
+  FIRST_DEPLOY=1
+  log "Creating .env from .env.example with auto-generated production secrets..."
   cp .env.example .env
 
   PG_PASS="$(gen_secret | cut -c1-28)"
@@ -95,12 +150,12 @@ if [[ ! -f .env ]]; then
   MEDIA_SECRET="$(gen_secret)"
 
   set_env_var "POSTGRES_PASSWORD" "$PG_PASS" .env
-  set_env_var "DATABASE_URL" "postgresql://music:${PG_PASS}@localhost:5432/personal_music_v2" .env
+  set_env_var "DATABASE_URL" "postgresql://music:${PG_PASS}@localhost:22791/personal_music_v2" .env
   set_env_var "JWT_ACCESS_SECRET" "$JWT_SECRET" .env
   set_env_var "MEDIA_SIGNING_SECRET" "$MEDIA_SECRET" .env
 fi
 
-# 3. Apply CLI deployment overrides cleanly
+# 3. Apply Domain / URL / Port settings cleanly (default port: 22795)
 if [[ -n "$DOMAIN" ]]; then
   CLEAN_DOMAIN="${DOMAIN#https://}"
   CLEAN_DOMAIN="${CLEAN_DOMAIN#http://}"
@@ -111,38 +166,49 @@ if [[ -n "$DOMAIN" ]]; then
   set_env_var "PUBLIC_API_URL" "https://${CLEAN_DOMAIN}" .env
   set_env_var "PUBLIC_MEDIA_URL" "https://${CLEAN_DOMAIN}/media" .env
   set_env_var "S3_PUBLIC_ENDPOINT" "https://${CLEAN_DOMAIN}" .env
+  open_firewall_port 80
+  open_firewall_port 443
 elif [[ -n "$PUBLIC_URL" ]]; then
   CLEAN_URL="${PUBLIC_URL%/}"
+  TARGET_PORT="${EDGE_PORT_ARG:-$DEFAULT_PORT}"
   set_env_var "SITE_ADDRESS" ":80" .env
-  if [[ -n "$EDGE_PORT_ARG" ]]; then
-    set_env_var "EDGE_PORT" "$EDGE_PORT_ARG" .env
-  fi
+  set_env_var "EDGE_PORT" "$TARGET_PORT" .env
   set_env_var "PUBLIC_API_URL" "$CLEAN_URL" .env
   set_env_var "PUBLIC_MEDIA_URL" "${CLEAN_URL}/media" .env
   set_env_var "S3_PUBLIC_ENDPOINT" "$CLEAN_URL" .env
-elif [[ -n "$EDGE_PORT_ARG" ]]; then
-  set_env_var "EDGE_PORT" "$EDGE_PORT_ARG" .env
+  open_firewall_port "$TARGET_PORT"
+else
+  TARGET_PORT="${EDGE_PORT_ARG:-$DEFAULT_PORT}"
+  if [[ "$FIRST_DEPLOY" -eq 1 ]]; then
+    SERVER_IP="$(detect_server_ip)"
+    AUTO_URL="http://${SERVER_IP}:${TARGET_PORT}"
+    set_env_var "SITE_ADDRESS" ":80" .env
+    set_env_var "EDGE_PORT" "$TARGET_PORT" .env
+    set_env_var "PUBLIC_API_URL" "$AUTO_URL" .env
+    set_env_var "PUBLIC_MEDIA_URL" "${AUTO_URL}/media" .env
+    set_env_var "S3_PUBLIC_ENDPOINT" "$AUTO_URL" .env
+  elif [[ -n "$EDGE_PORT_ARG" ]]; then
+    set_env_var "EDGE_PORT" "$EDGE_PORT_ARG" .env
+  fi
+  open_firewall_port "$TARGET_PORT"
 fi
 
-# Load resolved values for health check output
+# Load resolved values
 set -a
 # shellcheck disable=SC1091
 source .env
 set +a
 
-echo "[Sonara] Building and starting Docker stack (profile: ${PROFILE})..."
-docker compose --profile "$PROFILE" up -d --build --remove-orphans
+# 4. Build & Start Complete Sonara Stack
+log "Building and starting Sonara Docker stack (profile: ${PROFILE}, port: ${EDGE_PORT:-22795})..."
+"${DOCKER_CMD[@]}" compose --profile "$PROFILE" up -d --build --remove-orphans
 
-# 4. Wait for API readiness via Edge Gateway
-HEALTH_URL="http://127.0.0.1:${EDGE_PORT:-8088}/healthz"
-if [[ "${SITE_ADDRESS:-:80}" != ":80" ]]; then
-  HEALTH_URL="${PUBLIC_API_URL:-http://127.0.0.1:8088}/healthz"
-fi
-
-echo "[Sonara] Waiting for services to become healthy..."
+# 5. Wait for API & Web Gateway readiness
+LOCAL_EDGE="http://127.0.0.1:${EDGE_PORT:-22795}"
+log "Waiting for Sonara services to become healthy..."
 HEALTHY=0
 for _ in $(seq 1 45); do
-  if curl -fsSk "$HEALTH_URL" >/dev/null 2>&1 || docker compose --profile "$PROFILE" exec -T api wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1; then
+  if curl -fsS "${LOCAL_EDGE}/healthz" >/dev/null 2>&1 || "${DOCKER_CMD[@]}" compose --profile "$PROFILE" exec -T api wget -qO- http://127.0.0.1:8080/healthz >/dev/null 2>&1; then
     HEALTHY=1
     break
   fi
@@ -150,16 +216,25 @@ for _ in $(seq 1 45); do
 done
 
 if [[ "$HEALTHY" -ne 1 ]]; then
-  echo "[Sonara] Warning: Health check timed out. Inspect logs with: docker compose --profile ${PROFILE} logs -f api caddy" >&2
+  err "Health check timed out. Inspect logs with: docker compose --profile ${PROFILE} logs -f api caddy"
   exit 1
 fi
 
+# 6. Verify Web SPA responds 200 through Caddy
+if ! curl -fsS -o /dev/null "${LOCAL_EDGE}/" 2>/dev/null; then
+  warn "Caddy Edge is warming up; check status with: docker compose --profile ${PROFILE} ps"
+fi
+
 echo ""
-echo "=========================================================="
-echo "  Sonara deployed successfully!"
-echo "=========================================================="
-echo "  Web App       : ${PUBLIC_API_URL:-http://localhost:${EDGE_PORT:-8088}}"
-echo "  API Reference : ${PUBLIC_API_URL:-http://localhost:${EDGE_PORT:-8088}}/docs"
-echo "  iOS / Ext URL : ${PUBLIC_API_URL:-http://localhost:${EDGE_PORT:-8088}}"
-echo "  Update later  : ./scripts/update.sh"
+ok "=========================================================="
+ok "  Sonara Music Server deployed & running!"
+ok "=========================================================="
+echo "  Install Dir   : ${ROOT_DIR}"
+echo "  Listening Port: ${EDGE_PORT:-22795}"
+echo "  Web App       : ${PUBLIC_API_URL:-http://localhost:${EDGE_PORT:-22795}}"
+echo "  API Reference : ${PUBLIC_API_URL:-http://localhost:${EDGE_PORT:-22795}}/docs"
+echo "  iOS / Ext URL : ${PUBLIC_API_URL:-http://localhost:${EDGE_PORT:-22795}}"
+echo ""
+echo "  1-Command Update:"
+echo "    curl -fsSL https://raw.githubusercontent.com/thaonv7995/sonara-music/main/scripts/install.sh | bash -s -- --update"
 echo "=========================================================="

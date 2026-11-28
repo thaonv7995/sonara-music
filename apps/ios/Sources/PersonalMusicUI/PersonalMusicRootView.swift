@@ -124,7 +124,7 @@ public struct PersonalMusicRootView: View {
 
                             if player.showServerUrlEditor {
                                 TextField(
-                                    "http://192.168.1.161:8088",
+                                    "http://192.168.1.161:22795",
                                     text: $player.serverUrlInput
                                 )
                                 .textFieldStyle(.roundedBorder)
@@ -445,7 +445,7 @@ public struct PersonalMusicRootView: View {
 
                         Section("Máy chủ kết nối") {
                             HStack(spacing: 8) {
-                                TextField("http://192.168.1.161:8088", text: $player.serverUrlInput)
+                                TextField("http://192.168.1.161:22795", text: $player.serverUrlInput)
                                     .autocorrectionDisabled()
                                     #if os(iOS)
                                     .textInputAutocapitalization(.never)

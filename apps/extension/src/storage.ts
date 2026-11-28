@@ -30,7 +30,7 @@ export interface CaptureStatsSummary {
   duplicates: number;
 }
 
-const DEFAULT_API_BASE = 'http://localhost:8088';
+const DEFAULT_API_BASE = 'http://localhost:22795';
 const VALID_THEMES: readonly ExtensionThemeId[] = [
   'obsidian',
   'emerald',

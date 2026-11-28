@@ -27,7 +27,7 @@ public final class ShareViewController: UIViewController {
             Task { @MainActor [weak self] in
                 if let urlString {
                     #if DEBUG
-                    let defaultEndpoint = "http://192.168.1.161:8088"
+                    let defaultEndpoint = "http://192.168.1.161:22795"
                     #else
                     let defaultEndpoint = "https://api-be-music.thaonv.site"
                     #endif
