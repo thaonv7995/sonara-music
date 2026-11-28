@@ -538,115 +538,118 @@ export function AiProviderSettings({
         </div>
       </div>
 
-      {/* Automation & Schedule Options */}
-      <div
-        className="grid gap-4 rounded-2xl border p-4 md:grid-cols-2"
+      {/* Collapsible Advanced Automation & Schedule Options */}
+      <details
+        className="rounded-2xl border p-4"
         style={{ backgroundColor: 'var(--bg-canvas)', borderColor: 'var(--border-subtle)' }}
       >
-        <div className="space-y-2.5 text-xs">
-          <p
-            className="font-bold uppercase tracking-wider"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            Hành vi tự động của Trợ lý AI
-          </p>
-          <label className="flex cursor-pointer items-center gap-2.5">
-            <input
-              type="checkbox"
-              checked={settings.autoReviewOnIngest}
-              onChange={(e) => setSettings({ ...settings, autoReviewOnIngest: e.target.checked })}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-            <span>Tự động phân tích & gắn mood ngay khi thêm bài mới</span>
-          </label>
-          <label className="flex cursor-pointer items-center gap-2.5">
-            <input
-              type="checkbox"
-              checked={settings.autoCleanTitle}
-              onChange={(e) => setSettings({ ...settings, autoCleanTitle: e.target.checked })}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-            <span>Tự đổi tên sạch luôn (nếu tắt sẽ đưa vào mục Đề xuất chờ duyệt)</span>
-          </label>
-          <label className="flex cursor-pointer items-center gap-2.5">
-            <input
-              type="checkbox"
-              checked={settings.autoAssignPlaylists}
-              onChange={(e) => setSettings({ ...settings, autoAssignPlaylists: e.target.checked })}
-              className="h-4 w-4 accent-[var(--accent)]"
-            />
-            <span>Tự làm mới 4 Daily Mix AI hằng ngày</span>
-          </label>
-        </div>
-
-        <div className="space-y-3 text-xs">
-          <p
-            className="font-bold uppercase tracking-wider"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            Lịch chạy Daily Curator & Failover dự phòng
-          </p>
-          <div className="flex items-center gap-3">
-            <label htmlFor="daily-cron-hour" style={{ color: 'var(--text-secondary)' }}>
-              Giờ chạy hằng ngày:
+        <summary
+          className="cursor-pointer select-none text-xs font-semibold"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          Tuỳ chọn nâng cao (lịch chạy hằng ngày, tự đổi tên & failover dự phòng)
+        </summary>
+        <div
+          className="mt-4 grid gap-4 border-t pt-4 md:grid-cols-2"
+          style={{ borderColor: 'var(--border-subtle)' }}
+        >
+          <div className="space-y-2.5 text-xs">
+            <label className="flex cursor-pointer items-center gap-2.5">
+              <input
+                type="checkbox"
+                checked={settings.autoReviewOnIngest}
+                onChange={(e) => setSettings({ ...settings, autoReviewOnIngest: e.target.checked })}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+              <span>Tự phân tích ngầm khi thêm bài mới</span>
             </label>
-            <select
-              id="daily-cron-hour"
-              value={settings.dailyCronHour}
-              onChange={(e) => setSettings({ ...settings, dailyCronHour: Number(e.target.value) })}
-              className="rounded-lg border px-2.5 py-1.5 text-xs outline-none"
-              style={{
-                backgroundColor: 'var(--bg-surface)',
-                borderColor: 'var(--border-subtle)',
-                color: 'var(--text-primary)',
-              }}
-            >
-              {[
-                0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
-                23,
-              ].map((hourVal) => (
-                <option key={`cron-hour-${hourVal}`} value={hourVal}>
-                  {String(hourVal).padStart(2, '0')}:00 ({settings.timezone})
-                </option>
-              ))}
-            </select>
+            <label className="flex cursor-pointer items-center gap-2.5">
+              <input
+                type="checkbox"
+                checked={settings.autoCleanTitle}
+                onChange={(e) => setSettings({ ...settings, autoCleanTitle: e.target.checked })}
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+              <span>Tự đổi tên sạch luôn (không cần hỏi duyệt)</span>
+            </label>
+            <label className="flex cursor-pointer items-center gap-2.5">
+              <input
+                type="checkbox"
+                checked={settings.autoAssignPlaylists}
+                onChange={(e) =>
+                  setSettings({ ...settings, autoAssignPlaylists: e.target.checked })
+                }
+                className="h-4 w-4 accent-[var(--accent)]"
+              />
+              <span>Tự làm mới Daily Mixes mỗi ngày</span>
+            </label>
           </div>
-          <div>
-            <p className="mb-1.5" style={{ color: 'var(--text-secondary)' }}>
-              Tự chuyển sang provider dự phòng khi hết quota / mất phiên:
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {providers
-                .filter((p) => p.id !== settings.defaultProvider)
-                .map((p) => {
-                  const selected = settings.fallbackProviders.includes(p.id);
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      onClick={() => toggleFallback(p.id)}
-                      className="rounded-full border px-2.5 py-1 text-[11px] font-medium transition"
-                      style={
-                        selected
-                          ? {
-                              borderColor: 'var(--accent)',
-                              backgroundColor: 'var(--accent-soft)',
-                              color: 'var(--accent)',
-                            }
-                          : {
-                              borderColor: 'var(--border-subtle)',
-                              color: 'var(--text-muted)',
-                            }
-                      }
-                    >
-                      {p.displayName}
-                    </button>
-                  );
-                })}
+
+          <div className="space-y-3 text-xs">
+            <div className="flex items-center gap-3">
+              <label htmlFor="daily-cron-hour" style={{ color: 'var(--text-secondary)' }}>
+                Giờ chạy hằng ngày:
+              </label>
+              <select
+                id="daily-cron-hour"
+                value={settings.dailyCronHour}
+                onChange={(e) =>
+                  setSettings({ ...settings, dailyCronHour: Number(e.target.value) })
+                }
+                className="rounded-lg border px-2.5 py-1.5 text-xs outline-none"
+                style={{
+                  backgroundColor: 'var(--bg-surface)',
+                  borderColor: 'var(--border-subtle)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                {[
+                  0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22,
+                  23,
+                ].map((hourVal) => (
+                  <option key={`cron-hour-${hourVal}`} value={hourVal}>
+                    {String(hourVal).padStart(2, '0')}:00 ({settings.timezone})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <p className="mb-1.5" style={{ color: 'var(--text-secondary)' }}>
+                Provider dự phòng tự động:
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {providers
+                  .filter((p) => p.id !== settings.defaultProvider)
+                  .map((p) => {
+                    const selected = settings.fallbackProviders.includes(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => toggleFallback(p.id)}
+                        className="rounded-full border px-2.5 py-1 text-[11px] font-medium transition"
+                        style={
+                          selected
+                            ? {
+                                borderColor: 'var(--accent)',
+                                backgroundColor: 'var(--accent-soft)',
+                                color: 'var(--accent)',
+                              }
+                            : {
+                                borderColor: 'var(--border-subtle)',
+                                color: 'var(--text-muted)',
+                              }
+                        }
+                      >
+                        {p.displayName}
+                      </button>
+                    );
+                  })}
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </details>
 
       <div className="flex justify-end">
         <button
