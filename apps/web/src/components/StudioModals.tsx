@@ -1,60 +1,69 @@
 import { ArrowRight, Music2, Pencil, Search, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { type WebTrackItem, apiFetch, resolveSameOriginMediaUrl } from '../api/client.js';
+import { useTrackSearchPreview } from '../hooks/useTrackSearchPreview.js';
 import { formatDurationMs, getArtworkGradient } from '../themes.js';
 
 export type NavSection = 'home' | 'assistant' | 'library' | 'playlists' | 'add' | 'settings';
+
+const QUICK_SEARCH_LIMIT = 8;
 
 export function CommandPaletteModal({
   tracks,
   onClose,
   onSelectTrack,
+  onSearchLibrary,
   onNavigate,
 }: {
   tracks: WebTrackItem[];
   onClose: () => void;
-  onSelectTrack: (track: WebTrackItem) => void;
+  onSelectTrack: (track: WebTrackItem, results: WebTrackItem[]) => void;
+  onSearchLibrary: (query: string) => void;
   onNavigate: (tab: NavSection) => void;
 }) {
   const [q, setQ] = useState('');
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const lowered = q.trim().toLowerCase();
-  const matched = tracks
-    .filter((t) => {
-      if (!lowered) return true;
-      const artistText = t.artists
-        .map((a) => a.name)
-        .join(' ')
-        .toLowerCase();
-      return t.title.toLowerCase().includes(lowered) || artistText.includes(lowered);
-    })
-    .slice(0, 8);
+  const query = q.trim();
+  const { preview: currentPreview, retry } = useTrackSearchPreview(query, QUICK_SEARCH_LIMIT);
+  const matched = query ? (currentPreview?.items ?? []) : tracks.slice(0, QUICK_SEARCH_LIMIT);
 
   useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const returnFocus = document.activeElement;
+    dialog.showModal();
     inputRef.current?.focus();
+    return () => {
+      dialog.close();
+      if (returnFocus instanceof HTMLElement) returnFocus.focus({ preventScroll: true });
+    };
   }, []);
 
+  const selectTrack = (track: WebTrackItem) => {
+    const queue = query ? matched.filter((item) => item.status === 'ready') : tracks;
+    onSelectTrack(track, queue);
+    onClose();
+  };
+
   return (
-    <div
-      className="pm-backdrop-enter fixed inset-0 z-50 flex items-start justify-center bg-black/65 p-4 pt-20 backdrop-blur-md"
+    <dialog
+      ref={dialogRef}
+      aria-label="Tìm kiếm nhanh"
+      className="pm-backdrop-enter fixed inset-0 m-0 h-full max-h-none w-full max-w-none items-start justify-center bg-transparent p-4 pt-20 backdrop:bg-black/65 backdrop:backdrop-blur-md open:flex"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
       onKeyDown={(e) => {
         if (e.key === 'Escape') {
-          onClose();
-        } else if (e.key === 'ArrowDown' && matched.length > 0) {
           e.preventDefault();
-          setSelectedIdx((i) => (i + 1) % matched.length);
-        } else if (e.key === 'ArrowUp' && matched.length > 0) {
-          e.preventDefault();
-          setSelectedIdx((i) => (i <= 0 ? matched.length - 1 : i - 1));
-        } else if (e.key === 'Enter' && matched[selectedIdx]?.status === 'ready') {
-          e.preventDefault();
-          onSelectTrack(matched[selectedIdx]!);
           onClose();
         }
+      }}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
       }}
     >
       <div
@@ -72,17 +81,30 @@ export function CommandPaletteModal({
           <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--accent)' }} />
           <input
             ref={inputRef}
-            type="text"
+            type="search"
+            aria-label="Tìm nhanh bài hát hoặc nghệ sĩ"
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
               setSelectedIdx(0);
             }}
-            placeholder="Tìm nhanh bài hát, nghệ sĩ hoặc chuyển trang..."
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing || matched.length === 0) return;
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                const step = e.key === 'ArrowDown' ? 1 : -1;
+                setSelectedIdx((i) => (i + step + matched.length) % matched.length);
+              } else if (e.key === 'Enter') {
+                const selected = matched[selectedIdx];
+                if (selected?.status === 'ready') selectTrack(selected);
+              }
+            }}
+            placeholder="Tìm nhanh bài hát hoặc nghệ sĩ..."
             className="flex-1 bg-transparent text-sm outline-none placeholder:text-[var(--text-muted)]"
           />
           <button
             type="button"
+            aria-label="Đóng tìm kiếm nhanh"
             onClick={onClose}
             className="pm-press rounded-lg p-1 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
           >
@@ -90,7 +112,7 @@ export function CommandPaletteModal({
           </button>
         </div>
 
-        <div className="max-h-[420px] space-y-5 overflow-y-auto p-4">
+        <div className="max-h-[min(420px,calc(100dvh-10rem))] space-y-5 overflow-y-auto p-4">
           <div>
             <p
               className="mb-2 px-2 text-[11px] font-semibold tracking-wider uppercase"
@@ -134,9 +156,24 @@ export function CommandPaletteModal({
               className="mb-2 px-2 text-[11px] font-semibold tracking-wider uppercase"
               style={{ color: 'var(--text-muted)' }}
             >
-              Bài hát ({matched.length})
+              Bài hát{currentPreview && !currentPreview.failed ? ` (${currentPreview.total})` : ''}
             </p>
-            {matched.length === 0 ? (
+            {query && !currentPreview ? (
+              <output className="block px-2 py-6 text-center text-xs text-[var(--text-muted)]">
+                Đang tìm bài hát…
+              </output>
+            ) : currentPreview?.failed ? (
+              <div className="flex items-center justify-center gap-3 px-2 py-6 text-xs">
+                <output className="text-[var(--text-muted)]">Không thể tìm bài hát.</output>
+                <button
+                  type="button"
+                  className="font-semibold text-[var(--accent)] hover:underline"
+                  onClick={retry}
+                >
+                  Thử lại
+                </button>
+              </div>
+            ) : matched.length === 0 ? (
               <p className="px-2 py-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
                 Không tìm thấy bài hát phù hợp.
               </p>
@@ -150,10 +187,7 @@ export function CommandPaletteModal({
                       type="button"
                       disabled={t.status !== 'ready'}
                       onMouseEnter={() => setSelectedIdx(idx)}
-                      onClick={() => {
-                        onSelectTrack(t);
-                        onClose();
-                      }}
+                      onClick={() => selectTrack(t)}
                       className="flex w-full items-center justify-between gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-[var(--bg-hover)] disabled:opacity-45"
                       style={{
                         backgroundColor: highlighted ? 'var(--bg-active)' : undefined,
@@ -191,12 +225,24 @@ export function CommandPaletteModal({
                     </button>
                   );
                 })}
+                {currentPreview && currentPreview.total > matched.length && (
+                  <button
+                    type="button"
+                    className="w-full rounded-xl px-3 py-2 text-left text-xs font-semibold text-[var(--accent)] hover:bg-[var(--bg-hover)]"
+                    onClick={() => {
+                      onSearchLibrary(query);
+                      onClose();
+                    }}
+                  >
+                    Xem tất cả {currentPreview.total} kết quả
+                  </button>
+                )}
               </div>
             )}
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 

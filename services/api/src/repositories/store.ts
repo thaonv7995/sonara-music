@@ -8,8 +8,11 @@ import {
   type Database,
   type SmartPlaylistRulesJson,
   type UserPreferencesJson,
+  albums,
   artists,
   favorites,
+  findOrCreateCatalogAlbum,
+  findOrCreateCatalogArtist,
   genres,
   mixSegments,
   mixes,
@@ -26,7 +29,21 @@ import {
   tracks,
   users,
 } from '@music/db';
-import { and, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  isNull,
+  like,
+  lte,
+  ne,
+  or,
+  sql,
+} from 'drizzle-orm';
 
 export interface UserEntity {
   id: number;
@@ -63,6 +80,7 @@ export interface TrackRecord {
   artworkKey: string | null;
   blurhash: string | null;
   isGaplessAlbum: boolean;
+  album: TrackAlbum | null;
   artists: Array<{ id: number; name: string; role: string }>;
   genres: string[];
   audioFeatures: {
@@ -81,12 +99,28 @@ export interface TrackRecord {
   createdAt: Date;
 }
 
+type TrackAlbum = Pick<
+  typeof albums.$inferSelect,
+  'id' | 'title' | 'releaseYear' | 'artworkKey' | 'blurhash' | 'isGaplessAlbum'
+>;
+
+interface TrackFacets {
+  artists: Array<{ id: number; name: string }>;
+  albums: Array<{ id: number; name: string }>;
+  genres: string[];
+}
+
 export interface ListTracksFilter {
   viewerUserId?: number | null;
   query?: string;
   minBpm?: number;
   maxBpm?: number;
   camelotKey?: string;
+  artistId?: number;
+  albumId?: number;
+  genre?: string;
+  sort?: 'newest' | 'title';
+  scope?: 'favorites' | 'processing';
   onlyMine?: boolean;
   page: number;
   limit: number;
@@ -153,6 +187,7 @@ export interface MusicRepository {
   ): Promise<TrackRecord | null>;
   getTrackForViewer(trackId: number, viewerUserId?: number | null): Promise<TrackRecord | null>;
   listTracks(filter: ListTracksFilter): Promise<{ items: TrackRecord[]; total: number }>;
+  listTrackFacets(viewerUserId: number | null): Promise<TrackFacets>;
   getTrackRadio(
     trackId: number,
     viewerUserId: number | null,
@@ -264,6 +299,7 @@ export interface MusicRepository {
     patch: {
       title?: string;
       artistName?: string;
+      albumTitle?: string;
       genres?: string[];
       releaseYear?: number | null;
       artworkKey?: string;
@@ -520,38 +556,67 @@ export class DrizzleMusicRepository implements MusicRepository {
   ): Promise<TrackRecord[]> {
     if (rawTracks.length === 0) return [];
     const ids = rawTracks.map((t) => t.id);
+    const albumIds = [...new Set(rawTracks.flatMap((track) => track.albumId ?? []))];
+    const primaryArtistIds = [
+      ...new Set(rawTracks.flatMap((track) => track.primaryArtistId ?? [])),
+    ];
 
-    const [featuresRows, lyricRows, favRows, artistRows, genreRows] = await Promise.all([
-      this.db.select().from(trackAudioFeatures).where(inArray(trackAudioFeatures.trackId, ids)),
-      this.db.select().from(trackLyrics).where(inArray(trackLyrics.trackId, ids)),
-      viewerUserId
-        ? this.db
-            .select()
-            .from(favorites)
-            .where(and(eq(favorites.userId, viewerUserId), inArray(favorites.trackId, ids)))
-        : Promise.resolve([]),
-      this.db
-        .select({
-          trackId: trackArtists.trackId,
-          artistId: artists.id,
-          name: artists.name,
-          role: trackArtists.role,
-        })
-        .from(trackArtists)
-        .innerJoin(artists, eq(trackArtists.artistId, artists.id))
-        .where(inArray(trackArtists.trackId, ids)),
-      this.db
-        .select({
-          trackId: trackGenres.trackId,
-          name: genres.name,
-        })
-        .from(trackGenres)
-        .innerJoin(genres, eq(trackGenres.genreId, genres.id))
-        .where(inArray(trackGenres.trackId, ids)),
-    ]);
+    const [featuresRows, lyricRows, favRows, artistRows, genreRows, albumRows, primaryArtists] =
+      await Promise.all([
+        this.db.select().from(trackAudioFeatures).where(inArray(trackAudioFeatures.trackId, ids)),
+        this.db
+          .select({ trackId: trackLyrics.trackId })
+          .from(trackLyrics)
+          .where(and(inArray(trackLyrics.trackId, ids), eq(trackLyrics.isSynced, true))),
+        viewerUserId
+          ? this.db
+              .select({ trackId: favorites.trackId })
+              .from(favorites)
+              .where(and(eq(favorites.userId, viewerUserId), inArray(favorites.trackId, ids)))
+          : Promise.resolve([]),
+        this.db
+          .select({
+            trackId: trackArtists.trackId,
+            artistId: artists.id,
+            name: artists.name,
+            role: trackArtists.role,
+          })
+          .from(trackArtists)
+          .innerJoin(artists, eq(trackArtists.artistId, artists.id))
+          .where(inArray(trackArtists.trackId, ids)),
+        this.db
+          .select({
+            trackId: trackGenres.trackId,
+            name: genres.name,
+          })
+          .from(trackGenres)
+          .innerJoin(genres, eq(trackGenres.genreId, genres.id))
+          .where(inArray(trackGenres.trackId, ids)),
+        albumIds.length
+          ? this.db
+              .select({
+                id: albums.id,
+                title: albums.title,
+                releaseYear: albums.releaseYear,
+                artworkKey: albums.artworkKey,
+                blurhash: albums.blurhash,
+                isGaplessAlbum: albums.isGaplessAlbum,
+              })
+              .from(albums)
+              .where(inArray(albums.id, albumIds))
+          : Promise.resolve([]),
+        primaryArtistIds.length
+          ? this.db
+              .select({ id: artists.id, name: artists.name })
+              .from(artists)
+              .where(inArray(artists.id, primaryArtistIds))
+          : Promise.resolve([]),
+      ]);
 
+    const albumMap = new Map(albumRows.map((album) => [album.id, album]));
+    const primaryArtistMap = new Map(primaryArtists.map((artist) => [artist.id, artist]));
     const featureMap = new Map(featuresRows.map((f) => [f.trackId, f]));
-    const syncedLyricSet = new Set(lyricRows.filter((l) => l.isSynced).map((l) => l.trackId));
+    const syncedLyricSet = new Set(lyricRows.map((l) => l.trackId));
     const favSet = new Set(favRows.map((f) => f.trackId));
     const artistMap = new Map<number, Array<{ id: number; name: string; role: string }>>();
     for (const a of artistRows) {
@@ -568,6 +633,12 @@ export class DrizzleMusicRepository implements MusicRepository {
 
     return rawTracks.map((t) => {
       const af = featureMap.get(t.id);
+      const album = albumMap.get(t.albumId ?? 0) ?? null;
+      const trackArtistList = artistMap.get(t.id) ?? [];
+      const primary = primaryArtistMap.get(t.primaryArtistId ?? 0);
+      if (primary && !trackArtistList.some((artist) => artist.id === primary.id)) {
+        trackArtistList.unshift({ ...primary, role: 'primary' });
+      }
       return {
         id: t.id,
         ownerId: t.ownerId,
@@ -588,8 +659,9 @@ export class DrizzleMusicRepository implements MusicRepository {
         losslessKey: t.losslessKey,
         artworkKey: t.artworkKey,
         blurhash: t.blurhash,
-        isGaplessAlbum: false,
-        artists: artistMap.get(t.id) ?? [],
+        isGaplessAlbum: album?.isGaplessAlbum ?? false,
+        album,
+        artists: trackArtistList,
         genres: genreMap.get(t.id) ?? [],
         audioFeatures: af
           ? {
@@ -709,31 +781,87 @@ export class DrizzleMusicRepository implements MusicRepository {
   }
 
   async listTracks(filter: ListTracksFilter): Promise<{ items: TrackRecord[]; total: number }> {
-    const conditions = [];
-    if (filter.onlyMine && filter.viewerUserId) {
-      conditions.push(eq(tracks.ownerId, filter.viewerUserId));
-    } else if (filter.viewerUserId) {
-      conditions.push(or(eq(tracks.ownerId, filter.viewerUserId), nePrivateCondition()));
-    } else {
-      conditions.push(nePrivateCondition());
-    }
+    const conditions = [
+      filter.onlyMine && filter.viewerUserId
+        ? eq(tracks.ownerId, filter.viewerUserId)
+        : visibleTrackCondition(filter.viewerUserId),
+    ];
 
     if (filter.query) {
       const norm = normalizeSearchText(filter.query);
       if (norm) {
-        conditions.push(sql`${tracks.searchNormalized} LIKE ${`%${norm}%`}`);
+        const pattern = `%${norm}%`;
+        const matchingArtist = this.db
+          .select({ id: trackArtists.artistId })
+          .from(trackArtists)
+          .innerJoin(artists, eq(trackArtists.artistId, artists.id))
+          .where(and(eq(trackArtists.trackId, tracks.id), like(artists.searchNormalized, pattern)));
+        const matchingPrimaryArtist = this.db
+          .select({ id: artists.id })
+          .from(artists)
+          .where(
+            and(eq(artists.id, tracks.primaryArtistId), like(artists.searchNormalized, pattern)),
+          );
+        conditions.push(
+          or(
+            like(tracks.searchNormalized, pattern),
+            exists(matchingArtist),
+            exists(matchingPrimaryArtist),
+          )!,
+        );
       }
+    }
+
+    if (filter.artistId !== undefined) {
+      const matchingArtist = this.db
+        .select({ id: trackArtists.artistId })
+        .from(trackArtists)
+        .where(
+          and(eq(trackArtists.trackId, tracks.id), eq(trackArtists.artistId, filter.artistId)),
+        );
+      conditions.push(or(eq(tracks.primaryArtistId, filter.artistId), exists(matchingArtist))!);
+    }
+    if (filter.albumId !== undefined) {
+      conditions.push(
+        filter.albumId === 0 ? isNull(tracks.albumId) : eq(tracks.albumId, filter.albumId),
+      );
+    }
+    if (filter.genre !== undefined) {
+      const matchingGenre = this.db
+        .select({ id: trackGenres.genreId })
+        .from(trackGenres)
+        .innerJoin(genres, eq(trackGenres.genreId, genres.id))
+        .where(and(eq(trackGenres.trackId, tracks.id), eq(genres.name, filter.genre)));
+      conditions.push(exists(matchingGenre));
+    }
+    if (filter.scope === 'processing') conditions.push(ne(tracks.status, 'ready'));
+    if (filter.scope === 'favorites') {
+      if (!filter.viewerUserId) return { items: [], total: 0 };
+      const matchingFavorite = this.db
+        .select({ id: favorites.trackId })
+        .from(favorites)
+        .where(and(eq(favorites.trackId, tracks.id), eq(favorites.userId, filter.viewerUserId)));
+      conditions.push(exists(matchingFavorite));
     }
 
     const whereClause = and(...conditions);
     const offset = (filter.page - 1) * filter.limit;
+    const order =
+      filter.sort === 'title'
+        ? [
+            asc(
+              sql`coalesce(nullif(${tracks.searchNormalized}, ''), lower(${tracks.title})) collate "C"`,
+            ),
+            asc(tracks.id),
+          ]
+        : [desc(tracks.createdAt), desc(tracks.id)];
 
     const [rows, countRows] = await Promise.all([
       this.db
         .select()
         .from(tracks)
         .where(whereClause)
-        .orderBy(desc(tracks.createdAt))
+        .orderBy(...order)
         .limit(filter.limit)
         .offset(offset),
       this.db.select({ count: sql<number>`count(*)::int` }).from(tracks).where(whereClause),
@@ -751,6 +879,37 @@ export class DrizzleMusicRepository implements MusicRepository {
     }
 
     return { items: hydrated, total: countRows[0]?.count ?? hydrated.length };
+  }
+
+  async listTrackFacets(viewerUserId: number | null): Promise<TrackFacets> {
+    const visible = visibleTrackCondition(viewerUserId);
+    const [artistOptions, albumOptions, genreOptions] = await Promise.all([
+      this.db
+        .selectDistinct({ id: artists.id, name: artists.name })
+        .from(tracks)
+        .leftJoin(trackArtists, eq(trackArtists.trackId, tracks.id))
+        .innerJoin(
+          artists,
+          or(eq(artists.id, trackArtists.artistId), eq(artists.id, tracks.primaryArtistId)),
+        )
+        .where(visible),
+      this.db
+        .selectDistinct({ id: albums.id, name: albums.title })
+        .from(tracks)
+        .innerJoin(albums, eq(albums.id, tracks.albumId))
+        .where(visible),
+      this.db
+        .selectDistinct({ name: genres.name })
+        .from(tracks)
+        .innerJoin(trackGenres, eq(trackGenres.trackId, tracks.id))
+        .innerJoin(genres, eq(genres.id, trackGenres.genreId))
+        .where(visible),
+    ]);
+    return sortTrackFacets({
+      artists: artistOptions,
+      albums: albumOptions,
+      genres: genreOptions.map((genre) => genre.name),
+    });
   }
 
   /**
@@ -1091,13 +1250,7 @@ export class DrizzleMusicRepository implements MusicRepository {
   async enrichTrackMetadata(
     trackId: number,
     ownerId: number,
-    patch: {
-      title?: string;
-      artistName?: string;
-      genres?: string[];
-      releaseYear?: number | null;
-      artworkKey?: string;
-    },
+    patch: Parameters<MusicRepository['enrichTrackMetadata']>[2],
   ): Promise<TrackRecord | null> {
     const [existing] = await this.db
       .select()
@@ -1108,27 +1261,11 @@ export class DrizzleMusicRepository implements MusicRepository {
 
     let primaryArtistId = existing.primaryArtistId;
     if (patch.artistName?.trim()) {
-      const cleanArtist = patch.artistName.trim().slice(0, 250);
-      const normArtist = normalizeSearchText(cleanArtist);
-      let [artistRow] = await this.db
-        .select()
-        .from(artists)
-        .where(eq(artists.searchNormalized, normArtist))
-        .limit(1);
-      if (!artistRow) {
-        const [insertedArtist] = await this.db
-          .insert(artists)
-          .values({ name: cleanArtist, searchNormalized: normArtist })
-          .returning();
-        artistRow = insertedArtist;
-      }
-      if (artistRow) {
-        primaryArtistId = artistRow.id;
-        await this.db
-          .insert(trackArtists)
-          .values({ trackId, artistId: artistRow.id, role: 'primary' })
-          .onConflictDoNothing();
-      }
+      primaryArtistId = await findOrCreateCatalogArtist(this.db, patch.artistName);
+      await this.db
+        .insert(trackArtists)
+        .values({ trackId, artistId: primaryArtistId, role: 'primary' })
+        .onConflictDoNothing();
     }
 
     if (patch.genres?.length) {
@@ -1155,12 +1292,16 @@ export class DrizzleMusicRepository implements MusicRepository {
     }
 
     const nextTitle = patch.title?.trim() || existing.title;
+    const albumId = patch.albumTitle?.trim()
+      ? await findOrCreateCatalogAlbum(this.db, patch.albumTitle, primaryArtistId)
+      : undefined;
     const [updated] = await this.db
       .update(tracks)
       .set({
         title: nextTitle,
         searchNormalized: normalizeSearchText(nextTitle),
         primaryArtistId,
+        albumId,
         ...(patch.releaseYear !== undefined ? { releaseYear: patch.releaseYear } : {}),
         ...(patch.artworkKey ? { artworkKey: patch.artworkKey } : {}),
         updatedAt: new Date(),
@@ -1478,6 +1619,23 @@ function nePrivateCondition() {
   return or(eq(tracks.visibility, 'shared'), eq(tracks.visibility, 'public_link'))!;
 }
 
+function visibleTrackCondition(viewerUserId?: number | null) {
+  return viewerUserId
+    ? or(eq(tracks.ownerId, viewerUserId), nePrivateCondition())!
+    : nePrivateCondition();
+}
+
+const facetCollator = new Intl.Collator('vi', { sensitivity: 'base' });
+
+function sortTrackFacets(facets: TrackFacets): TrackFacets {
+  const byName = (a: { name: string; id: number }, b: { name: string; id: number }) =>
+    facetCollator.compare(a.name, b.name) || a.id - b.id;
+  facets.artists.sort(byName);
+  facets.albums.sort(byName);
+  facets.genres.sort(facetCollator.compare);
+  return facets;
+}
+
 // Re-export unused helpers cleanly if needed
 void gte;
 void lte;
@@ -1509,6 +1667,8 @@ export class InMemoryMusicRepository implements MusicRepository {
     number,
     Omit<TrackRecord, 'isFavorite' | 'hasSyncedLyrics'>
   >();
+  private readonly artistNames = new Map<string, { id: number; name: string; role: string }>();
+  private readonly trackAlbums = new Map<string, TrackAlbum>();
   private readonly lyricsMap = new Map<
     string,
     {
@@ -1712,6 +1872,7 @@ export class InMemoryMusicRepository implements MusicRepository {
       artworkKey: input.artworkKey ?? null,
       blurhash: null,
       isGaplessAlbum: false,
+      album: null,
       artists: [],
       genres: [],
       audioFeatures:
@@ -1760,24 +1921,70 @@ export class InMemoryMusicRepository implements MusicRepository {
     const normQuery = filter.query ? normalizeSearchText(filter.query) : '';
     const matched = [...this.tracksMap.values()]
       .filter((t) => {
-        if (filter.onlyMine) return t.ownerId === filter.viewerUserId;
+        if (filter.onlyMine && filter.viewerUserId) return t.ownerId === filter.viewerUserId;
         return t.visibility !== 'private' || t.ownerId === filter.viewerUserId;
       })
-      .filter((t) => (!normQuery ? true : t.searchNormalized.includes(normQuery)))
+      .filter(
+        (t) =>
+          !normQuery ||
+          t.searchNormalized.includes(normQuery) ||
+          t.artists.some((artist) => normalizeSearchText(artist.name).includes(normQuery)),
+      )
+      .filter(
+        (t) => filter.artistId === undefined || t.artists.some((a) => a.id === filter.artistId),
+      )
+      .filter((t) => filter.albumId === undefined || (t.album?.id ?? 0) === filter.albumId)
+      .filter((t) => filter.genre === undefined || t.genres.includes(filter.genre))
+      .filter((t) => filter.scope !== 'processing' || t.status !== 'ready')
+      .filter(
+        (t) =>
+          filter.scope !== 'favorites' || this.favoritesSet.has(`${filter.viewerUserId}:${t.id}`),
+      )
       .filter((t) =>
         filter.minBpm !== undefined ? (t.audioFeatures?.bpm ?? 0) >= filter.minBpm : true,
       )
       .filter((t) =>
         filter.maxBpm !== undefined ? (t.audioFeatures?.bpm ?? 999) <= filter.maxBpm : true,
       )
-      .filter((t) => (filter.camelotKey ? t.audioFeatures?.camelotKey === filter.camelotKey : true))
-      .map((t) => this.toView(t, filter.viewerUserId));
+      .filter((t) =>
+        filter.camelotKey ? t.audioFeatures?.camelotKey === filter.camelotKey : true,
+      );
+
+    matched.sort((a, b) => {
+      if (filter.sort === 'title') {
+        const left = a.searchNormalized || a.title.toLowerCase();
+        const right = b.searchNormalized || b.title.toLowerCase();
+        if (left !== right) return left < right ? -1 : 1;
+        return a.id - b.id;
+      }
+      return b.createdAt.getTime() - a.createdAt.getTime() || b.id - a.id;
+    });
 
     const offset = (filter.page - 1) * filter.limit;
     return {
-      items: matched.slice(offset, offset + filter.limit),
+      items: matched
+        .slice(offset, offset + filter.limit)
+        .map((t) => this.toView(t, filter.viewerUserId)),
       total: matched.length,
     };
+  }
+
+  async listTrackFacets(viewerUserId: number | null): Promise<TrackFacets> {
+    const artistOptions = new Map<number, { id: number; name: string }>();
+    const albumOptions = new Map<number, { id: number; name: string }>();
+    const genreOptions = new Set<string>();
+    for (const track of this.tracksMap.values()) {
+      if (track.visibility === 'private' && track.ownerId !== viewerUserId) continue;
+      for (const { id, name } of track.artists) artistOptions.set(id, { id, name });
+      if (track.album)
+        albumOptions.set(track.album.id, { id: track.album.id, name: track.album.title });
+      for (const genre of track.genres) genreOptions.add(genre);
+    }
+    return sortTrackFacets({
+      artists: [...artistOptions.values()],
+      albums: [...albumOptions.values()],
+      genres: [...genreOptions],
+    });
   }
 
   async getTrackRadio(
@@ -1983,20 +2190,37 @@ export class InMemoryMusicRepository implements MusicRepository {
   async enrichTrackMetadata(
     trackId: number,
     ownerId: number,
-    patch: {
-      title?: string;
-      artistName?: string;
-      genres?: string[];
-      releaseYear?: number | null;
-      artworkKey?: string;
-    },
+    patch: Parameters<MusicRepository['enrichTrackMetadata']>[2],
   ): Promise<TrackRecord | null> {
     const existing = this.tracksMap.get(trackId);
     if (!existing || existing.ownerId !== ownerId) return null;
     const nextTitle = patch.title?.trim() || existing.title;
-    const nextArtists = patch.artistName?.trim()
-      ? [{ id: trackId * 1000 + 1, name: patch.artistName.trim(), role: 'primary' }]
-      : existing.artists;
+    let nextArtists = existing.artists;
+    const artistName = patch.artistName?.trim();
+    if (artistName) {
+      const key = normalizeSearchText(artistName) || artistName.toLowerCase();
+      const artist = this.artistNames.get(key) ?? {
+        id: this.artistNames.size + 1,
+        name: artistName,
+        role: 'primary',
+      };
+      this.artistNames.set(key, artist);
+      nextArtists = [artist, ...existing.artists.filter((current) => current.id !== artist.id)];
+    }
+    let album = existing.album;
+    const albumTitle = patch.albumTitle?.trim();
+    if (albumTitle) {
+      const key = `${nextArtists[0]?.id ?? 0}:${normalizeSearchText(albumTitle) || albumTitle.toLowerCase()}`;
+      album = this.trackAlbums.get(key) ?? {
+        id: this.trackAlbums.size + 1,
+        title: albumTitle,
+        releaseYear: null,
+        artworkKey: null,
+        blurhash: null,
+        isGaplessAlbum: false,
+      };
+      this.trackAlbums.set(key, album);
+    }
     const nextGenres = patch.genres?.length
       ? [...new Set([...existing.genres, ...patch.genres.map((g) => g.trim()).filter(Boolean)])]
       : existing.genres;
@@ -2005,6 +2229,7 @@ export class InMemoryMusicRepository implements MusicRepository {
       title: nextTitle,
       searchNormalized: normalizeSearchText(nextTitle),
       artists: nextArtists,
+      album,
       genres: nextGenres,
       releaseYear: patch.releaseYear !== undefined ? patch.releaseYear : existing.releaseYear,
       artworkKey: patch.artworkKey ?? existing.artworkKey,

@@ -1,4 +1,4 @@
-import Hls from 'hls.js';
+import type Hls from 'hls.js';
 
 export const EQ_BANDS_HZ = [60, 230, 910, 3600, 14000] as const;
 
@@ -154,6 +154,7 @@ export class DualDeckAudioEngine {
     if (this.ctx?.state === 'suspended') {
       await this.ctx.resume();
     }
+    const { default: Hls } = await import('hls.js');
 
     const outgoingKey = this.activeDeck;
     const incomingKey: 'A' | 'B' = outgoingKey === 'A' ? 'B' : 'A';

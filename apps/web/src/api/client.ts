@@ -24,6 +24,27 @@ export interface StreamDescriptor {
   isGaplessAlbum: boolean;
 }
 
+interface TrackPage {
+  items: WebTrackItem[];
+  page: number;
+  limit: number;
+  total: number;
+}
+
+export interface TrackCatalogOptions {
+  artistId?: number;
+  albumId?: number;
+  genre?: string;
+  sort?: 'newest' | 'title';
+  scope?: 'favorites' | 'processing';
+}
+
+export interface TrackFacets {
+  artists: Array<{ id: number; name: string }>;
+  albums: Array<{ id: number; name: string }>;
+  genres: string[];
+}
+
 const API_BASE = (import.meta.env.VITE_API_URL ?? '').replace(/\/+$/, '');
 const TOKEN_STORAGE_KEY = 'pm2.auth.tokens';
 
@@ -135,6 +156,23 @@ export async function apiFetch<T>(
     throw new Error((errBody as { message?: string }).message ?? `HTTP ${res.status}`);
   }
   return (await res.json()) as T;
+}
+
+export function fetchTrackPage(
+  query: string,
+  page: number,
+  limit: number,
+  signal: AbortSignal,
+  options?: TrackCatalogOptions,
+) {
+  const params = new URLSearchParams({ page: String(page), limit: String(limit) });
+  if (query) params.set('query', query);
+  if (options?.artistId !== undefined) params.set('artistId', String(options.artistId));
+  if (options?.albumId !== undefined) params.set('albumId', String(options.albumId));
+  if (options?.genre) params.set('genre', options.genre);
+  if (options?.sort === 'title') params.set('sort', options.sort);
+  if (options?.scope) params.set('scope', options.scope);
+  return apiFetch<TrackPage>(`/api/v2/tracks?${params}`, { signal });
 }
 
 export async function uploadTrackDirectToS3(

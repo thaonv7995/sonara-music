@@ -2,6 +2,7 @@ import { type PostgresJsDatabase, drizzle } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema.js';
 
+export { findOrCreateCatalogAlbum, findOrCreateCatalogArtist } from './catalog.js';
 export * from './schema.js';
 export { runPostgresMigrations } from './migrate.js';
 export type Database = PostgresJsDatabase<typeof schema>;

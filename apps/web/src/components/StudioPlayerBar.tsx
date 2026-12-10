@@ -27,7 +27,10 @@ const EQ_PRESETS: Array<{ label: string; gains: [number, number, number, number,
   { label: 'Acoustic', gains: [2, 2, 1, 3, 3] },
 ];
 
-export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: () => void }) {
+export function StudioPlayerBar({
+  accentColor,
+  onOpenLyricsEditor,
+}: { accentColor: string; onOpenLyricsEditor: () => void }) {
   const {
     currentTrack,
     queue,
@@ -67,6 +70,7 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
   const waveCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const playerRootRef = useRef<HTMLDivElement | null>(null);
   const activeLyricBtnRef = useRef<HTMLButtonElement | null>(null);
+  const hasTrack = currentTrack !== null;
 
   // Close drawers / quality popover on outside click or Escape
   useEffect(() => {
@@ -102,68 +106,66 @@ export function StudioPlayerBar({ onOpenLyricsEditor }: { onOpenLyricsEditor: ()
   }, [showLyricsDrawer, activeLyricIdx]);
 
   useEffect(() => {
+    const canvas = waveCanvasRef.current;
+    const ctx = canvas?.getContext('2d');
+    if (!hasTrack || !canvas || !ctx) return;
+
     let rafId = 0;
     const bins = new Uint8Array(64);
     const barCount = 16;
+    const motion = window.matchMedia(
+      '(min-width: 640px) and (prefers-reduced-motion: no-preference)',
+    );
+    const { width, height } = canvas;
+    const gap = 3;
+    const barW = (width - gap * (barCount - 1)) / barCount;
 
     const drawWave = (timestamp: number) => {
-      const canvas = waveCanvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          const { width, height } = canvas;
-          ctx.clearRect(0, 0, width, height);
-          const accent =
-            getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() ||
-            '#fa2d48';
+      const animate = isPlaying && motion.matches;
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = accentColor;
 
-          let hasSignal = false;
-          if (engine && isPlaying) {
-            engine.readSpectrumBins(bins);
-            for (let i = 0; i < 24; i++) {
-              if ((bins[i] ?? 0) > 6) {
-                hasSignal = true;
-                break;
-              }
-            }
-          }
-
-          const gap = 3;
-          const barW = (width - gap * (barCount - 1)) / barCount;
-          const t = timestamp / 1000;
-
-          for (let i = 0; i < barCount; i++) {
-            let level = 0.16;
-            if (isPlaying) {
-              if (hasSignal) {
-                const raw = (bins[i + 1] ?? 0) / 255;
-                level = Math.max(0.18, Math.min(1, raw * 1.15));
-              } else {
-                const primary = Math.sin(t * (5.0 + i * 0.42) + i * 0.9);
-                const secondary = Math.cos(t * (2.8 + i * 0.25) - i * 0.6);
-                const centerEnv = 1 - Math.abs(i - (barCount - 1) / 2) / (barCount * 0.72);
-                level = Math.max(0.18, ((primary * 0.6 + secondary * 0.4 + 1) / 2) * centerEnv);
-              }
-            }
-
-            const barH = Math.max(4, level * height);
-            const x = i * (barW + gap);
-            const y = (height - barH) / 2;
-            ctx.fillStyle = accent;
-            ctx.globalAlpha = isPlaying ? 0.55 + level * 0.45 : 0.3;
-            ctx.beginPath();
-            ctx.roundRect(x, y, barW, barH, barW / 2);
-            ctx.fill();
-          }
-          ctx.globalAlpha = 1;
-        }
+      let hasSignal = false;
+      if (engine && animate) {
+        engine.readSpectrumBins(bins);
+        hasSignal = bins.subarray(0, 24).some((bin) => bin > 6);
       }
-      rafId = requestAnimationFrame(drawWave);
+
+      const t = timestamp / 1000;
+      for (let i = 0; i < barCount; i++) {
+        let level = 0.16;
+        if (animate && hasSignal) {
+          const raw = (bins[i + 1] ?? 0) / 255;
+          level = Math.max(0.18, Math.min(1, raw * 1.15));
+        } else if (animate) {
+          const primary = Math.sin(t * (5.0 + i * 0.42) + i * 0.9);
+          const secondary = Math.cos(t * (2.8 + i * 0.25) - i * 0.6);
+          const centerEnv = 1 - Math.abs(i - (barCount - 1) / 2) / (barCount * 0.72);
+          level = Math.max(0.18, ((primary * 0.6 + secondary * 0.4 + 1) / 2) * centerEnv);
+        }
+        const barH = Math.max(4, level * height);
+        const x = i * (barW + gap);
+        const y = (height - barH) / 2;
+        ctx.globalAlpha = animate ? 0.55 + level * 0.45 : 0.3;
+        ctx.beginPath();
+        ctx.roundRect(x, y, barW, barH, barW / 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      if (animate) rafId = requestAnimationFrame(drawWave);
     };
 
-    rafId = requestAnimationFrame(drawWave);
-    return () => cancelAnimationFrame(rafId);
-  }, [engine, isPlaying]);
+    const redraw = () => {
+      cancelAnimationFrame(rafId);
+      drawWave(performance.now());
+    };
+    redraw();
+    motion.addEventListener('change', redraw);
+    return () => {
+      cancelAnimationFrame(rafId);
+      motion.removeEventListener('change', redraw);
+    };
+  }, [accentColor, engine, hasTrack, isPlaying]);
 
   if (!currentTrack) return null;
 

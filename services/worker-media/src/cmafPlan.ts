@@ -10,6 +10,8 @@ export interface ProbedAudioMetadata {
     title?: string;
     artist?: string;
     album?: string;
+    albumArtist?: string;
+    genre?: string;
     date?: string;
     lyrics?: string;
   };

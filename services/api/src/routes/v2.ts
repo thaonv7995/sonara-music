@@ -27,6 +27,7 @@ import {
   RefreshTokenRequestSchema,
   RegisterRequestSchema,
   StreamPlaybackDescriptorSchema,
+  TrackFacetsResponseSchema,
   TrackSourceLookupResponseSchema,
   TrackSummarySchema,
   UpdatePlaybackSessionRequestSchema,
@@ -220,7 +221,16 @@ function serializeTrack(t: TrackRecord, config: ApiConfig, mediaBaseUrl = config
     visibility: t.visibility,
     title: t.title,
     artists: t.artists,
-    album: null,
+    album: t.album
+      ? {
+          id: t.album.id,
+          title: t.album.title,
+          releaseYear: t.album.releaseYear,
+          artworkUrl: signStaticMediaAssetUrl(t.album.artworkKey, mediaBaseUrl, config),
+          blurhash: t.album.blurhash,
+          isGaplessAlbum: t.album.isGaplessAlbum,
+        }
+      : null,
     genres: t.genres,
     releaseYear: t.releaseYear,
     durationMs: t.durationMs,
@@ -616,6 +626,16 @@ export function createV2Router(deps: AppDependencies) {
         minBpm: z.coerce.number().optional(),
         maxBpm: z.coerce.number().optional(),
         camelotKey: z.string().optional(),
+        artistId: z.coerce.number().int().positive().optional(),
+        albumId: z.coerce
+          .number()
+          .int()
+          .min(0)
+          .describe('Use 0 for tracks without an album')
+          .optional(),
+        genre: z.string().min(1).max(128).optional(),
+        sort: z.enum(['newest', 'title']).optional(),
+        scope: z.enum(['favorites', 'processing']).optional(),
         onlyMine: z
           .enum(['true', 'false'])
           .optional()
@@ -635,16 +655,7 @@ export function createV2Router(deps: AppDependencies) {
   router.openapi(listTracksRoute, async (c) => {
     const auth = c.get('auth');
     const q = c.req.valid('query');
-    const result = await deps.repo.listTracks({
-      viewerUserId: auth?.userId ?? null,
-      query: q.query,
-      minBpm: q.minBpm,
-      maxBpm: q.maxBpm,
-      camelotKey: q.camelotKey,
-      onlyMine: q.onlyMine,
-      page: q.page,
-      limit: q.limit,
-    });
+    const result = await deps.repo.listTracks({ ...q, viewerUserId: auth?.userId ?? null });
     const mediaBaseUrl = resolveMediaBaseUrl(c, deps.config);
     return c.json(
       {
@@ -656,6 +667,24 @@ export function createV2Router(deps: AppDependencies) {
       200,
     );
   });
+
+  const listTrackFacetsRoute = createRoute({
+    method: 'get',
+    path: '/tracks/facets',
+    operationId: 'listTrackFacets',
+    tags: ['Tracks'],
+    responses: {
+      200: {
+        description:
+          'Artists, albums and genres associated with tracks visible to the current user',
+        content: { 'application/json': { schema: TrackFacetsResponseSchema } },
+      },
+    },
+  });
+
+  router.openapi(listTrackFacetsRoute, async (c) =>
+    c.json(await deps.repo.listTrackFacets(c.get('auth')?.userId ?? null), 200),
+  );
 
   const lookupTrackRoute = createRoute({
     method: 'get',

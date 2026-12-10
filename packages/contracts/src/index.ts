@@ -191,6 +191,14 @@ export const PaginatedTracksResponseSchema = z
   })
   .openapi('PaginatedTracksResponse');
 
+export const TrackFacetsResponseSchema = z
+  .object({
+    artists: z.array(z.object({ id: z.number().int(), name: z.string() })),
+    albums: z.array(z.object({ id: z.number().int(), name: z.string() })),
+    genres: z.array(z.string()),
+  })
+  .openapi('TrackFacetsResponse');
+
 export const TrackSourceLookupResponseSchema = z
   .object({
     exists: z.boolean(),

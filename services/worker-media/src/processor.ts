@@ -5,7 +5,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { GetObjectCommand, PutObjectCommand, type S3Client } from '@aws-sdk/client-s3';
 import { normalizeSearchText } from '@music/audio-core';
-import { type Database, trackLyrics, tracks } from '@music/db';
+import {
+  type Database,
+  findOrCreateCatalogAlbum,
+  findOrCreateCatalogArtist,
+  genres,
+  trackGenres,
+  trackLyrics,
+  tracks,
+} from '@music/db';
 import type { Queue } from 'bullmq';
 import { eq } from 'drizzle-orm';
 import type { Redis } from 'ioredis';
@@ -112,8 +120,10 @@ export async function probeAudioFile(filePath: string): Promise<ProbedAudioMetad
     bitRate: audioStream?.bit_rate ? Number.parseInt(audioStream.bit_rate, 10) : undefined,
     tags: {
       title: normalizedTags.title,
-      artist: normalizedTags.artist ?? normalizedTags.album_artist,
+      artist: normalizedTags.artist ?? normalizedTags.album_artist ?? normalizedTags.albumartist,
       album: normalizedTags.album,
+      albumArtist: normalizedTags.album_artist ?? normalizedTags.albumartist,
+      genre: normalizedTags.genre,
       date: normalizedTags.date ?? normalizedTags.year,
       lyrics:
         normalizedTags.lyrics ?? normalizedTags['lyrics-eng'] ?? normalizedTags.unsyncedlyrics,
@@ -368,20 +378,59 @@ export class MediaIngestProcessor {
         .limit(1);
 
       const resolvedTitle = meta.tags?.title || existingTrack?.title || `Track #${job.trackId}`;
-      await this.deps.db
-        .update(tracks)
-        .set({
-          title: resolvedTitle,
-          searchNormalized: normalizeSearchText(resolvedTitle),
-          durationMs: Math.round(meta.durationSec * 1000),
-          masterKey,
-          hlsCmafMasterKey,
-          losslessKey: isLosslessCodec(meta.codecName) ? masterKey : null,
-          ...(artworkKey ? { artworkKey } : {}),
-          status: 'ready',
-          updatedAt: new Date(),
-        })
-        .where(eq(tracks.id, job.trackId));
+      const artistName = meta.tags?.artist?.trim();
+      const primaryArtistId =
+        existingTrack?.primaryArtistId ??
+        (artistName ? await findOrCreateCatalogArtist(this.deps.db, artistName) : null);
+      const albumTitle = meta.tags?.album?.trim();
+      const albumArtist = meta.tags?.albumArtist?.trim();
+      let albumId = existingTrack?.albumId ?? null;
+      if (albumId === null && albumTitle) {
+        const albumArtistId =
+          albumArtist && albumArtist !== artistName
+            ? await findOrCreateCatalogArtist(this.deps.db, albumArtist)
+            : primaryArtistId;
+        albumId = await findOrCreateCatalogAlbum(this.deps.db, albumTitle, albumArtistId);
+      }
+
+      await this.deps.db.transaction(async (tx) => {
+        const [updated] = await tx
+          .update(tracks)
+          .set({
+            title: resolvedTitle,
+            searchNormalized: normalizeSearchText(resolvedTitle),
+            primaryArtistId: primaryArtistId ?? undefined,
+            albumId: albumId ?? undefined,
+            durationMs: Math.round(meta.durationSec * 1000),
+            masterKey,
+            hlsCmafMasterKey,
+            losslessKey: isLosslessCodec(meta.codecName) ? masterKey : null,
+            ...(artworkKey ? { artworkKey } : {}),
+            status: 'ready',
+            updatedAt: new Date(),
+          })
+          .where(eq(tracks.id, job.trackId))
+          .returning({ id: tracks.id });
+        if (!updated) throw new Error('Track disappeared before ingest completed');
+
+        const genre = meta.tags?.genre?.trim().slice(0, 128);
+        if (genre) {
+          await tx
+            .insert(genres)
+            .values({ name: genre, searchNormalized: normalizeSearchText(genre) })
+            .onConflictDoNothing();
+          const [stored] = await tx
+            .select({ id: genres.id })
+            .from(genres)
+            .where(eq(genres.name, genre));
+          if (stored) {
+            await tx
+              .insert(trackGenres)
+              .values({ trackId: updated.id, genreId: stored.id })
+              .onConflictDoNothing();
+          }
+        }
+      });
 
       await this.deps.pubClient.publish(
         'music:v2:realtime',

@@ -5,6 +5,7 @@ import { ensureBootstrapAdmin } from './lib/bootstrap.js';
 import { InMemoryQueueDispatcher } from './lib/queues.js';
 import { RealtimeHub } from './lib/realtime.js';
 import { MockStoragePresigner } from './lib/s3.js';
+import { signAccessToken } from './lib/security.js';
 import { InMemoryMusicRepository } from './repositories/store.js';
 
 function setupTestHarness(options?: { allowRegistration?: boolean; adminPassword?: string }) {
@@ -27,6 +28,74 @@ function setupTestHarness(options?: { allowRegistration?: boolean; adminPassword
 }
 
 describe('Core API v2 — End-to-End Integration', () => {
+  it('filters and sorts the visible library before paginating, including favorites and processing', async () => {
+    const { app, config, repo } = setupTestHarness();
+    const owner = await repo.createUser({
+      email: 'owner@example.com',
+      username: 'owner',
+      passwordHash: 'fixture',
+    });
+    const viewer = await repo.createUser({
+      email: 'viewer@example.com',
+      username: 'viewer',
+      passwordHash: 'fixture',
+    });
+    const token = await signAccessToken(
+      { userId: viewer.id, username: viewer.username, role: viewer.role },
+      config.jwtAccessSecret,
+      300,
+    );
+    const headers = { authorization: `Bearer ${token}` };
+
+    const create = (
+      title: string,
+      status: 'queued' | 'ready',
+      visibility: 'shared' | 'private' = 'shared',
+    ) => repo.createTrack({ ownerId: owner.id, visibility, title, status, sourceType: 'upload' });
+    const zebra = await create('Zebra', 'ready');
+    const alpha = await create('Ánh sáng', 'queued');
+    const untagged = await create('Bản nhạc mới', 'ready');
+    const hidden = await create('Bài riêng', 'ready', 'private');
+    for (const track of [zebra, alpha]) {
+      await repo.enrichTrackMetadata(track.id, owner.id, {
+        artistName: 'Đen Vâu',
+        albumTitle: 'Đêm nhạc',
+        genres: ['Rap'],
+      });
+    }
+    await repo.enrichTrackMetadata(hidden.id, owner.id, {
+      artistName: 'Ca sĩ riêng',
+      albumTitle: 'Album riêng',
+      genres: ['Thể loại riêng'],
+    });
+    await repo.addFavorite(viewer.id, zebra.id);
+    const facetsResponse = await app.request('/api/v2/tracks/facets', { headers });
+    expect(facetsResponse.status).toBe(200);
+    const facets = await facetsResponse.json();
+    expect(facets.artists.map((item: { name: string }) => item.name)).toEqual(['Đen Vâu']);
+    expect(facets.albums.map((item: { name: string }) => item.name)).toEqual(['Đêm nhạc']);
+    expect(facets.genres).toEqual(['Rap']);
+
+    const get = async (query: string) => {
+      const response = await app.request(`/api/v2/tracks?${query}`, { headers });
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const filter = `artistId=${facets.artists[0].id}&albumId=${facets.albums[0].id}&genre=Rap&sort=title`;
+    const first = await get(`${filter}&limit=1`);
+    expect(first.total).toBe(2);
+    expect(first.items).toMatchObject([
+      { id: alpha.id, album: { id: facets.albums[0].id, title: 'Đêm nhạc' } },
+    ]);
+    const second = await get(`${filter}&limit=1&page=2`);
+    expect(second.items).toMatchObject([{ id: zebra.id }]);
+    expect(second.total).toBe(2);
+    expect((await get(`${filter}&scope=favorites`)).items).toMatchObject([{ id: zebra.id }]);
+    expect((await get(`${filter}&scope=processing`)).items).toMatchObject([{ id: alpha.id }]);
+    expect((await get('albumId=0')).items).toMatchObject([{ id: untagged.id }]);
+    expect((await get('sort=newest&limit=1')).items).toMatchObject([{ id: untagged.id }]);
+  });
+
   it('bootstraps admin@sonara.com on empty DB, blocks public registration by default, and rotates sessions on password change', async () => {
     const { app, config, repo } = setupTestHarness();
 
@@ -208,6 +277,24 @@ describe('Core API v2 — End-to-End Integration', () => {
     const searchDataB = await searchB.json();
     expect(searchDataB.items).toHaveLength(1);
     expect(searchDataB.items[0].id).toBe(sharedTrack.id);
+
+    await repo.enrichTrackMetadata(sharedTrack.id, sessionA.user.id, { artistName: 'Đen Vâu' });
+    await repo.enrichTrackMetadata(privateTrack.id, sessionA.user.id, { artistName: 'Đen Vâu' });
+    const artistSearchPath = '/api/v2/tracks?query=den%20vau&limit=1';
+    const searchByArtistB = await (
+      await app.request(artistSearchPath, { headers: { authorization: `Bearer ${tokenB}` } })
+    ).json();
+    expect(searchByArtistB.total).toBe(1);
+    expect(searchByArtistB.items.map((track: { id: number }) => track.id)).toEqual([
+      sharedTrack.id,
+    ]);
+    const searchByArtistA = await (
+      await app.request(`${artistSearchPath}&page=2`, {
+        headers: { authorization: `Bearer ${tokenA}` },
+      })
+    ).json();
+    expect(searchByArtistA.total).toBe(2);
+    expect(searchByArtistA.items).toHaveLength(1);
 
     // User B cannot access User A's private track
     const forbiddenPrivate = await app.request(`/api/v2/tracks/${privateTrack.id}`, {

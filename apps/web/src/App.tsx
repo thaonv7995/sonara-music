@@ -19,14 +19,14 @@ import {
   Play,
   Plus,
   Radio,
-  Search,
   Settings,
   Smartphone,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import type { AiHomeResponse } from './api/aiTypes.js';
 import {
   type WebTrackItem,
@@ -39,6 +39,14 @@ import {
 } from './api/client.js';
 import { AiAssistantView } from './components/AiAssistantView.js';
 import { AiProviderSettings } from './components/AiProviderSettings.js';
+import {
+  LibraryPageControls,
+  LibraryRecommendations,
+  type LibraryView,
+  LibraryViewSwitch,
+} from './components/LibraryBrowse.js';
+import { type LibraryFilterOptions, LibraryFilters } from './components/LibraryFilters.js';
+import { LibrarySearch } from './components/LibrarySearch.js';
 import { SonaraBrandMark } from './components/SonaraLogo.js';
 import {
   CommandPaletteModal,
@@ -48,6 +56,8 @@ import {
   type NavSection,
 } from './components/StudioModals.js';
 import { StudioPlayerBar } from './components/StudioPlayerBar.js';
+import { LIBRARY_PAGE_SIZE, useTrackCatalog } from './hooks/useTrackCatalog.js';
+import { useTrackFacets } from './hooks/useTrackFacets.js';
 import { usePlayerStore } from './store/playerStore.js';
 import {
   THEME_PRESETS,
@@ -97,7 +107,6 @@ export function App() {
   const [section, setSection] = useState<NavSection>('home');
   const [theme, setTheme] = useState<ThemeId>(() => loadSavedTheme());
 
-  const [tracks, setTracks] = useState<WebTrackItem[]>([]);
   const [favorites, setFavorites] = useState<WebTrackItem[]>([]);
   const [playlists, setPlaylists] = useState<PlaylistItem[]>([]);
   const [selectedPlaylist, setSelectedPlaylist] = useState<{
@@ -111,6 +120,11 @@ export function App() {
   // Filters, Upload & Modals
   const [query, setQuery] = useState('');
   const [libraryFilter, setLibraryFilter] = useState<'all' | 'favorites' | 'processing'>('all');
+  const [libraryOptions, setLibraryOptions] = useState<LibraryFilterOptions>({});
+  const [libraryView, setLibraryView] = useState<LibraryView>(() =>
+    localStorage.getItem('pm2.libraryView') === 'scroll' ? 'scroll' : 'pages',
+  );
+  const [libraryPage, setLibraryPage] = useState(1);
   const [externalUrl, setExternalUrl] = useState('');
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [toast, setToast] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
@@ -119,6 +133,83 @@ export function App() {
   const [editingTrack, setEditingTrack] = useState<WebTrackItem | null>(null);
   const [pendingDeleteTrack, setPendingDeleteTrack] = useState<WebTrackItem | null>(null);
   const [newPlaylistTitle, setNewPlaylistTitle] = useState('');
+
+  const searching = Boolean(query);
+  const browseByPage = libraryView === 'pages';
+  const showLibraryListing = section === 'library';
+  const hasMetadataFilters =
+    libraryOptions.artistId !== undefined ||
+    libraryOptions.albumId !== undefined ||
+    Boolean(libraryOptions.genre);
+  const scopedLibrary = searching || hasMetadataFilters || libraryFilter !== 'all';
+  const useLibraryCatalog = browseByPage || scopedLibrary || libraryOptions.sort === 'title';
+  const libraryRequestOptions = useMemo(
+    () => ({ ...libraryOptions, scope: libraryFilter === 'all' ? undefined : libraryFilter }),
+    [libraryOptions, libraryFilter],
+  );
+  const {
+    facets,
+    failed: facetsFailed,
+    refresh: refreshLibraryFacets,
+  } = useTrackFacets(isAuthenticated && showLibraryListing);
+  const {
+    tracks,
+    setTracks,
+    refresh: refreshTrackCatalog,
+    ...catalog
+  } = useTrackCatalog('', isAuthenticated);
+  const {
+    tracks: libraryTracks,
+    setTracks: setLibraryTracks,
+    refresh: refreshLibraryCatalog,
+    ...libraryCatalog
+  } = useTrackCatalog(
+    query,
+    isAuthenticated && showLibraryListing && useLibraryCatalog,
+    browseByPage ? libraryPage : undefined,
+    libraryRequestOptions,
+  );
+  const {
+    total: trackTotal,
+    hasMore: hasMoreTracks,
+    hasResult: hasLibraryResult,
+    isLoading: isLoadingTracks,
+    failedLoad: trackLoadFailed,
+    loadMore: loadMoreTracks,
+    retry: retryTracks,
+  } = useLibraryCatalog && showLibraryListing ? libraryCatalog : catalog;
+  const totalTrackCount = trackTotal ?? (scopedLibrary ? null : catalog.total);
+  const libraryPageCount = Math.max(1, Math.ceil((trackTotal ?? 0) / LIBRARY_PAGE_SIZE));
+  const libraryListStartRef = useRef<HTMLDivElement>(null);
+  const libraryEndRef = useRef<HTMLDivElement>(null);
+  const autoLoadLibrary = showLibraryListing && !browseByPage && hasMoreTracks;
+  const isEmptyFilteredList = scopedLibrary && hasLibraryResult && totalTrackCount === 0;
+
+  useEffect(() => {
+    if (
+      showLibraryListing &&
+      browseByPage &&
+      trackTotal !== null &&
+      libraryPage > libraryPageCount
+    ) {
+      setLibraryPage(libraryPageCount);
+    }
+  }, [browseByPage, libraryPage, libraryPageCount, showLibraryListing, trackTotal]);
+
+  useEffect(() => {
+    const target = libraryEndRef.current;
+    if (!autoLoadLibrary || !target || isLoadingTracks || trackLoadFailed) {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) void loadMoreTracks();
+      },
+      { rootMargin: '0px 0px 160px 0px' },
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [autoLoadLibrary, isLoadingTracks, loadMoreTracks, trackLoadFailed]);
 
   const [handoffDevice, setHandoffDevice] = useState<{
     deviceName: string;
@@ -136,7 +227,19 @@ export function App() {
     reloadCurrentLyrics,
     crossfadeSec,
     setCrossfadeSec,
-  } = usePlayerStore();
+  } = usePlayerStore(
+    useShallow((state) => ({
+      currentTrack: state.currentTrack,
+      isPlaying: state.isPlaying,
+      playTrack: state.playTrack,
+      togglePlay: state.togglePlay,
+      seekTo: state.seekTo,
+      handleTrackDeleted: state.handleTrackDeleted,
+      reloadCurrentLyrics: state.reloadCurrentLyrics,
+      crossfadeSec: state.crossfadeSec,
+      setCrossfadeSec: state.setCrossfadeSec,
+    })),
+  );
 
   const notify = useCallback((text: string, tone: 'info' | 'error' = 'info') => {
     setToast({ text, tone });
@@ -182,35 +285,39 @@ export function App() {
     return () => window.removeEventListener('keydown', handler);
   }, [currentTrack, togglePlay]);
 
-  const refreshAllData = useCallback(async () => {
-    const params = new URLSearchParams();
-    if (query.trim()) params.set('query', query.trim());
-    const qs = params.toString() ? `?${params.toString()}` : '';
-
-    const [tRes, pRes] = await Promise.all([
-      apiFetch<{ items: WebTrackItem[] }>(`/api/v2/tracks${qs}`).catch(() => ({ items: [] })),
+  const refreshPlaylistsAndProfile = useCallback(async () => {
+    if (!isAuthenticated) return;
+    const [pRes, meRes, favRes, stRes, homeRes] = await Promise.all([
       apiFetch<{ items: PlaylistItem[] }>('/api/v2/playlists').catch(() => ({ items: [] })),
+      apiFetch<UserProfile>('/api/v2/auth/me').catch(() => null),
+      apiFetch<{ items: WebTrackItem[] }>('/api/v2/me/favorites').catch(() => ({ items: [] })),
+      apiFetch<ListeningStats>('/api/v2/me/stats').catch(() => null),
+      apiFetch<AiHomeResponse>('/api/v2/ai/home').catch(() => null),
     ]);
-    setTracks(tRes.items);
     setPlaylists(pRes.items);
+    if (meRes) setCurrentUser(meRes);
+    setFavorites(favRes.items);
+    if (stRes) setStats(stRes);
+    if (homeRes) setAiHome(homeRes);
+  }, [isAuthenticated]);
 
-    if (isAuthenticated) {
-      const [meRes, favRes, stRes, homeRes] = await Promise.all([
-        apiFetch<UserProfile>('/api/v2/auth/me').catch(() => null),
-        apiFetch<{ items: WebTrackItem[] }>('/api/v2/me/favorites').catch(() => ({ items: [] })),
-        apiFetch<ListeningStats>('/api/v2/me/stats').catch(() => null),
-        apiFetch<AiHomeResponse>('/api/v2/ai/home').catch(() => null),
-      ]);
-      if (meRes) setCurrentUser(meRes);
-      setFavorites(favRes.items);
-      if (stRes) setStats(stRes);
-      if (homeRes) setAiHome(homeRes);
-    }
-  }, [isAuthenticated, query]);
+  const refreshAllData = useCallback(async () => {
+    await Promise.all([
+      refreshTrackCatalog(),
+      refreshLibraryCatalog(),
+      refreshLibraryFacets(),
+      refreshPlaylistsAndProfile(),
+    ]);
+  }, [
+    refreshPlaylistsAndProfile,
+    refreshTrackCatalog,
+    refreshLibraryCatalog,
+    refreshLibraryFacets,
+  ]);
 
   useEffect(() => {
-    void refreshAllData();
-  }, [refreshAllData]);
+    void refreshPlaylistsAndProfile();
+  }, [refreshPlaylistsAndProfile]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -257,7 +364,6 @@ export function App() {
       setAuthPassword('');
       setIsAuthenticated(true);
       setToast(null);
-      void refreshAllData();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Thông tin đăng nhập không chính xác.', 'error');
     }
@@ -386,6 +492,7 @@ export function App() {
       body: JSON.stringify({ title: newTitle }),
     });
     setTracks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
+    setLibraryTracks((prev) => prev.map((t) => (t.id === updated.id ? updated : t)));
     if (selectedPlaylist) {
       setSelectedPlaylist({
         ...selectedPlaylist,
@@ -411,12 +518,20 @@ export function App() {
 
   const aiBadgeCount = (aiHome?.pendingActionCount ?? 0) + (aiHome?.pendingDiscoveryCount ?? 0);
 
-  const filteredLibraryTracks =
-    libraryFilter === 'favorites'
-      ? favorites
-      : libraryFilter === 'processing'
-        ? tracks.filter((t) => t.status !== 'ready')
-        : tracks;
+  const openLibrarySearch = (value: string) => {
+    setQuery(value.trim());
+    if (section !== 'library') setLibraryFilter('all');
+    setSection('library');
+    setLibraryPage(1);
+  };
+
+  const changeLibraryPage = (page: number) => {
+    setLibraryPage(page);
+    libraryListStartRef.current?.focus({ preventScroll: true });
+    libraryListStartRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  };
+
+  const filteredLibraryTracks = useLibraryCatalog ? libraryTracks : tracks;
 
   const quickAccessTracks = (favorites.length > 0 ? favorites : tracks).slice(0, 6);
 
@@ -701,37 +816,12 @@ export function App() {
           }}
         >
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-4">
-            <div className="relative flex-1 max-w-md">
-              <Search
-                className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2"
-                style={{ color: 'var(--text-muted)' }}
-              />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Tìm bài hát, nghệ sĩ..."
-                className="w-full rounded-full border py-2 pr-14 pl-10 text-sm outline-none transition focus:border-[var(--accent)]"
-                style={{
-                  backgroundColor: 'var(--bg-surface)',
-                  borderColor: 'var(--border-subtle)',
-                  color: 'var(--text-primary)',
-                }}
-              />
-              <button
-                type="button"
-                onClick={() => setShowCommandPalette(true)}
-                className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold"
-                style={{
-                  borderColor: 'var(--border-subtle)',
-                  backgroundColor: 'var(--bg-elevated)',
-                  color: 'var(--text-muted)',
-                }}
-                title="Mở tìm kiếm nhanh"
-              >
-                ⌘K
-              </button>
-            </div>
+            <LibrarySearch
+              value={query}
+              onSearch={openLibrarySearch}
+              onPlay={(track, queue) => void playTrack(track, queue)}
+              onOpenQuickSearch={() => setShowCommandPalette(true)}
+            />
 
             <div className="flex items-center gap-2.5">
               <button
@@ -1122,9 +1212,20 @@ export function App() {
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
                   <h2 className="text-2xl font-extrabold tracking-tight">Thư viện nhạc</h2>
-                  <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
-                    {tracks.length} bài hát trong kho lưu trữ cá nhân
-                  </p>
+                  {totalTrackCount !== null && (
+                    <p className="mt-1 text-sm" style={{ color: 'var(--text-secondary)' }}>
+                      {totalTrackCount}{' '}
+                      {searching
+                        ? 'kết quả tìm kiếm'
+                        : hasMetadataFilters
+                          ? 'bài hát khớp bộ lọc'
+                          : libraryFilter === 'favorites'
+                            ? 'bài hát yêu thích'
+                            : libraryFilter === 'processing'
+                              ? 'bài hát chưa sẵn sàng'
+                              : 'bài hát trong kho lưu trữ cá nhân'}
+                    </p>
+                  )}
                 </div>
 
                 <div
@@ -1136,7 +1237,7 @@ export function App() {
                 >
                   {(
                     [
-                      ['all', `Tất cả (${tracks.length})`],
+                      ['all', catalog.total === null ? 'Tất cả' : `Tất cả (${catalog.total})`],
                       ['favorites', `Yêu thích (${favorites.length})`],
                       ['processing', 'Đang xử lý'],
                     ] as const
@@ -1144,7 +1245,11 @@ export function App() {
                     <button
                       key={key}
                       type="button"
-                      onClick={() => setLibraryFilter(key)}
+                      onClick={() => {
+                        if (key === libraryFilter) return;
+                        setLibraryFilter(key);
+                        setLibraryPage(1);
+                      }}
                       className="rounded-full px-3.5 py-1.5 transition"
                       style={
                         libraryFilter === key
@@ -1158,20 +1263,124 @@ export function App() {
                 </div>
               </div>
 
-              <TrackListTable
-                tracks={filteredLibraryTracks}
-                playlists={playlists}
-                currentTrackId={currentTrack?.id ?? null}
-                isPlaying={isPlaying}
-                onPlay={(t) => void playTrack(t, filteredLibraryTracks)}
-                onPlaySimilar={handlePlaySimilar}
-                onToggleFav={handleToggleFavorite}
-                onEditLyrics={(t) => setEditingLyricsTrack(t)}
-                onRenameTrack={(t) => setEditingTrack(t)}
-                onAddToPlaylist={handleAddToPlaylist}
-                onDeleteTrack={(t) => setPendingDeleteTrack(t)}
-                onEmptyAction={() => setSection('add')}
+              {!scopedLibrary && (
+                <LibraryRecommendations
+                  seed={
+                    stats?.recentTracks?.find((track) => track.status === 'ready') ??
+                    favorites.find((track) => track.status === 'ready')
+                  }
+                  fallbackTracks={[
+                    ...(aiHome?.shelves.find((shelf) => shelf.id === 'rediscover')?.tracks ?? []),
+                    ...(aiHome?.shelves[0]?.tracks ?? []),
+                    ...favorites.slice(0, 6),
+                    ...tracks.slice(0, 12),
+                  ]}
+                  onPlay={(track, queue) => void playTrack(track, queue)}
+                />
+              )}
+
+              <LibraryFilters
+                value={libraryOptions}
+                facets={facets}
+                failed={facetsFailed}
+                onChange={(next) => {
+                  setLibraryOptions(next);
+                  setLibraryPage(1);
+                }}
+                onRetry={() => void refreshLibraryFacets()}
               />
+
+              {showLibraryListing && (
+                <div
+                  ref={libraryListStartRef}
+                  tabIndex={-1}
+                  className="flex scroll-mt-20 flex-wrap items-center justify-between gap-3 focus:outline-none"
+                >
+                  <LibraryViewSwitch
+                    view={libraryView}
+                    onChange={(view) => {
+                      setLibraryView(view);
+                      localStorage.setItem('pm2.libraryView', view);
+                    }}
+                  />
+                  {browseByPage && totalTrackCount !== null && (
+                    <LibraryPageControls
+                      page={libraryPage}
+                      total={totalTrackCount}
+                      onChange={changeLibraryPage}
+                    />
+                  )}
+                </div>
+              )}
+
+              {isEmptyFilteredList && (
+                <p className="py-12 text-center text-sm" style={{ color: 'var(--text-muted)' }}>
+                  {searching || hasMetadataFilters
+                    ? 'Không tìm thấy bài hát phù hợp.'
+                    : libraryFilter === 'favorites'
+                      ? 'Chưa có bài hát yêu thích.'
+                      : 'Không có bài hát đang xử lý.'}
+                </p>
+              )}
+              {!isEmptyFilteredList &&
+                (!showLibraryListing ||
+                  (hasLibraryResult && (!browseByPage || libraryPage <= libraryPageCount))) && (
+                  <TrackListTable
+                    tracks={filteredLibraryTracks}
+                    rowOffset={
+                      showLibraryListing && browseByPage ? (libraryPage - 1) * LIBRARY_PAGE_SIZE : 0
+                    }
+                    compact={showLibraryListing && browseByPage}
+                    playlists={playlists}
+                    currentTrackId={currentTrack?.id ?? null}
+                    isPlaying={isPlaying}
+                    onPlay={(t) => void playTrack(t, filteredLibraryTracks)}
+                    onPlaySimilar={handlePlaySimilar}
+                    onToggleFav={handleToggleFavorite}
+                    onEditLyrics={(t) => setEditingLyricsTrack(t)}
+                    onRenameTrack={(t) => setEditingTrack(t)}
+                    onAddToPlaylist={handleAddToPlaylist}
+                    onDeleteTrack={(t) => setPendingDeleteTrack(t)}
+                    onEmptyAction={() => setSection('add')}
+                  />
+                )}
+              {showLibraryListing &&
+                browseByPage &&
+                hasLibraryResult &&
+                totalTrackCount !== null && (
+                  <LibraryPageControls
+                    page={libraryPage}
+                    total={totalTrackCount}
+                    onChange={changeLibraryPage}
+                    footer
+                  />
+                )}
+              {showLibraryListing && (autoLoadLibrary || isLoadingTracks || trackLoadFailed) && (
+                <div
+                  ref={libraryEndRef}
+                  className="min-h-px text-center text-sm"
+                  style={{ color: 'var(--text-secondary)' }}
+                >
+                  {isLoadingTracks && (
+                    <output className="block py-2">
+                      {totalTrackCount === null ? 'Đang tải thư viện…' : 'Đang tải bài hát…'}
+                    </output>
+                  )}
+                  {trackLoadFailed && !isLoadingTracks && (
+                    <div className="flex flex-wrap items-center justify-center gap-3 py-2">
+                      <output>Không tải được bài hát.</output>
+                      <button
+                        type="button"
+                        onClick={retryTracks}
+                        className="rounded-full border px-3 py-1.5 font-semibold"
+                        style={{ borderColor: 'var(--border-subtle)', color: 'var(--accent)' }}
+                      >
+                        Thử lại
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1975,7 +2184,8 @@ export function App() {
         <CommandPaletteModal
           tracks={tracks}
           onClose={() => setShowCommandPalette(false)}
-          onSelectTrack={(t) => void playTrack(t, tracks)}
+          onSelectTrack={(track, results) => void playTrack(track, results)}
+          onSearchLibrary={openLibrarySearch}
           onNavigate={(tab) => setSection(tab)}
         />
       )}
@@ -2009,6 +2219,9 @@ export function App() {
       )}
 
       <StudioPlayerBar
+        accentColor={
+          (THEME_PRESETS.find((preset) => preset.id === theme) ?? THEME_PRESETS[0]!).accent
+        }
         onOpenLyricsEditor={() => {
           if (currentTrack) setEditingLyricsTrack(currentTrack);
         }}
@@ -2019,6 +2232,8 @@ export function App() {
 
 function TrackListTable({
   tracks,
+  rowOffset = 0,
+  compact = false,
   playlists,
   currentTrackId,
   isPlaying,
@@ -2032,6 +2247,8 @@ function TrackListTable({
   onEmptyAction,
 }: {
   tracks: WebTrackItem[];
+  rowOffset?: number;
+  compact?: boolean;
   playlists: PlaylistItem[];
   currentTrackId: number | null;
   isPlaying: boolean;
@@ -2136,7 +2353,7 @@ function TrackListTable({
           return (
             <div
               key={track.id}
-              className={`group relative flex items-center justify-between gap-3 px-4 py-2.5 transition hover:bg-[var(--bg-hover)] sm:grid sm:grid-cols-[2.5rem_1fr_auto_auto] sm:gap-4 ${isLastRow ? 'rounded-b-2xl' : ''}`}
+              className={`group relative flex items-center justify-between gap-3 px-4 transition hover:bg-[var(--bg-hover)] sm:grid sm:grid-cols-[2.5rem_1fr_auto_auto] sm:gap-4 ${compact ? 'py-1.5' : 'py-2.5'} ${isLastRow ? 'rounded-b-2xl' : ''}`}
               style={{
                 backgroundColor: isCurrent ? 'var(--bg-active)' : undefined,
                 borderColor: 'var(--border-subtle)',
@@ -2171,7 +2388,7 @@ function TrackListTable({
                       className="text-xs tabular-nums transition-opacity duration-150 group-hover:opacity-0"
                       style={{ color: isCurrent ? 'var(--accent)' : 'var(--text-muted)' }}
                     >
-                      {idx + 1}
+                      {rowOffset + idx + 1}
                     </span>
                     <Play
                       className="absolute h-3.5 w-3.5 translate-x-0.5 opacity-0 transition-opacity duration-150 group-hover:opacity-100"
@@ -2190,7 +2407,7 @@ function TrackListTable({
                 className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-50"
               >
                 <div
-                  className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg text-white shadow-sm"
+                  className={`relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg text-white shadow-sm ${compact ? 'size-8' : 'size-10'}`}
                   style={{ background: getArtworkGradient(track.id) }}
                 >
                   {track.artworkUrl ? (

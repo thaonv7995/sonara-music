@@ -1045,6 +1045,41 @@ components:
             $ref: "#/components/schemas/MixSummary"
       required:
         - items
+    TrackFacetsResponse:
+      type: object
+      properties:
+        artists:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+            required:
+              - id
+              - name
+        albums:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: integer
+              name:
+                type: string
+            required:
+              - id
+              - name
+        genres:
+          type: array
+          items:
+            type: string
+      required:
+        - artists
+        - albums
+        - genres
   parameters: {}
 paths:
   /api/v2/auth/register:
@@ -1195,6 +1230,45 @@ paths:
           name: camelotKey
           in: query
         - schema:
+            type: integer
+            exclusiveMinimum: 0
+          required: false
+          name: artistId
+          in: query
+        - schema:
+            type:
+              - integer
+              - "null"
+            minimum: 0
+            description: Use 0 for tracks without an album
+          required: false
+          description: Use 0 for tracks without an album
+          name: albumId
+          in: query
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 128
+          required: false
+          name: genre
+          in: query
+        - schema:
+            type: string
+            enum:
+              - newest
+              - title
+          required: false
+          name: sort
+          in: query
+        - schema:
+            type: string
+            enum:
+              - favorites
+              - processing
+          required: false
+          name: scope
+          in: query
+        - schema:
             type: string
             enum:
               - "true"
@@ -1224,6 +1298,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PaginatedTracksResponse"
+  /api/v2/tracks/facets:
+    get:
+      operationId: listTrackFacets
+      tags:
+        - Tracks
+      responses:
+        "200":
+          description: Artists, albums and genres associated with tracks visible to the
+            current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrackFacetsResponse"
   /api/v2/tracks/lookup:
     get:
       operationId: lookupTrackBySourceUrl
